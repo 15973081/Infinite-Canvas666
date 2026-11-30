@@ -584,7 +584,7 @@ async function querySmartImageTaskNow(nodeId, localTaskId){
             if(memberMode){
                 if(!inputBinding || record.canvas_edit_generation!==window.MemberCanvasEdit?.active?.lease?.generation){
                     if(window.MemberCanvasEdit?.openTaskResults)await window.MemberCanvasEdit.openTaskResults();
-                    else toast('结果已保存，请从生成结果列表确认加入。');
+                    else toast('结果已保存，请从生成结果列表确认加入。','success');
                     return;
                 }
                 if(!(data.images||[]).length)throw new Error('任务没有可加入的图片，请在管理平台核对。');

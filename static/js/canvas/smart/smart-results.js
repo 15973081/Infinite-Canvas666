@@ -754,7 +754,7 @@ function createSmartPanoramaPreview(){
             if(!uploaded[0]?.url)throw new Error('导出全景失败');
             const frame={...uploaded[0],kind:'image',natural_w:task.width,natural_h:task.height};
             if(canvas?.id!==task.canvasId || isSmartCanvasLocked()){toast('全景画面已上传，但画布已切换或变为只读，未添加节点。文件：'+frame.url);return;}
-            applySmartPanoramaExport(frame,task.point);toast('已导出到画布');
+            applySmartPanoramaExport(frame,task.point);toast('已导出到画布','success');
         } catch(error){toast((error.message||'导出全景失败').slice(0,120));}
         finally {exportsPending--;}
     }

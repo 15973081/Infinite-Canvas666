@@ -1,0 +1,24 @@
+.canvas-toast-queue {
+    position:fixed;inset:20px auto auto 50%;transform:translateX(-50%);z-index:9999;
+    width:max-content;max-width:min(560px,calc(100vw - 600px));margin:0;padding:0;
+    border:0;background:transparent;overflow:visible;pointer-events:none;
+}
+.canvas-toast-queue:popover-open {display:flex;flex-direction:column;align-items:center;gap:8px}
+.canvas-toast {
+    box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;max-width:100%;
+    padding:8px 14px;border-radius:12px;border:1px solid rgb(255 255 255 / .1);
+    background:rgb(24 24 28 / .95);backdrop-filter:blur(24px);color:#f4f4f5;
+    box-shadow:0 12px 32px rgb(0 0 0 / .7);pointer-events:auto;
+    font:500 12px/18px var(--studio-font,system-ui,sans-serif);white-space:nowrap;
+}
+.canvas-toast span {min-width:0;white-space:normal;overflow-wrap:anywhere}
+.canvas-toast svg {width:14px;height:14px;flex:none;color:#fbbf24}
+.canvas-toast[data-type=success] svg {color:#d4ff33}
+.canvas-toast.leaving {animation:canvas-toast-exit 140ms ease-out forwards;pointer-events:none}
+@keyframes canvas-toast-exit {to {opacity:0;transform:translateY(-4px)}}
+@media(max-width:800px) {
+    .canvas-toast-queue {top:72px;max-width:calc(100vw - 32px)}
+}
+@media(prefers-reduced-motion:reduce) {
+    .canvas-toast.leaving {animation-duration:1ms}
+}

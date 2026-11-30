@@ -63,7 +63,7 @@ function performUndo(){
     render();
     scheduleSave();
     undoSuppressed = false;
-    toast('已撤销');
+    toast('已撤销','success');
 }
 
 function cloneSmartSettings(source=settings){
@@ -191,7 +191,7 @@ async function exportSelectedSmartWorkflow(includeResources=false){
     try {
         if(!includeResources){
             downloadBlob(new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'}), smartWorkflowFilename('json'));
-            toast('已导出智能画布工作流 JSON');
+            toast('已导出智能画布工作流 JSON','success');
             return;
         }
         if(smartWorkflowExportMeta){
@@ -207,7 +207,7 @@ async function exportSelectedSmartWorkflow(includeResources=false){
             smartWorkflowExportMeta.classList.add('success');
             smartWorkflowExportMeta.textContent = `已导出 ${payload.nodes.length} 个节点，包含可找到的本地资源`;
         }
-        toast('已导出包含资源的智能画布工作流包');
+        toast('已导出包含资源的智能画布工作流包','success');
         setTimeout(() => {
             if(smartWorkflowTransferModal?.classList.contains('open')) updateSmartWorkflowTransferMeta();
         }, 1600);
@@ -260,7 +260,7 @@ function insertSmartWorkflowIntoCanvas(imported){
     smartComposer.documentImported();
     render();
     scheduleSave();
-    toast(`已导入 ${newNodes.length} 个节点`);
+    toast(`已导入 ${newNodes.length} 个节点`,'success');
 }
 
 async function importSmartWorkflowFile(file){
@@ -412,7 +412,7 @@ async function createSmartCanvasBackup(){
     if(button) button.disabled = true;
     try {
         const data = await window.CanvasApi.createCanvasBackup(canvasId);
-        toast(`备份已保存 (${new Date(data.updated_at).toLocaleTimeString()})`);
+        toast(`备份已保存 (${new Date(data.updated_at).toLocaleTimeString()})`,'success');
         if(document.getElementById('smartBackupModal')) await showSmartCanvasBackups();
     } catch(e) {
         toast(e.message || '备份失败');
@@ -484,7 +484,7 @@ function renderSmartCanvasBackups(backups){
             closeSmartCanvasBackups();
             smartSelection.documentRestoring();
             await loadCanvas();
-            toast('备份已恢复');
+            toast('备份已恢复','success');
         } catch(e) { toast(e.message || '恢复失败'); }
     });
     modal.querySelectorAll('[data-backup-delete]').forEach(button => button.onclick = async () => {
@@ -751,7 +751,7 @@ function copySelectedNodes(){
         node_tags:window.ShadoxAITags?.definitions(),
         connections:JSON.parse(JSON.stringify(copiedConnections))
     };
-    toast(`已复制 ${copiedNodes.length} 个节点`);
+    toast(`已复制 ${copiedNodes.length} 个节点`,'success');
 }
 
 function pasteNodes({includeConnections=true}={}){
@@ -846,7 +846,7 @@ function duplicateSmartNodeMediaToCanvas(node, imageIndex){
     smartSelection.createdMedia(newNode.id);
     render();
     scheduleSave();
-    toast('已添加到画布');
+    toast('已添加到画布','success');
 }
 
 function deleteNode(id){

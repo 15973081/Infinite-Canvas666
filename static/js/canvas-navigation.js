@@ -77,16 +77,15 @@
         const action=document.createElement('div');action.className='canvas-share-action';
         const button=document.createElement('button');button.type='button';button.className='canvas-link-copy';
         button.setAttribute('aria-label','分享画布链接');button.title='复制画布链接 · 仅有空间访问权限的成员可打开';
-        const feedback=document.createElement('span');feedback.className='canvas-share-feedback';feedback.setAttribute('role','status');
         let feedbackTimer;
         const icon=name=>{button.innerHTML='<i data-lucide="'+name+'"></i>';window.lucide?.createIcons({root:button});};
         icon('arrow-up-right');
         button.onclick=async()=>{
             clearTimeout(feedbackTimer);button.disabled=true;
-            try{await navigator.clipboard.writeText(new URL(canvasUrl(canvasId),location.origin).href);icon('check');feedback.textContent='链接已复制';}
-            catch(_){feedback.textContent='复制失败，请复制地址栏链接';}
+            try{await navigator.clipboard.writeText(new URL(canvasUrl(canvasId),location.origin).href);icon('check');window.CanvasToast.show('已复制画布链接','success',2500);}
+            catch(_){window.CanvasToast.show('复制失败，请复制地址栏链接','info',2500);}
             finally{button.disabled=false;}
-            feedbackTimer=setTimeout(()=>{icon('arrow-up-right');feedback.textContent='';},2500);
-        };action.append(button,feedback);group.append(action);
+            feedbackTimer=setTimeout(()=>{icon('arrow-up-right');},2500);
+        };action.append(button);group.append(action);
     });
 })();

@@ -214,12 +214,8 @@ async function backToCanvasList(options={}){
     window.location.replace(window.FrontendVersion?.versionedUrl(target) || target);
 }
 
-function toast(text){
-    const el = document.getElementById('toast');
-    el.textContent = text;
-    el.classList.add('show');
-    clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => el.classList.remove('show'), 1800);
+function toast(text,type){
+    window.CanvasToast.show(text,type);
 }
 
 const MEDIA_NODE_DEFAULT_SCALE = 2;

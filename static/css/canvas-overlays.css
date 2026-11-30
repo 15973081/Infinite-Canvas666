@@ -11,7 +11,7 @@
 body :is(.shadoxai-navigator,.shadoxai-navigator-toggle,.member-canvas-edit),#shell .shadoxai-logo-bar {z-index:var(--canvas-dock-layer)}
 #shell :is(#smartShortcutModal,#assetPanel,#canvasAssetPanel,#shadoxaiSettingsMenu),
 body .member-canvas-edit:has(details[open]),body :is(.member-canvas-menu,.member-canvas-presence,.shadoxai-navigator-menu) {z-index:var(--canvas-panel-layer)}
-#shell #toast,body .toast,body .studio-transfer-shelf {z-index:var(--canvas-toast-layer)}
+body .studio-transfer-shelf {z-index:var(--canvas-toast-layer)}
 #shell .log-modal.open,#shell .workflow-backdrop:has(.workflow-transfer-panel.open) {
     position:fixed;inset:0;z-index:var(--canvas-modal-layer);display:flex;
     align-items:center;justify-content:center;box-sizing:border-box;padding:24px;

@@ -541,7 +541,7 @@ async function addUrlToAssetLibrary(url, name='', target=smartAssetPanel.capture
     if(!cat){ toast('请先新建一个图片文件夹'); return; }
     const data = await smartAssetPanel.mutate(() => window.CanvasApi.createAssetItem({library_id:target.libraryId, category_id:cat.id, url, name}, {errorFallback:'保存资产失败'}));
     setAssetLibraryFromResponse(data);
-    toast('已保存到资产库');
+    toast('已保存到资产库','success');
 }
 
 async function chooseSmartAssetTarget(){
@@ -671,7 +671,7 @@ function pollSmartImageFaceAuth(nodeId, index, itemId, libraryId, provider, atte
             if(registration.status === 'Active'){
                 image.face_auth_status = 'Active';
                 image.asset_uris = smartAuthenticatedUris(data.item);
-                render(); scheduleSave(); toast('素材认证已通过');
+                render(); scheduleSave(); toast('素材认证已通过','success');
             } else if(registration.status === 'Failed'){
                 image.face_auth_status = 'Failed';
                 image.asset_uris = {};
@@ -704,12 +704,12 @@ async function quickFaceAuthSmartImage(nodeId, index){
         const auth = window.CanvasAssetAuth.resolve({},item,provider);
         if(auth.status === 'ScopeMismatch') return toast(window.CanvasAssetAuth.error(auth.status));
         if(registration.status === 'Active'){
-            image.face_auth_status = 'Active'; image.asset_uris = smartAuthenticatedUris(item); render(); scheduleSave(); return toast('该素材已通过素材认证');
+            image.face_auth_status = 'Active'; image.asset_uris = smartAuthenticatedUris(item); render(); scheduleSave(); return toast('该素材已通过素材认证','success');
         }
         image.face_auth_status = 'Processing'; image.asset_uris = {}; render(); scheduleSave();
         if(registration.status !== 'Processing') await smartAvatarRequest(`/api/asset-library/items/${encodeURIComponent(item.id)}/register-avatar`, libraryId, provider.id);
         if(!isCurrent()) return;
-        toast('已提交审核，稍后自动更新');
+        toast('已提交审核，稍后自动更新','success');
         pollSmartImageFaceAuth(nodeId, index, item.id, libraryId, provider);
     } catch(e) {
         if(!isCurrent()) return;

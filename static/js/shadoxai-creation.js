@@ -147,7 +147,7 @@ function openShadoxAIAssistant(){
     panel.addEventListener('click',event=>{
         const button=event.target.closest('[data-assistant-insert]');if(!button||canvas!==origin||isSmartCanvasLocked()||window.MemberCanvasEdit?.active?.lease?.epoch!==epoch)return;
         const message=owner?.assistantMessages?.[Number(button.dataset.assistantInsert)];if(!message)return;
-        const point=viewportCenter(),node=createPromptNode(point.x,point.y,{select:false});node.text=message.content;node.label='创作助手 · 文本';if(message.taskId)node.result_task_id=message.taskId;render();scheduleSave();toast('已插入文本节点');
+        const point=viewportCenter(),node=createPromptNode(point.x,point.y,{select:false});node.text=message.content;node.label='创作助手 · 文本';if(message.taskId)node.result_task_id=message.taskId;render();scheduleSave();toast('已插入文本节点','success');
     });
     draw();
 }

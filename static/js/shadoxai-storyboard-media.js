@@ -109,7 +109,7 @@
                 }
                 if(!staged.every(id=>nodes.some(node=>node.id===id)))throw new Error('创建的节点已移除，请关闭窗口后重新选择');
                 if(!await saveCanvas({force:true}))throw new Error('节点已加入画布，保存失败，请重试保存');
-                if(valid()){toast('镜头生成节点已创建');root.remove();}
+                if(valid()){toast('镜头生成节点已创建','success');root.remove();}
             }catch(error){status.textContent=error.message||'镜头节点创建失败';if(staged)button.textContent='重试保存';}
             finally{busy=false;button.disabled=false;}
         };

@@ -59,7 +59,7 @@
         const uploaded=await uploadFiles(files);if(!valid())return;
         if(uploaded.length!==files.length)throw new Error('截图上传失败');
         pushUndo();uploaded.forEach((item,index)=>{const result=createNode(node.x+nodeRect(node).width+80,node.y+index*240,[item],{skipUndo:true,select:false});result.label=(owner.label||'片段重拍')+'-截帧';connectInputNode(owner.id,result.id);});
-        render();scheduleSave();toast('截图已插入画布');
+        render();scheduleSave();toast('截图已插入画布','success');
     }
     function owned(node,root){
         const origin=canvas,owner=scope(),base=canvasTaskWriteGuard(node),source=sourceFor(node),key=identity(source.media);

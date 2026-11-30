@@ -119,7 +119,7 @@ async function uploadCurrentSmartVideosToCloud(){
         for(const ref of localRefs){
             urls.push(await uploadMediaRefToCloud(ref));
         }
-        toast(`云端上传完成：${urls.length} 个媒体文件`);
+        toast(`云端上传完成：${urls.length} 个媒体文件`,'success');
         return urls;
     } finally {
         if(btn) btn.disabled = false;
@@ -158,7 +158,7 @@ function pasteAssetsFromInbox(){
     try { localStorage.removeItem(smartScopedStorageKey(SMART_CANVAS_ASSET_INBOX_KEY)); } catch(e){}
     render();
     scheduleSave();
-    toast(`已粘贴 ${created.length} 个素材到画布`);
+    toast(`已粘贴 ${created.length} 个素材到画布`,'success');
     return true;
 }
 
@@ -2388,7 +2388,7 @@ function createSmartImageEditor(){
             closeImageEditor();
             render();
             scheduleSave();
-            toast('已输出拼接图片');
+            toast('已输出拼接图片','success');
         }
     }
 

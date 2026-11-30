@@ -137,7 +137,7 @@ async function captureSmartShadoxAIFrames(id,frames){
     const uploaded=await uploadFiles(files);if(!valid())return;
     if(uploaded.length!==files.length)throw new Error('截图上传失败');
     pushUndo();uploaded.forEach((item,index)=>{const result=createNode(owner.x+nodeRect(owner).width+80,owner.y+index*240,[item],{skipUndo:true,select:false});result.label=(owner.label||'视频节点')+'-截帧';connectInputNode(owner.id,result.id);});
-    render();scheduleSave();toast('截图已插入画布');
+    render();scheduleSave();toast('截图已插入画布','success');
 }
 
 function createSmartStudioNode(kind, point, options={}){
@@ -284,7 +284,7 @@ function tidyShadoxAICanvas(){
     pushUndo();roots.forEach(node=>{const p=positions.get(node.id);node.x=p.x+dx;node.y=p.y+dy;});render();scheduleSave();
 }
 async function copyShadoxAICanvasLink(){
-    try{await navigator.clipboard.writeText(location.href);toast('已复制画布链接');}catch{toast('浏览器未允许复制，请复制地址栏中的画布链接');}
+    try{await navigator.clipboard.writeText(location.href);toast('已复制画布链接','success');}catch{toast('浏览器未允许复制，请复制地址栏中的画布链接');}
 }
 async function openSmartStudio(id){
     const node=nodes.find(node=>node.id===id);
@@ -345,7 +345,7 @@ async function openSmartStudio(id){
                         node.w=bounds.width;node.h=bounds.height;
                     }
                     const result=createNode(node.x+Number(node.w || 320)+80,node.y,uploaded,{skipUndo:true,select:false});
-                    connectInputNode(node.id,result.id);render();scheduleSave();toast('已导出到画布');
+                    connectInputNode(node.id,result.id);render();scheduleSave();toast('已导出到画布','success');
                     send('reply',{requestId:data.requestId,result:uploaded.map((item,index)=>({id:result.id+':'+index,name:item.name,kind:mediaKindForItem(item),url:displayMediaUrl(item)}))});
                 }else{
                     pushUndo();
@@ -476,7 +476,7 @@ function openSmartCanvasContext(event,node){
         if(kind==='group')window.ShadoxAICanvasFrames?.create(isNodeSelected(node.id)?selectedNodeIds():[node.id]);
         if(kind==='ungroup')window.ShadoxAICanvasFrames?.ungroup(isNodeSelected(node.id)?selectedNodeIds():[node.id]);
         if(kind==='asset'){if(node.images?.[0])saveSmartImageToAssetLibrary(node.id,0);else addUrlToAssetLibrary(media.url,media.name||node.label||smartStudioTitle(node));}
-        if(kind==='cover'){pushUndo();canvas.cover={...(canvas.cover||{}),node_id:node.id,index:0};scheduleSave();toast('已设为项目封面');}
+        if(kind==='cover'){pushUndo();canvas.cover={...(canvas.cover||{}),node_id:node.id,index:0};scheduleSave();toast('已设为项目封面','success');}
         if(kind==='undo')performUndo();
         if(kind==='redo')redoSmartCanvas();
         if(kind==='paste'||kind==='paste-links')pasteNodes({includeConnections:kind==='paste-links'});

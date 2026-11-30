@@ -4403,7 +4403,7 @@ function createSmartComposer(){
             persistActiveSmartSettings();
             scheduleSave();
             render();
-            toast('已清除手动网址');
+            toast('已清除手动网址','success');
             return '';
         }
         const invalid = urls.find(url => !isRemoteVideoReferenceUrl(url));
@@ -4420,7 +4420,7 @@ function createSmartComposer(){
         persistActiveSmartSettings();
         scheduleSave();
         render();
-        toast(`已设置 ${urls.length} 个媒体网址`);
+        toast(`已设置 ${urls.length} 个媒体网址`,'success');
         return urls[0] || '';
     }
 
