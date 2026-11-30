@@ -26,7 +26,5 @@ for(const [kind, entry] of [['classic','canvas'], ['smart','smart-canvas']]) {
         }
         // Parsing the complete group also catches conflicting lexical declarations.
         new vm.Script(readCanvasSource(path.join(root,'static/js',entry+'.js'),'utf8'));
-        const focus=html.indexOf('src="/static/js/canvas-focus.js');
-        assert.ok(focus>scripts.at(-1).index,'focus integration remains after the entry');
     });
 }

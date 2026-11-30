@@ -25,15 +25,12 @@ test('smart editor chrome retains commands and mode switching with stable Lucide
     assert.equal(await mode.evaluate(el => getComputedStyle(el).backgroundColor),'rgb(39, 39, 42)');
     await page.getByRole('button',{name:'更多工具',exact:true}).click();
     const menu = page.locator('#shadoxaiSettingsMenu');
-    assert.equal(await menu.locator('button').count(),10);
-    assert.equal(await menu.locator('[role="separator"]').count(),3);
+    assert.equal(await menu.locator('button').count(),9);
+    assert.equal(await menu.locator('[role="separator"]').count(),2);
     assert.ok((await menu.locator('button').evaluateAll(nodes => nodes.map(el => ({
         height:el.getBoundingClientRect().height,font:getComputedStyle(el).fontSize,weight:getComputedStyle(el).fontWeight
     })))).every(row => row.height === 32 && row.font === '12px' && row.weight === '500'));
-    await page.getByRole('button',{name:'全屏画布',exact:true}).click();
-    assert.equal(await page.locator('html').evaluate(el => el.classList.contains('canvas-focus-mode')),true);
-    await page.getByRole('button',{name:'退出全屏',exact:true}).click();
-    assert.equal(await page.locator('html').evaluate(el => el.classList.contains('canvas-focus-mode')),false);
+    assert.equal(await menu.getByRole('button',{name:'全屏画布',exact:true}).count(),0);
     assert.equal(writes.filter(item => item.method === 'PUT').length,0);
     assert.deepEqual(errors,[]);
 });

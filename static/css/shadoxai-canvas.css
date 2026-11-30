@@ -314,10 +314,6 @@ body.studio-smart-canvas .image-edit-modal { z-index:100100; }
   display: none;
 }
 
-.shadoxai-topbar .canvas-focus-toggle {
-  position: static;
-}
-
 .shadoxai-logo-bar .smart-cover-toggle {
   display: none;
 }
@@ -328,15 +324,6 @@ body.studio-smart-canvas .image-edit-modal { z-index:100100; }
 
 .shell[data-tool=pan] .image-node {
   cursor: grab;
-}
-
-.shadoxai-bottom-controls .canvas-focus-toggle {
-  position: static;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  background: transparent;
-  border-radius: 7px;
 }
 
 #memberCanvasStatus {
