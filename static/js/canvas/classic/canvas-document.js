@@ -679,7 +679,7 @@ function renderBackupModal(backups){
         }).join('')
         : `<div class="backup-empty">暂无备份</div>`;
 
-    const html = `<div id="backupModal" class="log-modal backup-modal open">
+    const html = `<div id="backupModal" class="studio-modal-backdrop log-modal backup-modal open">
         <div class="log-modal-overlay" onclick="closeBackupModal()"></div>
         <div class="log-modal-panel">
             <div class="log-modal-head">

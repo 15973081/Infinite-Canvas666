@@ -46,7 +46,7 @@ window.addEventListener('message', async event => {
             await closeMediaPicker();
             const current=await request('list-sources',{});
             message.allResources=current.allResources;message.resources=current.resources;
-            const picker=document.createElement('div');picker.className='local-media-picker';
+            const picker=document.createElement('div');picker.className='studio-modal-backdrop local-media-picker';
             picker.setAttribute('role','dialog');picker.setAttribute('aria-modal','true');picker.setAttribute('aria-label','选择素材');
             picker.innerHTML='<section><header><h2>选择素材</h2><button class="local-picker-close" aria-label="关闭素材选择">×</button></header><nav><span>当前画布</span></nav><div class="local-picker-content"></div></section>';
             const candidates=message.allResources.filter(resource=>['video','audio'].includes(resource.kind));

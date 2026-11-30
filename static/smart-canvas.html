@@ -69,6 +69,7 @@
     <script src="/static/js/canvas-overlays.js"></script>
     <link rel="stylesheet" href="/static/css/canvas-toast.css">
     <script src="/static/js/canvas-toast.js"></script>
+<link rel="stylesheet" href="/static/css/studio-modal.css">
 </head>
 <body class="studio-skin studio-content studio-smart-canvas">
     <div id="shell" class="shell" aria-label="工作区画布">
@@ -237,7 +238,7 @@
   <path d="M5 18H3" /></svg></button>
             </div>
         </div>
-        <div class="workflow-backdrop" popover="manual"><aside id="smartWorkflowTransferModal" class="workflow-transfer-panel">
+        <div class="studio-modal-backdrop workflow-backdrop" popover="manual"><aside id="smartWorkflowTransferModal" class="workflow-transfer-panel">
             <div class="workflow-transfer-head">
                 <div>
                     <div class="workflow-transfer-title">导入导出工作流</div>
@@ -293,7 +294,7 @@
             <div id="assetGrid" class="asset-grid"></div>
             <div id="workflowEmpty" class="workflow-empty" style="display:none">工作流资产先预留在这里，后续接入。</div>
         </aside>
-        <div id="assetDialogBackdrop" class="asset-dialog-backdrop" hidden>
+        <div id="assetDialogBackdrop" class="studio-modal-backdrop asset-dialog-backdrop" hidden>
             <div class="asset-dialog">
                 <div class="asset-dialog-title"><i data-lucide="folder-pen"></i><span id="assetDialogTitle">命名</span></div>
                 <textarea id="assetDialogInput" class="asset-dialog-input" rows="1" autocomplete="off"></textarea>
@@ -309,7 +310,7 @@
             <div class="asset-hover-name"></div>
         </div>
         <div id="selectionBox" class="selection-box"></div>
-        <div id="smartLogModal" class="log-modal" onclick="closeSmartCanvasLog()">
+        <div id="smartLogModal" class="studio-modal-backdrop log-modal" onclick="closeSmartCanvasLog()">
             <div id="smartLogPanel" class="log-panel" onclick="event.stopPropagation()">
                 <div class="log-head">
                     <div>
@@ -358,7 +359,7 @@
                 </div>
             </div>
         </div>
-        <div id="imageEditModal" class="image-edit-modal">
+        <div id="imageEditModal" class="studio-modal-backdrop image-edit-modal">
             <div class="image-edit-panel">
                 <div class="image-edit-head">
                     <div>
@@ -480,7 +481,7 @@
                 </div>
             </div>
         </div>
-        <div id="smartAudioLightbox" class="smart-audio-lightbox" role="dialog" aria-modal="true" aria-labelledby="smartAudioLightboxTitle">
+        <div id="smartAudioLightbox" class="studio-modal-backdrop smart-audio-lightbox" role="dialog" aria-modal="true" aria-labelledby="smartAudioLightboxTitle">
             <div class="smart-audio-lightbox-card">
                 <button class="smart-audio-lightbox-close" type="button" aria-label="关闭" title="关闭" data-audio-close><i data-lucide="x"></i></button>
                 <div class="smart-audio-lightbox-icon"><i data-lucide="file-audio"></i></div>

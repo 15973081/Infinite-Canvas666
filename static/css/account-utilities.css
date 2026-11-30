@@ -5,11 +5,10 @@
     --studio-panel:var(--studio-card-color);--studio-surface-soft:var(--studio-hover-color);
     --studio-text:var(--studio-neutral-text);--studio-text-muted:var(--studio-neutral-muted);--studio-text-faint:var(--studio-neutral-faint);
     --studio-focus:var(--studio-neutral-muted);--ac-muted:var(--studio-neutral-muted);--ac-line:var(--studio-divider);--ac-accent:var(--studio-primary-color);
-    box-sizing:border-box;width:min(560px,calc(100vw - 32px));max-height:90dvh;padding:0;overflow:auto;
+    box-sizing:border-box;padding:0;
     background:var(--studio-modal-color);color:var(--studio-text);border:1px solid var(--studio-control-border);border-radius:16px;
-    box-shadow:0 25px 50px -12px rgb(0 0 0 / .75);font:12px/1.7 var(--studio-font,'Segoe UI','Microsoft YaHei',sans-serif);color-scheme:dark;
+    box-shadow:0 24px 64px rgb(0 0 0 / .85);font:12px/1.7 var(--studio-font,'Segoe UI','Microsoft YaHei',sans-serif);color-scheme:dark;
 }
-:is(.account-email-dialog,.account-data-dialog,.canvas-preferences)::backdrop{background:rgb(0 0 0 / .6);backdrop-filter:blur(4px)}
 :is(.account-email-dialog,.account-data-dialog,.canvas-preferences) *{box-sizing:border-box}
 :is(.account-email-dialog,.account-data-dialog,.canvas-preferences)>header{height:56px;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 24px;border-bottom:1px solid var(--studio-divider);background:var(--studio-modal-color)}
 :is(.account-email-dialog,.account-data-dialog,.canvas-preferences) h2{margin:0;font-size:14px;font-weight:500}
@@ -28,23 +27,31 @@
 :is(.account-email-dialog,.account-data-dialog,.canvas-preferences) input:focus{border-color:rgb(255 255 255 / .2)}
 :is(.account-email-dialog,.account-data-dialog,.canvas-preferences) input:not([type=checkbox]):focus-visible{outline:none;box-shadow:0 0 0 2px rgb(255 255 255 / .06)}
 :is(.account-email-dialog,.account-data-dialog,.canvas-preferences,.account-panel) input:is(:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-text-fill-color:var(--studio-neutral-text);-webkit-box-shadow:0 0 0 1000px var(--studio-input-color) inset;transition:background-color 5000s ease-in-out 0s}
-.account-email-dialog>p,.account-email-dialog>form{margin:20px 24px}
-.account-email-dialog>form+form{padding-top:24px;margin-top:24px;border-top:1px solid var(--studio-divider)}
-.account-email-dialog>form:first-of-type:not(:has(h3))>button,.canvas-preferences .preferences-actions button[type=submit]{background:var(--studio-primary-color);border-color:var(--studio-primary-color);color:var(--studio-primary-ink);font-weight:600}
-.account-email-dialog>form:first-of-type:not(:has(h3))>button:hover,.canvas-preferences .preferences-actions button[type=submit]:hover{background:#bce622;border-color:#bce622}
+dialog.account-email-dialog,dialog.account-data-dialog {
+    width:min(var(--account-dialog-width),calc(100vw - 48px));max-height:85dvh;overflow:hidden;
+}
+.account-email-dialog {--account-dialog-width:460px}
+.account-data-dialog {--account-dialog-width:540px}
+:is(.account-data-dialog,.account-email-dialog)[open] {display:flex;flex-direction:column}
+:is(.account-data-dialog,.account-email-dialog)>header {height:auto;flex:none;padding:16px 24px}
+.account-utility-scroll {min-height:0;flex:1 1 auto;overflow:auto;padding:20px 24px;overscroll-behavior:contain}
+.account-utility-scroll>p {margin:0}
+.account-utility-scroll>:not([hidden])+:not([hidden]) {margin-top:20px}
+.account-utility-scroll>[role=status]:empty {display:none}
+.account-email-dialog form+form {padding-top:20px;border-top:1px solid var(--studio-divider)}
+.account-email-dialog form:first-of-type:not(:has(h3))>button,.canvas-preferences .preferences-actions button[type=submit]{background:var(--studio-primary-color);border-color:var(--studio-primary-color);color:var(--studio-primary-ink);font-weight:600}
+.account-email-dialog form:first-of-type:not(:has(h3))>button:hover,.canvas-preferences .preferences-actions button[type=submit]:hover{background:#bce622;border-color:#bce622}
 .account-email-dialog [hidden]{display:none}
-.account-data-dialog{width:min(630px,calc(100vw - 32px))}
-.account-data-dialog>div,.account-data-dialog>[role=status]{margin:24px}
-.account-data-dialog>button{margin:0 24px 24px}
-.account-data-dialog>div>p{margin:0;padding:0 16px 8px;background:var(--studio-panel);border-inline:1px solid var(--studio-divider)}
-.account-data-dialog>div>p:first-child{padding-top:16px;border-top:1px solid var(--studio-divider);border-radius:12px 12px 0 0;color:var(--studio-text);font-weight:500}
-.account-data-dialog>div>p:last-of-type{padding-bottom:16px;border-bottom:1px solid var(--studio-divider);border-radius:0 0 12px 12px}
-.account-data-dialog>div>form{margin-top:16px}
-.account-data-dialog>div>form:has(h3){margin-top:24px;padding-top:24px;border-top:1px solid var(--studio-divider)}
-.account-data-dialog>div>form:has(h3)>p{margin:0 0 20px}
-.account-data-dialog>div>form:has(h3)>button{background:rgb(239 68 68 / .1);color:var(--studio-danger-color);border-color:rgb(239 68 68 / .25);padding:8px 16px;max-width:100%;white-space:normal}
-.account-data-dialog>div>form:has(h3)>button:hover{background:rgb(239 68 68 / .2)}
-.canvas-preferences{width:min(850px,calc(100vw - 24px));height:fit-content}
+.account-email-dialog input:not([type=hidden]) {height:36px}
+.account-data-content>p{margin:0;padding:0 16px 8px;background:var(--studio-panel);border-inline:1px solid var(--studio-divider)}
+.account-data-content>p:first-child{padding-top:16px;border-top:1px solid var(--studio-divider);border-radius:12px 12px 0 0;color:var(--studio-text);font-weight:500}
+.account-data-content>p:last-of-type{padding-bottom:16px;border-bottom:1px solid var(--studio-divider);border-radius:0 0 12px 12px}
+.account-data-content>form{margin-top:16px}
+.account-data-content>form:has(h3){margin-top:24px;padding-top:24px;border-top:1px solid var(--studio-divider)}
+.account-data-content>form:has(h3)>p{margin:0 0 20px}
+.account-data-content>form:has(h3)>button{background:rgb(239 68 68 / .1);color:var(--studio-danger-color);border-color:rgb(239 68 68 / .25);padding:8px 16px;max-width:100%;white-space:normal}
+.account-data-content>form:has(h3)>button:hover{background:rgb(239 68 68 / .2)}
+.canvas-preferences{width:min(850px,calc(100vw - 24px));height:fit-content;max-height:90dvh;overflow:auto}
 .canvas-preferences .preferences-layout{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);max-height:calc(90dvh - 56px)}
 .canvas-preferences .preference-row{padding:0;border:0;margin:0 0 24px;gap:16px}
 .canvas-preferences .preference-row strong{font-size:12px;font-weight:500}

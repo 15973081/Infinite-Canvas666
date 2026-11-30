@@ -27,7 +27,7 @@
     function openSettings(){
         document.querySelector('.local-depth-settings-backdrop')?.remove();
         const previous=document.activeElement,root=document.createElement('div'),config=getSettings();
-        root.className='local-depth-backdrop local-depth-settings-backdrop';
+        root.className='studio-modal-backdrop local-depth-backdrop local-depth-settings-backdrop';
         root.innerHTML=`<section class="local-depth-dialog local-depth-settings" role="dialog" aria-modal="true" aria-label="控制中心">
             <header class="local-depth-header"><div><h2>控制中心</h2><p class="local-depth-note">本地深度视频 · 默认生成配置</p></div><button data-close aria-label="关闭">×</button></header>
             <dl><dt>分辨率</dt><dd><select data-resolution aria-label="输出分辨率"><option value="960">960px</option><option value="640">640px · 更快</option></select></dd><dt>帧率</dt><dd><select data-fps aria-label="输出帧率"><option value="30">30 fps</option><option value="15">15 fps · 更快</option></select></dd></dl>
@@ -87,7 +87,7 @@
         const fileName = isImage ? 'depth-image.png' : 'depth-video.mp4', mime = isImage ? 'image/png' : 'video/mp4';
         const byteLimit = isImage ? 32 * 1048576 : MAX_BYTES;
         const previousFocus = document.activeElement;
-        const root = document.createElement('div'); root.className = 'local-depth-backdrop';
+        const root = document.createElement('div'); root.className = 'studio-modal-backdrop local-depth-backdrop';
         root.innerHTML = `<section class="local-depth-dialog" role="dialog" aria-modal="true" aria-labelledby="localDepthTitle">
             <header class="local-depth-header"><h2 id="localDepthTitle">${title}</h2><button class="local-depth-close" aria-label="关闭">×</button></header>
             <div class="local-depth-grid"><div>${isImage ? '<img class="local-depth-preview" alt="深度图预览">' : '<video class="local-depth-preview" controls playsinline preload="none"></video>'}<div class="local-depth-meta">${isImage ? '灰度相对深度 · PNG 导出 · 图片与视频共用模型缓存' : '灰度深度 · 无音轨 · 保持原片时长'}</div></div>

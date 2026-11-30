@@ -10,7 +10,7 @@
 .has-media .studio-cover-label{color:#c9d3bd}
 .canvas-cover-kind{position:absolute;right:12px;bottom:12px;font:9px/1.5 var(--studio-font-mono);letter-spacing:1px;background:#090b09cc;color:#f1f5e9;border:1px solid #ffffff30;border-radius:4px;padding:3px 6px}
 .canvas-cover-unavailable{position:absolute;left:16px;bottom:14px;font-size:11px;color:var(--studio-text-muted)}
-.canvas-cover-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:560px;max-width:calc(100vw - 32px);height:min(800px,85dvh);max-height:85dvh;overflow:hidden;padding:20px;border:1px solid var(--studio-control-border);border-radius:16px;background:var(--studio-modal-color);color:var(--studio-neutral-text);box-shadow:0 24px 64px rgb(0 0 0 / .8);font:12px/1.5 var(--studio-font)}
+.canvas-cover-dialog{box-sizing:border-box;width:560px;max-width:calc(100vw - 32px);height:min(800px,85dvh);max-height:85dvh;overflow:hidden;padding:20px;border:1px solid var(--studio-control-border);border-radius:16px;background:var(--studio-modal-color);color:var(--studio-neutral-text);box-shadow:0 24px 64px rgb(0 0 0 / .8);font:12px/1.5 var(--studio-font)}
 .canvas-cover-dialog[open]{display:flex;flex-direction:column}
 .canvas-cover-dialog> :not(.canvas-cover-choices){flex-shrink:0}
 .canvas-cover-dialog::backdrop{background:rgb(0 0 0 / .6);backdrop-filter:blur(4px)}

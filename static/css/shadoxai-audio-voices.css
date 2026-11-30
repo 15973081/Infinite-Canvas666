@@ -1,4 +1,4 @@
-.shadoxai-voice-modal{position:fixed;inset:0;z-index:100120;display:grid;place-items:center;background:#0008;color:#fafafa}
+.shadoxai-voice-modal{z-index:100120;background:#0008;color:#fafafa}
 .shadoxai-voice-modal>section{display:flex;flex-direction:column;width:min(768px,calc(100vw - 32px));height:min(680px,calc(100vh - 48px));border:1px solid #313136;border-radius:12px;background:#141416;overflow:hidden}
 .shadoxai-voice-modal header{display:flex;justify-content:space-between;align-items:center;height:52px;padding:0 16px;border-bottom:1px solid #313136;flex-shrink:0}
 .shadoxai-creation-modal.shadoxai-voice-delete-confirm{z-index:100170}.shadoxai-voice-delete-actions{display:flex;justify-content:flex-end;gap:10px}.shadoxai-voice-delete-actions button{padding:9px 16px;border:0;border-radius:8px;background:#282a2f;color:#fafafa;cursor:pointer}.shadoxai-voice-delete-actions [data-voice-delete-confirm]{background:#fafafa;color:#141416}.shadoxai-voice-delete-actions button:disabled{opacity:.4;cursor:default}

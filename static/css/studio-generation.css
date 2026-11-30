@@ -18,7 +18,7 @@ body.studio-online .upload-item:hover{transform:none}
 body.studio-online .result-frame{min-width:0}
 body.studio-online .result-frame .text-slate-300,body.studio-online .result-frame .text-slate-400{color:var(--studio-text-muted)}
 /* History image preview: bounded inside the iframe, including saved UI zoom. */
-body.studio-online .gallery-lightbox{position:fixed;left:0;top:0;width:calc(100vw / var(--studio-ui-scale,1));height:calc(100dvh / var(--studio-ui-scale,1));z-index:50;box-sizing:border-box;padding:24px;align-items:center;justify-content:center;background:var(--studio-overlay);backdrop-filter:blur(8px)}
+body.studio-online .gallery-lightbox{width:calc(100vw / var(--studio-ui-scale,1));height:calc(100dvh / var(--studio-ui-scale,1));z-index:50;box-sizing:border-box;padding:24px;background:var(--studio-overlay);backdrop-filter:blur(8px)}
 body.studio-online .gallery-preview{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;width:min(1040px,100%);height:min(760px,100%);min-width:0;background:var(--studio-panel);border:1px solid var(--studio-border);border-top-color:var(--studio-accent-label);border-radius:var(--studio-radius-dialog);padding:16px;box-shadow:0 16px 48px var(--studio-shadow);color:var(--studio-text)}
 body.studio-online .gallery-preview-header{display:flex;align-items:center;gap:16px;min-width:0;font-size:14px;font-weight:600}
 body.studio-online .gallery-preview-hint{margin-left:auto;color:var(--studio-text-muted);font-size:11px;font-weight:400}

@@ -17,7 +17,7 @@
     async function open(node,index=(node.images?.length||1)-1,historyValid=null){
         const item=node.images?.[index];if(!item?.url||!historyValid&&!nodes.includes(node))return;
         close();const origin=canvas,originalScope=scope(),source=identity(item.url);
-        const root=document.createElement('div');root.className='shadoxai-model-preview';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','3D 模型预览');
+        const root=document.createElement('div');root.className='studio-modal-backdrop shadoxai-model-preview';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','3D 模型预览');
         root.innerHTML=`<section><header><strong>${escapeHtml(item.name||'3D 模型')}</strong><button type="button" aria-label="关闭 3D 模型预览">×</button></header><div data-model-stage><canvas aria-label="3D 模型视图"></canvas><p role="status">正在加载模型…</p></div><footer><span>拖动旋转 · 滚轮缩放 · 右键平移</span><button type="button" data-model-reset>复位</button><button type="button" data-model-download>下载模型</button></footer></section>`;
         document.body.appendChild(root);
         const current={root,node,closed:false,abort:new AbortController(),frame:0,valid:()=>!current.closed&&canvas===origin&&scope()===originalScope&&!window.CanvasSession?.paused&&(historyValid?historyValid():nodes.includes(node)&&node.images?.some(value=>identity(value.url)===source)),escape:event=>{if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();close();}},visibility:null};active=current;

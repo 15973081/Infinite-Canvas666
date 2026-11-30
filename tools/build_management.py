@@ -14,6 +14,8 @@ def build(destination=None):
     for name in FILES:
         source = ROOT / ('static/images' if name == 'shadox-mark.svg' else 'static/js' if name == 'billing-view.js' else 'static/css' if name == 'billing-view.css' else 'management/frontend') / name
         data = source.read_bytes()
+        if name == 'management.css':
+            data += b'\n' + (ROOT / 'static/css/studio-modal.css').read_bytes()
         (destination / name).write_bytes(data)
         manifest[name] = hashlib.sha256(data).hexdigest()
     (destination / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')

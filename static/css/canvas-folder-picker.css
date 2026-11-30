@@ -1,4 +1,4 @@
-.canvas-folder-picker{box-sizing:border-box;width:480px;max-width:calc(100vw - 48px);max-height:70vh;margin:auto;padding:0;overflow:hidden;border:1px solid var(--studio-border);border-radius:12px;background:var(--studio-panel);color:var(--studio-text);box-shadow:0 4px 4px #0004;font:14px/1.5 var(--studio-font);color-scheme:dark}
+.canvas-folder-picker{box-sizing:border-box;width:480px;max-width:calc(100vw - 48px);max-height:70vh;padding:0;overflow:hidden;border:1px solid var(--studio-border);border-radius:12px;background:var(--studio-panel);color:var(--studio-text);box-shadow:0 4px 4px #0004;font:14px/1.5 var(--studio-font);color-scheme:dark}
 .canvas-folder-picker[open]{display:flex;flex-direction:column;animation:folder-picker-in 200ms ease-out}
 .canvas-folder-picker::backdrop{background:rgb(0 0 0 / 70%)}
 .canvas-folder-picker header{display:flex;align-items:center;justify-content:space-between;min-height:52px;flex-shrink:0;padding:0 16px;border-bottom:1px solid var(--studio-border);background:var(--studio-page)}

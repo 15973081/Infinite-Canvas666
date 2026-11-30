@@ -456,7 +456,7 @@ function renderSmartCanvasBackups(backups){
   <line x1="14" x2="14" y1="11" y2="17" /></svg></button>
         </div>
     </div>`).join('') : '<div class="log-empty">暂无备份</div>';
-    shell.insertAdjacentHTML('beforeend', `<div id="smartBackupModal" class="log-modal open" onclick="if(event.target===this) closeSmartCanvasBackups()">
+    shell.insertAdjacentHTML('beforeend', `<div id="smartBackupModal" class="studio-modal-backdrop log-modal open" onclick="if(event.target===this) closeSmartCanvasBackups()">
         <div class="log-panel backup-panel">
             <div class="log-head"><div class="log-title">画布备份</div><button class="preview-icon-btn" type="button" onclick="closeSmartCanvasBackups()" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" />
   <path d="m6 6 12 12" /></svg></button></div>

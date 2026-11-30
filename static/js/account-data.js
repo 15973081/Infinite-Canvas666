@@ -14,10 +14,11 @@
       const dialog=node('dialog'); dialog.className='account-data-dialog'; dialog.setAttribute('aria-label','个人数据');
       const head=node('header'), close=node('button','关闭'); close.type='button'; close.onclick=()=>dialog.close();
       head.append(node('h2','个人数据'),close); const body=node('div'), status=node('p'); status.setAttribute('role','status');
-      dialog.append(head,body,status); document.body.append(dialog); dialog.showModal();
+      const scroll=node('div'); scroll.className='account-utility-scroll';body.className='account-data-content';
+      scroll.append(body,status);dialog.append(head,scroll); document.body.append(dialog); dialog.showModal();
       dialog.addEventListener('close',()=>{dialog.remove();if(returnFocus?.isConnected)returnFocus.focus();},{once:true});
       const refresh=node('button','重试读取'); refresh.type='button'; refresh.hidden=true;
-      dialog.append(refresh);
+      scroll.append(refresh);
       async function load(){
         refresh.disabled=true;status.textContent='读取本人跨空间数据…';
         try {

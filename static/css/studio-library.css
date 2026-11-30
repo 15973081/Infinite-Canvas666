@@ -35,7 +35,7 @@ body.studio-library .asset-audio-detail{display:flex;flex-direction:column;align
 .asset-audio-heading div>span{font-size:10px;color:var(--studio-text-muted)}
 body.studio-library .asset-audio-detail p{margin:0;font-size:12px;line-height:1.6;color:var(--studio-text-muted)}
 body.studio-library .asset-audio-detail .asset-btn{background:var(--studio-panel);color:var(--studio-text)}
-.asset-audio-dialog{width:min(420px,calc(100vw - 32px));box-sizing:border-box;margin:auto;padding:22px;border:1px solid var(--studio-border);border-radius:18px;background:var(--studio-panel);color:var(--studio-text);box-shadow:0 24px 60px #0003}
+.asset-audio-dialog{width:min(420px,calc(100vw - 32px));box-sizing:border-box;padding:22px;border:1px solid var(--studio-border);border-radius:18px;background:var(--studio-panel);color:var(--studio-text);box-shadow:0 24px 60px #0003}
 .asset-audio-dialog::backdrop{background:var(--studio-overlay);backdrop-filter:blur(6px)}
 .asset-audio-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
 .asset-audio-dialog .asset-audio-symbol{margin-bottom:8px;background:var(--studio-surface-muted)}

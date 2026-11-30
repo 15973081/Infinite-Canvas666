@@ -86,7 +86,7 @@ function shadoxaiStructuredShots(text){
     });
 }
 function shadoxaiCreationModal(title){
-    const modal=document.createElement('div');modal.className='shadoxai-creation-modal';modal.setAttribute('role','dialog');modal.setAttribute('aria-label',title);
+    const modal=document.createElement('div');modal.className='studio-modal-backdrop shadoxai-creation-modal';modal.setAttribute('role','dialog');modal.setAttribute('aria-label',title);
     modal.innerHTML=`<section><header><strong>${escapeHtml(title)}</strong><button type="button" data-creation-close aria-label="关闭${escapeAttr(title)}">×</button></header><div class="shadoxai-creation-content"></div><p class="shadoxai-creation-status" role="status"></p></section>`;
     modal.querySelector('[data-creation-close]').onclick=()=>modal.remove();
     modal.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape')modal.remove();});

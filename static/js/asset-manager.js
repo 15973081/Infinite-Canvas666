@@ -3532,7 +3532,7 @@ function showDetailPreview(source, id){
     closeDetailPreview();
     if(kind === 'audio'){ openAssetAudioPreview(item,url); return; }
     const overlay = document.createElement('div');
-    overlay.className = 'asset-lightbox';
+    overlay.className = 'studio-modal-backdrop asset-lightbox';
     overlay.dataset.scale = '1';
     overlay.dataset.x = '0';
     overlay.dataset.y = '0';

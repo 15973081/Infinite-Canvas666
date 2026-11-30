@@ -275,7 +275,7 @@ button { border:0; cursor:pointer; }
 .detail-media-frame .asset-file-icon { min-height:240px; }
 .detail-media-frame .workflow-file-icon { min-height:240px; }
 .asset-lightbox-open { overflow:hidden; }
-.asset-lightbox { position:fixed; inset:0; z-index:9999; padding:28px; background:rgba(8,10,14,.86); backdrop-filter:blur(10px); display:flex; align-items:center; justify-content:center; overflow:hidden; cursor:zoom-out; }
+.asset-lightbox { z-index:9999; padding:28px; background:rgba(8,10,14,.86); backdrop-filter:blur(10px); overflow:hidden; cursor:zoom-out; }
 .asset-lightbox-inner { min-width:min-content; min-height:min-content; display:flex; align-items:center; justify-content:center; }
 .asset-lightbox-image { max-width:94vw; max-height:92vh; width:auto; height:auto; object-fit:contain; display:block; transform-origin:center center; will-change:transform; cursor:zoom-in; user-select:none; }
 .asset-lightbox-video { width:min(94vw, 1280px); max-height:92vh; border-radius:12px; background:#000; display:block; box-shadow:0 18px 70px rgba(0,0,0,.38); cursor:default; }

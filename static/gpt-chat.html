@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="/static/css/chat-workspace-design.css?v=2026.11.09.2">
     <link rel="stylesheet" href="/static/css/studio-cyber.css?v=2026.11.09.1">
     <link rel="stylesheet" href="/static/css/studio-workspace-surface.css?v=2026.11.12.1">
+<link rel="stylesheet" href="/static/css/studio-modal.css">
 </head>
 <body class="studio-skin studio-content studio-chat">
     <div class="chat-shell">
@@ -130,7 +131,7 @@
             </div>
         </main>
     </div>
-    <div id="imagePreviewModal" class="image-preview-modal" onclick="closeImagePreview()">
+    <div id="imagePreviewModal" class="studio-modal-backdrop image-preview-modal" onclick="closeImagePreview()">
         <button class="image-preview-close" title="关闭" aria-label="关闭" onclick="event.stopPropagation();closeImagePreview()"><i data-lucide="x"></i></button>
         <img id="imagePreviewImg" src="" alt="preview" onclick="event.stopPropagation()">
     </div>

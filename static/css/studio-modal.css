@@ -1,0 +1,21 @@
+/* Native dialogs use the browser top layer. Drawers and fullscreen viewers own their geometry. */
+dialog:modal:not(.management-drawer,.shadoxai-image-preview) {
+    position:fixed;
+    inset:0;
+    margin:auto;
+}
+dialog:modal:not(.management-drawer,.shadoxai-image-preview)::backdrop {
+    background:rgb(0 0 0 / .65);
+    backdrop-filter:blur(4px);
+}
+/* Component open/hidden states take precedence over the default display. */
+:where(.studio-modal-backdrop:not([hidden],[popover]),.studio-modal-backdrop:popover-open) {display:flex;z-index:50;padding:24px;background:rgb(0 0 0 / .65);backdrop-filter:blur(4px)}
+.studio-modal-backdrop {
+    position:fixed;
+    inset:0;
+    box-sizing:border-box;
+    align-items:center;
+    justify-content:center;
+    justify-items:center;
+}
+

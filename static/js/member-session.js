@@ -69,7 +69,7 @@
     async function showPanel(title, description) {
         await domReady;
         panel?.remove();
-        panel = element('section', undefined, 'member-session-panel'); panel.setAttribute('role', 'dialog');
+        panel = element('section', undefined, 'studio-modal-backdrop member-session-panel'); panel.setAttribute('role', 'dialog');
         panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', title);
         const card = element('div', undefined, 'member-session-card');
         card.append(element('div', 'shadox · 成员空间', 'member-session-eyebrow'), element('h1', title), element('p', description));

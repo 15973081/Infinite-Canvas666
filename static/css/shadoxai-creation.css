@@ -1,4 +1,4 @@
-.shadoxai-creation-modal {position:fixed;inset:0;z-index:100110;display:grid;place-items:center;background:#0009;color:#fafafa;}
+.shadoxai-creation-modal {z-index:100110;background:#0009;color:#fafafa;}
 .shadoxai-creation-modal>section {width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;border:1px solid #313136;border-radius:12px;background:#141416;}
 .shadoxai-creation-modal header,.shadoxai-creation-sidebar header {display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid #313136;}
 .shadoxai-creation-content {display:grid;gap:18px;padding:22px;}
