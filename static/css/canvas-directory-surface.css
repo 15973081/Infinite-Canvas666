@@ -91,6 +91,21 @@ html:has(body.studio-canvas-home), html body.studio-canvas-home {
     mask:url('/static/images/project-placeholder.svg') center/contain no-repeat;pointer-events:none;
 }
 
+#canvasGate .canvas-open>.studio-canvas-cover:not(.has-media)::before,
+#canvasGate .canvas-open>.studio-canvas-cover:not(.has-media)::after {
+    transition:opacity 150ms,transform 150ms;
+}
+#canvasGate .canvas-item:is(:hover,:focus-within) .studio-canvas-cover:not(.has-media):has(.project-card-enter)::before,
+#canvasGate .canvas-item:is(:hover,:focus-within) .studio-canvas-cover:not(.has-media):has(.project-card-enter)::after {
+    opacity:0;transform:translate(-50%,-50%) scale(.95);
+}
+#canvasGate .canvas-open:has(.project-card-enter)::before {
+    content:'';position:absolute;grid-area:1/1/2/2;inset:0;z-index:2;pointer-events:none;
+    border-radius:11px 11px 0 0;background:rgb(0 0 0 / .4);backdrop-filter:blur(2px);
+    opacity:0;transition:opacity 150ms;
+}
+#canvasGate .canvas-item:is(:hover,:focus-within) .canvas-open::before {opacity:1}
+
 #canvasGate .project-folder-mosaic {
     --folder-placeholder: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352525B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'/%3E%3C/svg%3E");
     grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:6px;padding:8px;isolation:isolate;
@@ -105,11 +120,24 @@ html:has(body.studio-canvas-home), html body.studio-canvas-home {
     opacity:0;pointer-events:none;transition:opacity .2s;
 }
 #canvasGate .project-folder-card:is(:hover,:focus-within) .project-folder-mosaic::before {opacity:1}
-#canvasGate :is(.project-card-enter,.project-folder-enter) {
+#canvasGate .project-folder-enter {
     inset:50% auto auto 50%;transform:translate(-50%,-50%);width:max-content;max-width:calc(100% - 20px);
     padding:6px 12px;gap:7px;border:1px solid rgb(255 255 255 / .12);border-radius:8px;
     background:rgb(24 24 28 / .9);color:#f4f4f5;font-size:12px;font-weight:500;
     box-shadow:0 20px 25px -5px rgb(0 0 0 / .1),0 8px 10px -6px rgb(0 0 0 / .1);
+}
+#canvasGate :is(.project-card-enter,.studio-card-menu summary) {
+    box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:32px;
+    border:1px solid rgb(255 255 255 / .12);border-radius:8px;background:rgb(24 24 28 / .92);
+    backdrop-filter:blur(12px);color:#f4f4f5;box-shadow:0 8px 20px rgb(0 0 0 / .45);
+    transition:opacity 150ms,background-color 150ms,border-color 150ms;
+}
+#canvasGate .project-card-enter {
+    inset:50% auto auto 50%;transform:translate(-50%,-50%);width:max-content;
+    padding:0 12px;gap:6px;font-size:12px;font-weight:500;pointer-events:auto;
+}
+#canvasGate :is(.project-card-enter,.studio-card-menu summary):hover {
+    background:#24242b;border-color:rgb(255 255 255 / .2);
 }
 #canvasGate :is(.project-card-enter,.project-folder-enter) svg {width:16px;height:16px}
 #canvasGate :is(.studio-card-type,.canvas-cover-kind) {
@@ -117,7 +145,7 @@ html:has(body.studio-canvas-home), html body.studio-canvas-home {
     background:rgb(0 0 0 / .55);backdrop-filter:blur(12px);color:#e4e4e7;
     font:500 11px/16px var(--studio-font);letter-spacing:0;
 }
-#canvasGate .studio-card-type {background:rgb(24 24 27 / .75);color:#d4d4d8}
+#canvasGate .studio-card-type {color:#d4d4d8}
 #canvasGate .canvas-open {position:relative}
 #canvasGate .canvas-open>.studio-card-type {inset:10px auto auto 12px;transform:none;z-index:2}
 #canvasGate .canvas-cover-kind {inset:auto 10px 10px auto;transform:none;z-index:1}
