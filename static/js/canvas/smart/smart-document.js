@@ -161,11 +161,13 @@ function openSmartWorkflowTransferModal(){
     updateSmartWorkflowTransferMeta();
     if (!window.CanvasOverlays.activate(smartWorkflowTransferModal, closeSmartWorkflowTransferModal)) return;
     smartWorkflowTransferModal?.classList.add('open');
+    smartWorkflowTransferModal?.parentElement.showPopover();
     smartWorkflowToggle?.classList.add('active');
     refreshIcons();
 }
 
 function closeSmartWorkflowTransferModal(){
+    smartWorkflowTransferModal?.parentElement.hidePopover();
     smartWorkflowTransferModal?.classList.remove('open');
     smartWorkflowToggle?.classList.remove('active');
     smartWorkflowImportDropZone?.classList.remove('drag-over');
@@ -174,6 +176,7 @@ function closeSmartWorkflowTransferModal(){
 function updateSmartWorkflowTransferMeta(){
     const payload = selectedSmartWorkflowPayload();
     const nodeCount = payload.nodes.length;
+    smartWorkflowTransferModal?.querySelectorAll('[data-workflow-export]').forEach(button => {button.disabled = !nodeCount;});
     const connCount = payload.connections.length;
     smartWorkflowExportMeta?.classList.remove('busy', 'success');
     if(smartWorkflowExportMeta) smartWorkflowExportMeta.textContent = nodeCount ? `已选择 ${nodeCount} 个节点，${connCount} 条连线` : '未选择节点，请先选中要导出的组件';

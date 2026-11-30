@@ -145,36 +145,6 @@ body.studio-theme-dark .canvas-meta-pop .emoji-option:hover { background:#263449
 .tool-btn { height:38px; min-width:38px; padding:0 12px; border-radius:999px; display:flex; align-items:center; justify-content:center; gap:7px; color:var(--muted); background:var(--card-solid); border:1px solid var(--line); font-size:11px; font-weight:700; transition:all .2s var(--ease); pointer-events:auto; }
 .tool-btn:hover { background:var(--soft-2); color:var(--text); }
 .theme-toggle.active { background:var(--strong); color:var(--strong-text); border-color:var(--strong); }
-.workflow-transfer-panel { position:absolute; right:24px; top:76px; bottom:auto; z-index:42; width:390px; max-width:calc(100vw - 48px); max-height:min(430px, calc(100vh - 108px)); min-height:0; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:16px; background:var(--panel); color:var(--text); box-shadow:0 22px 58px var(--shadow); backdrop-filter:blur(18px); overflow:hidden; opacity:0; visibility:hidden; pointer-events:none; transform:translateY(-8px); transition:opacity .16s ease, transform .16s ease, visibility .16s ease; }
-.workflow-transfer-panel.open { opacity:1; visibility:visible; pointer-events:auto; transform:translateY(0); }
-.workflow-transfer-head { min-height:54px; padding:10px 12px 8px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.workflow-transfer-title { color:var(--text); font-size:15px; line-height:1.2; font-weight:900; }
-.workflow-transfer-sub { margin-top:3px; color:var(--muted); font-size:11px; line-height:1.3; font-weight:650; }
-.workflow-transfer-body { flex:1; min-height:0; overflow:auto; padding:8px; display:flex; flex-direction:column; gap:8px; }
-.workflow-transfer-card { border:1px solid var(--line); border-radius:12px; background:var(--card); padding:9px; display:flex; flex-direction:column; gap:7px; min-height:0; }
-.workflow-transfer-card-head { display:flex; align-items:center; gap:8px; color:var(--text); font-size:13px; font-weight:900; }
-.workflow-transfer-card p { margin:0; color:var(--muted); font-size:11px; line-height:1.35; font-weight:600; }
-.workflow-transfer-meta { border:1px dashed var(--line-2); border-radius:11px; background:var(--soft); color:var(--muted); padding:7px 9px; font-size:11px; line-height:1.3; font-weight:800; }
-.workflow-transfer-meta.success { border-color:rgba(34,197,94,.42); background:rgba(34,197,94,.1); color:var(--text); }
-.workflow-transfer-meta.busy { border-color:rgba(59,130,246,.42); background:rgba(59,130,246,.1); color:var(--text); }
-.workflow-transfer-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.workflow-export-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
-.workflow-export-actions .workflow-transfer-btn:last-child { grid-column:1 / -1; }
-.workflow-transfer-btn { min-height:30px; border-radius:999px; border:1px solid var(--line); display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 10px; font-size:10.5px; font-weight:850; color:var(--text); background:var(--card-solid); white-space:nowrap; }
-.workflow-transfer-btn:hover { border-color:var(--line-2); background:var(--soft-2); }
-.workflow-transfer-btn.primary { background:var(--strong); border-color:var(--strong); color:var(--strong-text); }
-.workflow-transfer-btn.secondary { color:var(--muted); }
-.workflow-transfer-btn:disabled { opacity:.58; cursor:not-allowed; transform:none; }
-.workflow-transfer-btn.busy { border-color:rgba(59,130,246,.38); background:rgba(59,130,246,.1); color:var(--text); }
-.workflow-transfer-btn.success { border-color:rgba(34,197,94,.42); background:rgba(34,197,94,.12); color:var(--text); }
-.workflow-import-drop { min-height:96px; border:1px dashed var(--line-2); border-radius:12px; background:var(--soft); color:var(--muted); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; text-align:center; font-size:11px; font-weight:850; cursor:pointer; transition:background .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
-.workflow-import-drop i { color:var(--strong); }
-.workflow-import-drop small { color:var(--muted); font-size:10px; font-weight:700; }
-.workflow-import-drop:hover,
-.workflow-import-drop.drag-over { border-color:var(--strong); background:var(--soft-2); color:var(--text); transform:translateY(-1px); }
-@media (max-width: 760px) {
-    .workflow-transfer-panel { right:14px; top:66px; bottom:auto; width:calc(100vw - 28px); max-height:calc(100vh - 96px); }
-}
 .board { position:absolute; inset:0; cursor:grab; background-color:var(--page); background-image:radial-gradient(var(--grid) 1px, transparent 1px); background-size:24px 24px; }
 body.canvas-knife .board,
 body.canvas-knife .node,

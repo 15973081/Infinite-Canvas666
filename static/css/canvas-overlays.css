@@ -17,10 +17,50 @@ body .studio-transfer-shelf {z-index:var(--canvas-toast-layer)}
     align-items:center;justify-content:center;box-sizing:border-box;padding:24px;
     background:rgb(0 0 0 / .65);backdrop-filter:blur(4px);
 }
-.workflow-backdrop:not(:has(.workflow-transfer-panel.open)) {display:none}
-#shell .workflow-backdrop .workflow-transfer-panel.open {
-    position:relative;inset:auto;transform:none;max-height:100%;max-width:100%;
+.workflow-backdrop {width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;color:inherit}
+.workflow-backdrop::backdrop {background:transparent}
+.workflow-transfer-panel {
+    display:flex;flex-direction:column;box-sizing:border-box;width:100%;max-width:460px;max-height:100%;
+    overflow:hidden;border:1px solid rgb(255 255 255 / .08);border-radius:16px;background:#0c0c0e;
+    color:#f4f4f5;box-shadow:0 24px 64px rgb(0 0 0 / .8);
 }
+.workflow-transfer-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:16px 20px;border-bottom:1px solid rgb(255 255 255 / .06)}
+.workflow-transfer-title {font-size:16px;line-height:22px;font-weight:600}
+.workflow-transfer-sub,.workflow-transfer-card p {margin:0;color:#a1a1aa;font-size:12px;line-height:1.5}
+.workflow-transfer-sub {margin-top:4px}
+.workflow-transfer-close {
+    flex:none;width:32px;height:32px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;
+    background:transparent;color:#a1a1aa;cursor:pointer;outline:none;
+}
+.workflow-transfer-close:hover {color:#f4f4f5;background:rgb(255 255 255 / .06)}
+#shell .workflow-transfer-panel button:focus-visible {outline:1px solid rgb(255 255 255 / .2);outline-offset:1px}
+.workflow-transfer-body {display:grid;gap:12px;min-height:0;overflow:auto;padding:16px;scrollbar-width:thin}
+.workflow-transfer-card {display:grid;gap:12px;min-width:0;padding:16px;border-radius:12px;border:1px solid rgb(255 255 255 / .06);background:#121215}
+.workflow-transfer-card-head,.workflow-transfer-btn {display:flex;align-items:center;gap:8px}
+.workflow-transfer-card-head {font-size:13px}
+.workflow-transfer-card-head strong {font-weight:600}
+.workflow-transfer-panel svg {width:16px;height:16px;flex:none;stroke-width:1.7}
+.workflow-transfer-meta {padding:8px 12px;border:1px solid rgb(255 255 255 / .06);border-radius:8px;background:#16161a;color:#a1a1aa;font-size:12px;line-height:1.5}
+.workflow-export-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.workflow-export-actions>:nth-child(3) {grid-column:1/-1}
+.workflow-transfer-btn {
+    justify-content:center;min-width:0;height:36px;padding:0 8px;border:1px solid rgb(255 255 255 / .08);border-radius:8px;
+    line-height:1.3;font-family:inherit;font-size:12px;font-weight:500;cursor:pointer;transition:background-color .15s,filter .15s;
+}
+.workflow-transfer-btn.secondary:enabled {background:#18181c;color:#e4e4e7}
+.workflow-transfer-btn.secondary:enabled:hover {background:#222228}
+.workflow-transfer-btn.primary:enabled {background:#d4ff33;color:#09090b;font-weight:600}
+.workflow-transfer-btn.primary:enabled:hover {filter:brightness(1.05)}
+.workflow-transfer-btn:disabled {background:rgb(255 255 255 / .03);border-color:rgb(255 255 255 / .06);color:#71717a;opacity:.5;cursor:not-allowed}
+.workflow-import-drop {
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;padding:24px;
+    background:rgb(22 22 26 / .5);border:1px dashed rgb(255 255 255 / .12);border-radius:12px;color:#e4e4e7;
+    font-family:inherit;font-size:12px;font-weight:500;cursor:pointer;transition:background-color .15s,border-color .15s;
+}
+.workflow-import-drop:is(:hover,.drag-over) {background:#16161a;border-color:rgb(255 255 255 / .25)}
+.workflow-import-icon {display:grid;place-items:center;box-sizing:border-box;width:40px;height:40px;border:1px solid rgb(255 255 255 / .07);border-radius:12px;background:rgb(255 255 255 / .03);color:#d4d4d8}
+.workflow-import-icon svg {width:18px;height:18px}
+.workflow-import-drop small {font-size:11px;font-weight:400;color:#71717a}
 html body.studio-skin dialog:is(.canvas-cover-dialog,.canvas-preferences,.ledger-dialog)::backdrop {
     background:rgb(0 0 0 / .65);backdrop-filter:blur(4px);
 }

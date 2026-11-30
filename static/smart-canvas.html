@@ -237,13 +237,13 @@
   <path d="M5 18H3" /></svg></button>
             </div>
         </div>
-        <div class="workflow-backdrop"><aside id="smartWorkflowTransferModal" class="workflow-transfer-panel">
+        <div class="workflow-backdrop" popover="manual"><aside id="smartWorkflowTransferModal" class="workflow-transfer-panel">
             <div class="workflow-transfer-head">
                 <div>
                     <div class="workflow-transfer-title">导入导出工作流</div>
                     <div id="smartWorkflowTransferSub" class="workflow-transfer-sub">导出选中节点，或把工作流导入到当前画布</div>
                 </div>
-                <button class="asset-mini-btn" type="button" onclick="closeSmartWorkflowTransferModal()" title="关闭"><i data-lucide="x"></i></button>
+                <button class="workflow-transfer-close" aria-label="关闭导入导出工作流" type="button" onclick="closeSmartWorkflowTransferModal()" title="关闭"><i data-lucide="x"></i></button>
             </div>
             <div class="workflow-transfer-body">
                 <section class="workflow-transfer-card">
@@ -251,18 +251,18 @@
                     <p>使用当前选中的节点和它们之间的连线生成工作流。</p>
                     <div id="smartWorkflowExportMeta" class="workflow-transfer-meta">未选择节点</div>
                     <div class="workflow-transfer-actions workflow-export-actions">
-                        <button class="workflow-transfer-btn secondary" type="button" onclick="exportSelectedSmartWorkflow(false)"><i data-lucide="file-json"></i><span>导出 JSON</span></button>
-                        <button class="workflow-transfer-btn primary" type="button" onclick="exportSelectedSmartWorkflow(true)"><i data-lucide="package"></i><span>导出并包含资源</span></button>
+                        <button class="workflow-transfer-btn secondary" data-workflow-export disabled type="button" onclick="exportSelectedSmartWorkflow(false)"><i data-lucide="file-json"></i><span>导出 JSON</span></button>
+                        <button class="workflow-transfer-btn primary" data-workflow-export disabled type="button" onclick="exportSelectedSmartWorkflow(true)"><i data-lucide="package"></i><span>导出并包含资源</span></button>
                     </div>
                 </section>
                 <section class="workflow-transfer-card">
                     <div class="workflow-transfer-card-head"><i data-lucide="download"></i><strong>导入工作流</strong></div>
                     <p>支持工作流 JSON，也支持包含资源的 ZIP 包。导入内容会追加到当前画布。</p>
-                    <div id="smartWorkflowImportDropZone" class="workflow-import-drop">
-                        <i data-lucide="file-up"></i>
+                    <button type="button" id="smartWorkflowImportDropZone" class="workflow-import-drop">
+                        <span class="workflow-import-icon" aria-hidden="true"><i data-lucide="file-up"></i></span>
                         <span>拖入 JSON / ZIP 工作流</span>
                         <small>或点击选择文件</small>
-                    </div>
+                    </button>
                     <input id="smartWorkflowImportInput" type="file" accept=".json,.zip,application/json,application/zip" hidden>
                 </section>
             </div>

@@ -15,7 +15,7 @@ body.studio-canvas #shell .minimap-viewport {
     border-color: var(--studio-focus);
     background: #4ce2f312 !important;
 }
-body.studio-canvas #shell :is(input,textarea,select,button):focus-visible {
+body.studio-canvas #shell :is(input,textarea,select,button):focus-visible:not(:where(.workflow-transfer-panel button)) {
     outline: 2px solid var(--studio-focus);
     outline-offset: 2px;
 }

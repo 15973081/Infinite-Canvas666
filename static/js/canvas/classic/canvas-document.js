@@ -996,11 +996,13 @@ function openWorkflowTransferModal(){
     updateWorkflowTransferMeta();
     if (!window.CanvasOverlays.activate(workflowTransferModal, closeWorkflowTransferModal)) return;
     workflowTransferModal?.classList.add('open');
+    workflowTransferModal?.parentElement.showPopover();
     workflowTransferToggle?.classList.add('active');
     refreshIcons();
 }
 
 function closeWorkflowTransferModal(){
+    workflowTransferModal?.parentElement.hidePopover();
     workflowTransferModal?.classList.remove('open');
     workflowTransferToggle?.classList.remove('active');
     workflowImportDropZone?.classList.remove('drag-over');
@@ -1009,6 +1011,7 @@ function closeWorkflowTransferModal(){
 function updateWorkflowTransferMeta(){
     const payload = selectedWorkflowPayload();
     const nodeCount = payload.nodes.length;
+    workflowTransferModal?.querySelectorAll('[data-workflow-export]').forEach(button => {button.disabled = !nodeCount || button.classList.contains('busy');});
     const connCount = payload.connections.length;
     workflowExportMeta?.classList.remove('busy', 'success');
     if(workflowExportMeta) workflowExportMeta.textContent = nodeCount ? `已选择 ${nodeCount} 个节点，${connCount} 条连线` : '未选择节点，请先框选要导出的组件';
@@ -1017,7 +1020,7 @@ function updateWorkflowTransferMeta(){
 
 function setWorkflowLibraryExportState(state='idle', text='导出到资产库'){
     if(!workflowExportLibraryBtn) return;
-    workflowExportLibraryBtn.disabled = state === 'busy';
+    workflowExportLibraryBtn.disabled = state === 'busy' || !nodes.some(node => selected.has(node.id));
     workflowExportLibraryBtn.classList.toggle('busy', state === 'busy');
     workflowExportLibraryBtn.classList.toggle('success', state === 'success');
     const icon = state === 'busy' ? 'loader-2' : state === 'success' ? 'check' : 'library-big';
