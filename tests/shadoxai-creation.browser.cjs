@@ -290,12 +290,12 @@ test('destructive tools validate scope, preview without mutation and clean nativ
 test('video request continues from scene lookup to a video plan using the existing still',async t=>{
     const {page}=await setup(t);
     const source=await page.evaluate(()=>{
-        apiProviders.push({id:'volcengine',has_key:true,video_models:['mini']});
+        apiProviders.push({id:'volcengine',has_key:true,video_models:['doubao-seedance-2-0-mini-260615']});
         const n=createNode(80,80,[{kind:'image',name:'镜头2.png',url:'/output/scene2.png'}],{select:false});
         n.label='镜头2 总统办公室吃汉堡';clearSelection();return n.id;
     });
     const service=await textService(page,[JSON.stringify([{tool:'get_node_detail',args:{node_id:source}}]),JSON.stringify([
-        {tool:'create_node',args:{temp_id:'clip',type:'video',title:'镜头2 视频',prompt:'秘书推门而入',model_id:'mini',provider_id:'volcengine',lane_row:1,stage_col:2}},
+        {tool:'create_node',args:{temp_id:'clip',type:'video',title:'镜头2 视频',prompt:'秘书推门而入',model_id:'doubao-seedance-2-0-mini-260615',provider_id:'volcengine',lane_row:1,stage_col:2}},
         {tool:'connect_nodes',args:{source_id:source,source_port:'image_out',target_id:'clip',target_port:'start_frame'}},
         {tool:'batch_run_subgraph',args:{root_node_ids:['clip'],target_node_ids:['clip']}}
     ])]);
@@ -305,8 +305,9 @@ test('video request continues from scene lookup to a video plan using the existi
     assert.equal(service.calls.length,2);assert.match(service.calls[1].message,/scene2.png/);
     assert.equal(await page.locator('[data-assistant-insert]').count(),0);
     await page.locator('[data-agent-apply]').click();
-    await page.waitForFunction(()=>canvas.connections.some(e=>e.target_port==='start_frame'));
-    assert.equal(await page.evaluate(()=>canvas.connections.find(e=>e.target_port==='start_frame').from),source);
+    await page.waitForFunction(()=>canvas.connections.some(e=>e.target_port==='image_ref'));
+    assert.equal(await page.evaluate(()=>canvas.connections.find(e=>e.target_port==='image_ref').from),source);
+    assert.equal(await page.evaluate(()=>nodes.find(n=>n.generationKind==='video').runSettings.videoReferenceMode),'referToVideo');
 });
 test('missing second planning round resumes its original ID after saved asset metadata normalization',async t=>{
     const {page}=await setup(t),id='canvas_llm_secondround0001';

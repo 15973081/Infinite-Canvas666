@@ -48,10 +48,15 @@ const CanvasAgentTools=(()=>{
                 if(!objects.has(a.node_id)||!Number.isFinite(a.x)||!Number.isFinite(a.y))throw Error('移动目标或坐标无效');
                 moves.push(a);
             }else if(tool==='connect_nodes'){
+                // Asset discovery covers every image on the active canvas.
+                if(!sources.has(a.source_id)){
+                    const asset=nodes.find(n=>n.id===a.source_id&&n.images?.some(m=>mediaKindForItem(m)==='image'));
+                    if(asset)sources.set(asset.id,asset);
+                }
                 const from=sources.get(a.source_id),to=objects.get(a.target_id);
                 const text=from?.type==='smart-prompt',image=from?.generationKind==='image'||from?.images?.some(m=>mediaKindForItem(m)==='image');
                 if(!from||!to||from===to||!(text&&a.source_port==='text_out'&&a.target_port==='prompt'||
-                    image&&a.source_port==='image_out'&&(to.generationKind==='image'&&a.target_port==='image_ref'||to.generationKind==='video'&&['start_frame','end_frame'].includes(a.target_port))))throw Error('分镜连线端口不兼容');
+                    image&&a.source_port==='image_out'&&(to.generationKind==='image'&&a.target_port==='image_ref'||to.generationKind==='video'&&['image_ref','start_frame','end_frame'].includes(a.target_port))))throw Error('分镜连线端口不兼容');
                 edges.push(a);
             }else if(tool==='update_node'){
                 if(!objects.has(a.node_id)||typeof a.prompt!=='string'&&!a.params&&!a.reset_status)throw Error('无法定位要修改的分镜');
@@ -156,7 +161,12 @@ const CanvasAgentTools=(()=>{
             connectInputNode(from.id,to.id);
             const edge=canvas.connections.find(e=>e.from===from.id&&e.to===to.id&&e.kind==='input');
             Object.assign(edge,{source_port:a.source_port,target_port:a.target_port});
-            if(a.target_port.endsWith('_frame')){
+            if(a.target_port==='image_ref'&&to.generationKind==='video'){
+                const config=to.runSettings;
+                config.videoUseFrameRoles=false;
+                config.videoTaskMode='auto';
+                config.videoReferenceMode=ShadoxAIVideoModes.supported(config)?'referToVideo':'auto';
+            }else if(a.target_port.endsWith('_frame')){
                 const config=to.runSettings;
                 if(ShadoxAIVideoModes.supported(config)){
                     config.videoReferenceMode=a.target_port==='end_frame'?'firstAndLastFrame':'imageToVideo';

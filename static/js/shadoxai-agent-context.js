@@ -85,7 +85,7 @@ const CanvasAgentContext=(()=>{
             return {...CanvasAgentTools.describe(node),position:nodeRect(node),tasks:smartPendingTasks(node).map(t=>t.taskId)};
         },
         inspect_node_result(owner,args){return this.get_node_detail(owner,args);},
-        list_assets(){return nodes.flatMap(n=>(n.images||[]).map((m,index)=>({node_id:n.id,index,name:m.name,kind:mediaKindForItem(m)})));},
+        list_assets(){return nodes.flatMap(n=>(n.images||[]).map((m,index)=>({node_id:n.id,title:n.label||n.title,lane_row:n.agentRow,index,name:m.name,kind:mediaKindForItem(m)})));},
         get_asset_metadata(owner,args){
             const node=nodes.find(n=>n.id===args.node_id),item=node?.images?.[args.index];if(!item)throw Error('当前节点没有指定的资产');
             const {name,url,width,height,duration}=item;return {name,url,width,height,duration,kind:mediaKindForItem(item)};
