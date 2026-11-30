@@ -109,20 +109,48 @@ function openShadoxAIPins(){
 }
 function openShadoxAIAssistant(){
     if(isSmartCanvasLocked())return toast('请先开始编辑画布');
-    document.getElementById('shadoxaiAssistantPanel')?.remove();
     const origin=canvas,epoch=window.MemberCanvasEdit?.active?.lease?.epoch;
-    const panel=document.createElement('aside');panel.id='shadoxaiAssistantPanel';panel.className='shadoxai-creation-sidebar';panel.setAttribute('aria-label','创作助手');
-    panel.innerHTML=`<header><strong>创作助手</strong><button type="button" data-assistant-close aria-label="关闭创作助手">×</button></header><div class="shadoxai-creation-models">${shadoxaiTextModelControls()}</div><p class="shadoxai-creation-hint">引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p><div class="shadoxai-assistant-messages" aria-live="polite"></div><label>创作要求<textarea aria-label="助手创作要求" data-assistant-input placeholder="你想创作什么？"></textarea></label><button type="button" class="shadoxai-creation-primary" data-assistant-send>发送</button><p role="status"></p>`;
-    shell.appendChild(panel);bindShadoxAITextModels(panel);
-    panel.querySelector('[data-assistant-close]').onclick=()=>panel.remove();
+    const panel=document.createElement('aside');panel.id='shadoxaiAssistantPanel';panel.className='shadoxai-assistant-panel';panel.setAttribute('aria-label','创作助手');
+    let disposeSelects;
+    const close=()=>{disposeSelects?.();panel.remove();};
+    if(!window.CanvasOverlays.panel(panel,close))return;
+    panel.innerHTML=`<header><strong>创作助手</strong><button type="button" data-assistant-close aria-label="关闭创作助手"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></header>
+        <div class="assistant-config">${shadoxaiTextModelControls()}</div>
+        <div class="shadoxai-assistant-messages" aria-live="polite"></div>
+        <footer><div class="assistant-composer">
+            <textarea aria-label="助手创作要求" data-assistant-input placeholder="你想创作什么？"></textarea>
+            <div class="assistant-actions"><span>Enter 发送 · Shift+Enter 换行</span><button type="button" data-assistant-send disabled>发送</button></div>
+        </div><p role="status"></p></footer>`;
+    const provider=panel.querySelector('[data-creation-provider]'),modelSelect=panel.querySelector('[data-creation-model]');
+    for(const [select,label] of [[provider,'未配置供应商'],[modelSelect,'未配置模型']]){
+        if(!select.options.length){
+            select.add(new Option(label,''));
+            select.disabled=true;
+        }
+    }
+    shell.appendChild(panel);
+    bindShadoxAITextModels(panel);
+    disposeSelects=StudioSelect.observe(panel);
+    panel.querySelector('[data-assistant-close]').onclick=close;
+    const field=panel.querySelector('[data-assistant-input]'),send=panel.querySelector('[data-assistant-send]');
+    let busy=false;
+    const syncSend=()=>{send.disabled=busy||!field.value.trim()||!shadoxaiChatProviders().some(p=>p.id===provider.value&&p.chat_models.includes(modelSelect.value));};
+    field.addEventListener('input',syncSend);
+    panel.addEventListener('change',syncSend);
+    field.addEventListener('keydown',event=>{
+        if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){
+            event.preventDefault();
+            send.click();
+        }
+    });
     bindShadoxAISidebarEvents(panel);
     let owner=selectedNode();
     const draw=()=>{
         const root=panel.querySelector('.shadoxai-assistant-messages');
-        root.innerHTML=(owner?.assistantMessages||[]).map((item,index)=>`<article class="shadoxai-assistant-${item.role}"><strong>${item.role==='user'?'你':'创作助手'}</strong><p>${escapeHtml(item.content)}</p>${item.role==='assistant'?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`).join('');root.scrollTop=root.scrollHeight;
+        root.innerHTML=(owner?.assistantMessages||[]).map((item,index)=>`<article class="shadoxai-assistant-${item.role}"><strong>${item.role==='user'?'你':'创作助手'}</strong><p>${escapeHtml(item.content)}</p>${item.role==='assistant'?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`).join('')||`<div class="assistant-empty"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h7"/></svg></span><strong>创作助手</strong><p>引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p></div>`;root.scrollTop=root.scrollHeight;
     };
     panel.querySelector('[data-assistant-send]').onclick=async event=>{
-        const button=event.target,status=panel.querySelector('[role=status]');
+        const status=panel.querySelector('[role=status]');
         const valid=()=>panel.isConnected&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch;
         try{
             if(!valid())throw new Error('编辑资格已变化，请重新打开助手');
@@ -138,11 +166,11 @@ function openShadoxAIAssistant(){
             const context=shadoxaiTextContext(owner),pinsText=pinned.map(node=>[node.label||node.title||'素材',node.text||node.promptDraftText||'',...(node.images||[]).map(media=>media.name||media.kind||'素材')].join('\n')).join('\n\n');
             const request={...model,message:[input,context.text,pinsText].filter(Boolean).join('\n\n'),systemPrompt:'你是画布创作助手。依据用户要求和提供的素材上下文，给出可直接使用的创意、剧本或生成提示词。',messages:owner.assistantMessages||[],images:[...context.images,...pinned.flatMap(node=>(node.images||[]).filter(media=>mediaKindForItem(media)==='image').map(media=>media.url))].slice(0,8),videos:context.videos};
             pushUndo();owner.assistantRequest={input,...model};scheduleSave();
-            button.disabled=true;status.textContent='创作助手正在思考…';
+            busy=true;syncSend();status.textContent='创作助手正在思考…';
             await runShadoxAITextTask(owner,request,(text,task)=>{owner.assistantMessages=[...(owner.assistantMessages||[]),{role:'user',content:input},{role:'assistant',content:text,...(task.id?{taskId:task.id}:{})}];},()=>valid()&&shadoxaiTextModelUnchanged(panel,model)&&panel.querySelector('[data-assistant-input]').value.trim()===input&&signature()===snapshot);
             panel.querySelector('[data-assistant-input]').value='';status.textContent='';draw();
         }catch(error){status.textContent=error.message||'创作助手请求失败';}
-        finally{button.disabled=false;}
+        finally{busy=false;syncSend();}
     };
     panel.addEventListener('click',event=>{
         const button=event.target.closest('[data-assistant-insert]');if(!button||canvas!==origin||isSmartCanvasLocked()||window.MemberCanvasEdit?.active?.lease?.epoch!==epoch)return;

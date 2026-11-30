@@ -3621,7 +3621,7 @@ function cancelSmartNodeGestures(){
 // Called once by smart-canvas.js, at its original initialization position.
 function bindSmartWorkspaceGestures(){
     shell.addEventListener('mousedown', e => {
-        if(e.target.closest('.shadoxai-creation-sidebar'))return;
+        if(e.target.closest('.shadoxai-creation-sidebar,.shadoxai-assistant-panel'))return;
         if(!zoomPreviewState) return;
         if(e.button !== 0) return;
         if(e.target.closest('.composer,.smart-nav,.asset-panel,.asset-toggle,.smart-backup-toggle,.smart-log-toggle,.smart-cost-toggle,.smart-shortcut-toggle,.smart-workflow-toggle,.log-modal,.shortcut-modal,.image-edit-modal,.smart-audio-lightbox,.create-menu,.smart-minimap')) return;
@@ -3629,7 +3629,7 @@ function bindSmartWorkspaceGestures(){
         e.stopPropagation();
     }, true);
     shell.addEventListener('click', e => {
-        if(e.target.closest('.shadoxai-creation-sidebar'))return;
+        if(e.target.closest('.shadoxai-creation-sidebar,.shadoxai-assistant-panel'))return;
         if(!zoomPreviewState) return;
         if(e.button !== 0) return;
         if(e.target.closest('.composer,.smart-nav,.asset-panel,.asset-toggle,.smart-backup-toggle,.smart-log-toggle,.smart-cost-toggle,.smart-shortcut-toggle,.smart-workflow-toggle,.log-modal,.shortcut-modal,.image-edit-modal,.smart-audio-lightbox,.create-menu,.smart-minimap')) return;
@@ -3640,7 +3640,7 @@ function bindSmartWorkspaceGestures(){
         else exitZoomPreview(screenToWorld(e));
     }, true);
     shell.onmousedown = e => {
-        if(e.target.closest('.shadoxai-creation-sidebar'))return;
+        if(e.target.closest('.shadoxai-creation-sidebar,.shadoxai-assistant-panel'))return;
         if(zoomPreviewState && e.button === 0 && !e.target.closest('.composer,.smart-nav,.asset-panel,.asset-toggle,.smart-backup-toggle,.smart-log-toggle,.smart-cost-toggle,.smart-shortcut-toggle,.smart-workflow-toggle,.log-modal,.shortcut-modal,.image-edit-modal,.smart-audio-lightbox,.create-menu,.smart-minimap')) return;
         if(e.target.closest('.composer,.smart-nav,.smart-top-tools,.asset-panel,.asset-toggle,.smart-backup-toggle,.smart-log-toggle,.smart-cost-toggle,.smart-shortcut-toggle,.smart-workflow-toggle,.log-modal,.shortcut-modal,.smart-audio-lightbox,.create-menu,.smart-minimap,.shadoxai-context-menu')) return;
         if(e.target.closest('.image-node') && shell.dataset.tool !== 'pan'&&!shadoxaiSpacePanning)return;
@@ -3689,7 +3689,7 @@ function bindSmartWorkspaceGestures(){
         openCreateMenu(e);
     };
     shell.onclick = e => {
-        if(e.target.closest('.shadoxai-creation-sidebar'))return;
+        if(e.target.closest('.shadoxai-creation-sidebar,.shadoxai-assistant-panel'))return;
         if(e.target.closest('.shadoxai-context-menu'))return;
         // Releasing a dragged port also emits a click on the blank canvas.
         // Later pointerdowns dismiss the menu before reaching this handler.

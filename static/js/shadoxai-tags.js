@@ -70,12 +70,13 @@
         }});
     }
     function openPins(){
-        pins?.root.remove();document.getElementById('shadoxaiPinsPanel')?.remove();
         const root=document.createElement('aside');root.id='shadoxaiPinsPanel';root.className='shadoxai-creation-sidebar shadoxai-pins-panel';root.setAttribute('aria-label','pin汇总');
+        const close=()=>{root.remove();pins=null;};
+        if(!CanvasOverlays.panel(root,close))return;
         root.innerHTML='<header><strong>pin汇总</strong><button type="button" data-pin-close aria-label="关闭pin汇总">×</button></header><div class="shadoxai-pin-tags"></div><label class="shadoxai-pin-search"><input type="search" aria-label="搜索pin素材" placeholder="搜索素材"></label><div class="shadoxai-pin-actions"><strong data-pin-heading></strong><button type="button" data-pin-rename>修改pin名称</button><button type="button" data-pin-clear>批量去除当前pin</button><button type="button" data-pin-download>批量下载pin节点</button></div><div class="shadoxai-pin-list"></div><p role="status"></p>';
         pins={root,origin:canvas,scope:scope(),selected:'all',query:''};
         bindShadoxAISidebarEvents(root);shell.appendChild(root);
-        root.querySelector('[data-pin-close]').onclick=()=>{root.remove();pins=null;};
+        root.querySelector('[data-pin-close]').onclick=close;
         root.querySelector('input').oninput=event=>{pins.query=event.target.value;drawPins();};
         root.onclick=event=>{
             if(!pins||canvas!==pins.origin||scope()!==pins.scope){root.remove();pins=null;return;}
