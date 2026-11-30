@@ -122,7 +122,7 @@
                 if(busy(node))throw Error('节点已在运行');
                 if(node.segmentReshoot?.schemaVersion===1||node.nativePrompt?.schemaVersion===1){await ShadoxAISubjects.refresh(node,guard.valid,{checkOnly:true});guard.check();}
                 entry.binding.check();binding=smartTaskInputBinding(node,node,guard);const target=await binding.prepare();binding.beginSubmission();
-                id='canvas_'+({image:'img',video:'vid'}[entry.kind]||entry.kind)+'_'+crypto.randomUUID().replace(/-/g,'');active.set(node,id);
+                id=entry.clientTaskId||('canvas_'+({image:'img',video:'vid'}[entry.kind]||entry.kind)+'_'+crypto.randomUUID().replace(/-/g,''));active.set(node,id);
                 const request={...entry.request,canvas_id:canvas.id,client_task_id:id,canvas_target:target};dispatched=true;
                 const response=await MemberCanvasEdit.send('/api/canvas-'+entry.kind+'-tasks',{method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
                 if(!response.ok){const error=Error(await responseErrorMessage(response,'任务未确认'));error.rejected=[400,401,403,404,410,422,423,428].includes(response.status);throw error;}

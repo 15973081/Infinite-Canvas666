@@ -1,4 +1,5 @@
 """Shared-workspace authentication; opaque, revocable server-side sessions."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -9,6 +10,8 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from contextvars import Context
+from app.services.member_context import current_access
 from http.cookies import SimpleCookie
 from urllib.parse import quote, urlsplit, parse_qs
 
@@ -276,6 +279,13 @@ class AuthenticationMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in {"http", "websocket"}:
             return await self.app(scope, receive, send)
+        # A pipelined request can be scheduled by the previous response writer.
+        # Authenticate it independently of that writer's member, transaction and lease.
+        if current_access.get() is not None:
+            return await Context().run(asyncio.create_task, self.authenticate(scope, receive, send))
+        return await self.authenticate(scope, receive, send)
+
+    async def authenticate(self, scope, receive, send):
         path = scope.get("path", "")
         import re
         signed = postgres_enabled() and scope["type"] == "http" and scope.get("method") in {"GET", "HEAD"} and bool(re.fullmatch(r"/api/media/ast_[a-f0-9]{32}/signed", path))

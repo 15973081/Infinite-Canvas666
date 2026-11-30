@@ -1,18 +1,79 @@
-"""Function declarations for the smart canvas storyboard planner."""
+"""Public function contracts for the native canvas director."""
+import json
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, create_model
+
+
+class Arguments(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+
+class Parameters(Arguments):
+    aspect_ratio: str | None = None
+    duration: int | None = Field(default=None, gt=0)
+
+
+Index = Annotated[int, Field(ge=0)]
+Name = Annotated[str, Field(min_length=1)]
+Kind = Literal['image', 'video', 'chat']
+
+
+def fields(**spec):
+    return create_model('ToolArguments', __base__=Arguments, **spec)
+
+
+NODE = fields(node_id=(Name, ...))
+REGISTRY = {
+    'answer_user': ('仅在用户只需查询结果或需要澄清时，以自然语言回答。用户要求制作且有足够信息时应规划节点。', fields(text=(Name, ...))),
+    'get_canvas': ('读取当前画布、版本和节点索引。', Arguments),
+    'get_node_detail': ('读取当前画布节点的信息与任务。', NODE),
+    'inspect_node_result': ('查看节点状态与产物。', NODE),
+    'list_assets': ('列出当前画布节点引用的素材。', Arguments),
+    'get_asset_metadata': ('读取节点某项素材的属性。', fields(node_id=(Name, ...), index=(Index, ...))),
+    'get_generation_result': ('读取已交付到节点的结果。', NODE),
+    'list_models': ('读取已授权模型、默认模型及策略。', Arguments),
+    'get_model_schema': ('读取指定模型在当前空间的参数策略。', fields(provider_id=(Name, ...), kind=(Kind, ...), model_id=(Name, ...))),
+    'inspect_workflow': ('读取当前分镜工作流及其节点状态。', Arguments),
+    'delete_node': ('删除当前分镜节点，需要用户确认。', NODE),
+    'disconnect_nodes': ('移除现有分镜输入连线。', fields(source_id=(Name, ...),target_id=(Name, ...))),
+    'move_node': ('移动当前工作流节点。', fields(node_id=(Name, ...), x=(float, ...), y=(float, ...))),
+    'create_node': ('创建文本、图片生成或视频生成节点。', fields(temp_id=(Name, ...), type=(Literal['text','image','video'], ...),
+        title=(Name, ...), prompt=(Name, ...), lane_row=(Index, ...), stage_col=(Index, ...), provider_id=(Name | None, None), model_id=(Name | None, None), params=(Parameters | None, None))),
+    'update_node': ('修改现有分镜的提示词或参数。', fields(node_id=(Name, ...), prompt=(str | None, None),
+        params=(Parameters | None, None), reset_status=(bool | None, None))),
+    'connect_nodes': ('连接两个兼容的节点端口。', fields(source_id=(Name, ...), target_id=(Name, ...),
+        source_port=(Literal['text_out','image_out'], ...), target_port=(Literal['prompt','image_ref','start_frame','end_frame'], ...))),
+    'batch_run_subgraph': ('安排从根到目标的生成任务，执行权限由用户决定。', fields(root_node_ids=(list[Name], ...),
+        target_node_ids=(list[Name], ...), auto_confirm=(bool | None, None))),
+}
 
 
 def tools():
-    string = {'type': 'string'}
-    index = {'type': 'integer', 'minimum': 0}
-    ids = {'type': 'array', 'items': string}
-    params = {'type': 'object', 'properties': {'aspect_ratio': string, 'duration': {'type': 'integer', 'minimum': 1}}}
-    specs = [
-        ('create_node', '新建分镜节点，同一镜头使用相同泳道。', dict(temp_id=string, type={'enum': ['text', 'image', 'video'], 'type': 'string'}, title=string, prompt=string, lane_row=index, stage_col=index, model_id=string, params=params), ['temp_id','type','title','prompt','lane_row','stage_col']),
-        ('connect_nodes', '连接节点，可使用本轮临时 ID。', dict(source_id=string, target_id=string, source_port=string, target_port={'enum':['prompt','image_ref','start_frame','end_frame'],'type':'string'}), ['source_id','target_id','source_port','target_port']),
-        ('update_node', '修改先前建立的分镜，可请求重新执行。', dict(node_id=string, prompt=string, params=params, reset_status={'type':'boolean'}), ['node_id']),
-        ('inspect_node_result', '查看已有分镜的状态与产物。', dict(node_id=string), ['node_id']),
-        ('batch_run_subgraph', '计划执行从根到目标的分镜子图。执行权限由侧栏决定。', dict(root_node_ids=ids,target_node_ids=ids,auto_confirm={'type':'boolean'}), ['root_node_ids','target_node_ids'])
-    ]
-    return [{'type':'function', 'function':{'name':name,'description':description,
-             'parameters':{'type':'object','properties':props,'required':required,'additionalProperties':False}}}
-            for name,description,props,required in specs]
+    result = []
+    for name, (description, args) in REGISTRY.items():
+        schema = args.model_json_schema()
+        definitions = schema.pop('$defs', {})
+
+        def inline(value):
+            if isinstance(value, list):
+                return [inline(item) for item in value]
+            if isinstance(value, dict):
+                if '$ref' in value:
+                    return inline(definitions[value['$ref'].split('/')[-1]])
+                return {k: inline(v) for k, v in value.items()}
+            return value
+
+        result.append({'type':'function','function':{'name':name,'description':description,'parameters':inline(schema)}})
+    return result
+
+
+def decode_calls(calls):
+    actions = []
+    for call in calls:
+        name = call['function']['name']
+        if name not in REGISTRY:
+            raise ValueError('模型请求了未开放的画布工具')
+        args = REGISTRY[name][1].model_validate_json(call['function']['arguments'])
+        actions.append({'tool': name, 'args': args.model_dump(exclude_none=True)})
+    return json.dumps(actions, ensure_ascii=False)

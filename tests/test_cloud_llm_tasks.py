@@ -307,7 +307,8 @@ def test_canvas_agent_worker_sends_function_definitions_and_preserves_tool_argum
         request = kwargs['json']
         assert request['tool_choice'] == 'required'
         assert {t['function']['name'] for t in request['tools']} == {
-            'create_node', 'connect_nodes', 'update_node', 'batch_run_subgraph', 'inspect_node_result'}
+            'create_node', 'connect_nodes', 'update_node', 'batch_run_subgraph', 'inspect_node_result',
+            'list_assets','get_asset_metadata','get_generation_result','answer_user','get_canvas','get_node_detail','list_models','get_model_schema','inspect_workflow','move_node','delete_node','disconnect_nodes'}
         return httpx.Response(200, request=httpx.Request('POST', url), json={
             'choices': [{'message': {'content': None, 'tool_calls': [
                 {'type': 'function', 'function': {'name': 'inspect_node_result', 'arguments': '{"node_id":"source"}'}}]}}],

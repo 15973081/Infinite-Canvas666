@@ -1,0 +1,881 @@
+{
+  "get_canvas": {
+    "description": "读取当前画布、版本和节点索引。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Arguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "number"
+        },
+        "workspace_id": {
+          "type": "string"
+        },
+        "index": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "get_node_detail": {
+    "description": "读取当前画布节点的信息与任务。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "position": {
+          "type": "object"
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "inspect_node_result": {
+    "description": "查看节点状态与产物。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "position": {
+          "type": "object"
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "list_assets": {
+    "description": "列出当前画布节点引用的素材。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Arguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "get_asset_metadata": {
+    "description": "读取节点某项素材的属性。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        },
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node_id",
+        "index"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "duration": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "get_generation_result": {
+    "description": "读取已交付到节点的结果。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "media": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "list_models": {
+    "description": "读取已授权模型、默认模型及策略。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Arguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider_id": {
+            "type": "string"
+          },
+          "image": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "video": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chat": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policies": {
+            "type": "object"
+          },
+          "defaults": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "get_model_schema": {
+    "description": "读取指定模型在当前空间的参数策略。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": {
+          "minLength": 1,
+          "title": "Provider Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video",
+            "chat"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "model_id": {
+          "minLength": 1,
+          "title": "Model Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider_id",
+        "kind",
+        "model_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "inspect_workflow": {
+    "description": "读取当前分镜工作流及其节点状态。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Arguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "position": {
+                "type": "object"
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "move_node": {
+    "description": "移动当前工作流节点。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node_id",
+        "x",
+        "y"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "create_node": {
+    "description": "创建文本、图片生成或视频生成节点。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "temp_id": {
+          "minLength": 1,
+          "title": "Temp Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "image",
+            "video"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "lane_row": {
+          "minimum": 0,
+          "title": "Lane Row",
+          "type": "integer"
+        },
+        "stage_col": {
+          "minimum": 0,
+          "title": "Stage Col",
+          "type": "integer"
+        },
+        "provider_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider Id"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Id"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aspect_ratio": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Aspect Ratio"
+                },
+                "duration": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Duration"
+                }
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "temp_id",
+        "type",
+        "title",
+        "prompt",
+        "lane_row",
+        "stage_col"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "temp_id": {
+          "type": "string"
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "update_node": {
+    "description": "修改现有分镜的提示词或参数。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aspect_ratio": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Aspect Ratio"
+                },
+                "duration": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Duration"
+                }
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reset_status": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reset Status"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "updated_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "connect_nodes": {
+    "description": "连接两个兼容的节点端口。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "target_id": {
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "source_port": {
+          "enum": [
+            "text_out",
+            "image_out"
+          ],
+          "title": "Source Port",
+          "type": "string"
+        },
+        "target_port": {
+          "enum": [
+            "prompt",
+            "image_ref",
+            "start_frame",
+            "end_frame"
+          ],
+          "title": "Target Port",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "target_id",
+        "source_port",
+        "target_port"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "edge_id": {
+          "type": "string"
+        },
+        "status": {
+          "const": "connected"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "batch_run_subgraph": {
+    "description": "安排从根到目标的生成任务，执行权限由用户决定。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "root_node_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Root Node Ids",
+          "type": "array"
+        },
+        "target_node_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Target Node Ids",
+          "type": "array"
+        },
+        "auto_confirm": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auto Confirm"
+        }
+      },
+      "required": [
+        "root_node_ids",
+        "target_node_ids"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "batch_id": {
+          "type": "string"
+        },
+        "estimated_credits": {
+          "type": "number"
+        },
+        "queue_order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "delete_node": {
+    "description": "删除当前分镜节点，需要用户确认。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "string",
+      "description": "被删除的节点 ID，对应观测 deleted 数组元素"
+    }
+  },
+  "disconnect_nodes": {
+    "description": "移除现有分镜输入连线。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "target_id": {
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "target_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "source_id",
+        "target_id"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string"
+        },
+        "target_id": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "answer_user": {
+    "description": "仅在用户只需查询结果或需要澄清时，以自然语言回答。用户要求制作且有足够信息时应规划节点。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "string"
+    }
+  }
+}

@@ -29,9 +29,30 @@ const CanvasDagRunner=(()=>{
             }
         }finally{await reader.cancel();}
     }
+    async function reconcile(frame,items){
+        const guard=canvasTaskWriteGuard(frame);
+        for(const node of items){
+            const id=frame.agentReceipts?.[node.id];if(!id)continue;
+            const get=node.generationKind==='video'?CanvasApi.getCanvasVideoTaskRequest:CanvasApi.getCanvasImageTaskRequest;
+            const response=await get(id);guard.check();
+            if(response.status===404&&!smartPendingTasks(node).length){delete frame.agentReceipts[node.id];scheduleSave();continue;}
+            if(!response.ok)throw Error('原任务状态暂时无法确认：'+id);
+            const record=await response.json();guard.check();
+            if(record.id!==id||record.canvas_binding?.target_node_id!==node.id)throw Error('原任务回执与分镜不匹配');
+            if(record.status==='succeeded'){
+                const outputs=resultMediaUrls(record.result?.[node.generationKind==='video'?'videos':'images']||[]);
+                if(!outputs.length||!outputs.every(url=>node.images?.some(m=>m.url===url)))throw Error('请先从生成结果加入原任务产物：'+id);
+                node.agentState='succeeded';delete node.agentError;
+            }else if(['failed','cancelled'].includes(record.status)){
+                node.agentState='failed';node.agentError=record.error||'任务已结束';
+            }else throw Error('请等待或核对原任务：'+id+' · '+record.status);
+            delete frame.agentReceipts[node.id];scheduleSave();
+        }
+    }
     async function quote(owner){
         const {items}=graph(owner),frame=nodes.find(n=>n.id===owner.agentFrame);
         if(!frame)throw Error('需要包含生成节点的分镜分组');
+        await reconcile(frame,items);
         const prices=new Map();
         if(items.some(n=>smartPendingTasks(n).length))throw Error('分镜中有待核对的原任务，请先在生成结果中确认');
         for(const n of items){
@@ -67,18 +88,29 @@ const CanvasDagRunner=(()=>{
         if(active.has(owner))throw Error('分镜正在执行');
         const {items,edges,all}=graph(owner),waiting=new Set(items.filter(n=>n.agentState!=='succeeded'));
         const running=new Map();active.add(owner);
-        function state(n,value,message=''){n.agentState=value;n.agentError=message;scheduleSave();changed();}
+        function state(n,value,message=''){n.agentState=value;n.agentError=message;refreshSmartNodes([n.id]);scheduleSave();changed();}
         let admission=Promise.resolve();
         const editGuard=canvasTaskWriteGuard(owner,estimate.frame);
         const dependencies=new Map(items.map(n=>[n,edges.filter(e=>e.to===n.id).map(e=>all.find(p=>p.id===e.from)).filter(p=>p?.generationKind)]));
+        function record(node,phase,taskId){
+            const log=(estimate.frame.agentExecution||={});
+            log[node.id]={phase,task_id:taskId||null,batch_id:estimate.batch_id,at:Date.now()};
+            scheduleSave();
+        }
         async function admit(n){
             if(!valid()||!editGuard.valid())return;
-            state(n,'running');
+            state(n,'running');record(n,'WAITING_TOOL');
             const snap=await ShadoxAIBatchExecution.preview(estimate.frame,[n.id]);
             if(!valid()||!editGuard.valid()){if(editGuard.valid())state(n,'ready');return;}
             if(snap.entries.length!==1||snap.unknownCount||Number(snap.estimated_credits)!==estimate.prices.get(n.id))throw Error(snap.skipped[0]?.message||'报价或输入已变化，请重新预估');
             const entry=snap.entries[0];
             entry.progress=event=>changed(n,event);
+            entry.clientTaskId='canvas_'+(n.generationKind==='video'?'vid':'img')+'_'+crypto.randomUUID().replace(/-/g,'');
+            (estimate.frame.agentReceipts||={})[n.id]=entry.clientTaskId;
+            record(n,'WAITING_GENERATION',entry.clientTaskId);
+            scheduleSave();
+            if(!await saveCanvas({force:true}))throw Error('原任务编号尚未保存');
+            if(!valid()||!editGuard.valid())return;
             const receipt=await ShadoxAIBatchExecution.submit(snap);
             if(!receipt.accepted.length)throw Error(receipt.failed[0]?.message||'提交失败');
             return {entry,receipt};
@@ -91,8 +123,8 @@ const CanvasDagRunner=(()=>{
                 if(!result)return;
                 const [ok]=await result.receipt.completion;
                 if(!ok)throw result.entry.failure||Error('生成未完成，请核对原任务');
-                if(editGuard.valid()&&nodes.includes(n))state(n,'succeeded');
-            }catch(e){if(editGuard.valid()&&nodes.includes(n))state(n,'failed',e.message);}
+                if(editGuard.valid()&&nodes.includes(n)){record(n,'COMPLETED',result.entry.clientTaskId);delete estimate.frame.agentReceipts[n.id];state(n,'succeeded');}
+            }catch(e){if(editGuard.valid()&&nodes.includes(n)){record(n,'FAILED',estimate.frame.agentReceipts?.[n.id]);state(n,'failed',e.message);}}
         }
         for(const n of waiting)if(dependencies.get(n).some(p=>p.agentState!=='succeeded'))state(n,'waiting_upstream');
         try{

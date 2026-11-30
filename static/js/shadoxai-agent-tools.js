@@ -1,23 +1,34 @@
 /* The planner only edits nodes owned by this storyboard. */
 const CanvasAgentTools=(()=>{
     const columns={text:0,image:1,video:2};
+    function providerFor(kind,model,id){
+        const matches=apiProviders.filter(p=>p.enabled!==false&&p.has_key&&(!id||p.id===id)&&p[kind+'_models']?.includes(model));
+        if(matches.length>1)throw Error('多个供应商提供同名模型，请明确指定 provider_id');
+        return matches[0];
+    }
     function describe(node){
         return {id:node.id,title:node.label,type:node.generationKind||node.type,lane_row:node.agentRow,stage_col:node.agentCol,prompt:node.text||node.promptDraftText,
             resolution:node.runSettings?.videoResolution||node.runSettings?.resolution,duration:node.runSettings?.videoDuration,
             state:node.agentState||((node.images||[]).length?'succeeded':'ready'),error:node.agentError,
             media:(node.images||[]).map(({url,width,height,duration,name})=>({url,width,height,duration,name}))};
     }
-    function apply(owner,calls,refs){
+    function apply(owner,calls,refs,previewOnly=false){
         if(!Array.isArray(calls)||!calls.length)throw Error('模型未返回画布操作');
         const members=nodes.filter(n=>n.agentOwner===owner.id),objects=new Map(members.map(n=>[n.id,n]));
         const sources=new Map([...refs,...members].map(n=>[n.id,n]));
         sources.set('$anchor_node',owner);
-        const creates=[],edges=[],updates=[],inspections=[],slots=new Set(members.map(n=>n.agentRow+':'+n.agentCol));
+        const removed=new Set(calls.filter(c=>c.tool==='delete_node').map(c=>c.args.node_id));
+        const detached=[],detachedTargets=new Set();
+        for(const id of removed){
+            const node=objects.get(id);
+            if(!node||node.running||smartPendingTasks(node).length)throw Error('无法删除运行中或不属于当前分镜的节点');
+        }
+        const moves=[],queries=[],creates=[],edges=[],updates=[],inspections=[],slots=new Set(members.filter(n=>!removed.has(n.id)).map(n=>n.agentRow+':'+n.agentCol));
         let selection=null;
         for(const {tool,args:a} of calls){
             if(tool!=='create_node')continue;
             if(!Object.hasOwn(columns,a.type)||typeof a.temp_id!=='string'||!a.temp_id||sources.has(a.temp_id)||typeof a.prompt!=='string'||!a.prompt.trim()||
-               typeof a.title!=='string'||!Number.isSafeInteger(a.lane_row)||a.lane_row<0||columns[a.type]!==a.stage_col)throw Error('分镜节点类型、位置或编号无效');
+               typeof a.title!=='string'||!Number.isSafeInteger(a.lane_row)||a.lane_row<0||!Number.isSafeInteger(a.stage_col)||a.stage_col<0)throw Error('分镜节点类型、位置或编号无效');
             const slot=a.lane_row+':'+a.stage_col;
             if(slots.has(slot))throw Error('分镜位置已使用，请修改已有节点');
             slots.add(slot);creates.push(a);
@@ -25,10 +36,21 @@ const CanvasAgentTools=(()=>{
             objects.set(a.temp_id,item);sources.set(a.temp_id,item);
         }
         for(const {tool,args:a} of calls){
-            if(tool==='connect_nodes'){
+            if(tool==='delete_node')continue;
+            if([a.source_id,a.target_id,a.node_id,...(a.root_node_ids||[]),...(a.target_node_ids||[])].some(id=>removed.has(id)))throw Error('计划重复使用了待删除节点');
+            if(tool==='disconnect_nodes'){
+                const edge=canvas.connections.find(e=>e.kind==='input'&&e.from===a.source_id&&e.to===a.target_id);
+                if(!objects.has(a.target_id)||!edge)throw Error('未找到当前分镜的输入连线');
+                detached.push(edge);detachedTargets.add(edge.to);
+            }else if(Object.hasOwn(CanvasAgentContext.readers,tool)&&!(tool==='inspect_node_result'&&creates.some(n=>n.temp_id===a.node_id))){
+                queries.push({tool,value:CanvasAgentContext.readers[tool](owner,a)});
+            }else if(tool==='move_node'){
+                if(!objects.has(a.node_id)||!Number.isFinite(a.x)||!Number.isFinite(a.y))throw Error('移动目标或坐标无效');
+                moves.push(a);
+            }else if(tool==='connect_nodes'){
                 const from=sources.get(a.source_id),to=objects.get(a.target_id);
                 const text=from?.type==='smart-prompt',image=from?.generationKind==='image'||from?.images?.some(m=>mediaKindForItem(m)==='image');
-                if(!from||!to||from===to||from.agentCol>=to.agentCol||!(text&&a.source_port==='text_out'&&a.target_port==='prompt'||
+                if(!from||!to||from===to||!(text&&a.source_port==='text_out'&&a.target_port==='prompt'||
                     image&&a.source_port==='image_out'&&(to.generationKind==='image'&&a.target_port==='image_ref'||to.generationKind==='video'&&['start_frame','end_frame'].includes(a.target_port))))throw Error('分镜连线端口不兼容');
                 edges.push(a);
             }else if(tool==='update_node'){
@@ -41,7 +63,7 @@ const CanvasAgentTools=(()=>{
                 selection=a;
             }else if(tool!=='create_node')throw Error('无法识别的画布操作');
         }
-        const planned=canvas.connections.map(e=>({...e}));
+        const planned=canvas.connections.filter(e=>!removed.has(e.from)&&!removed.has(e.to)&&!detached.includes(e)).map(e=>({...e}));
         for(const edge of edges){
             const from=sources.get(edge.source_id).id,to=objects.get(edge.target_id).id;
             const existing=planned.find(e=>e.from===from&&e.to===to&&e.kind==='input');
@@ -55,6 +77,38 @@ const CanvasAgentTools=(()=>{
             if(seen.has(from))throw Error('该连线会使分镜形成循环');
         }
         for(const a of creates)if(a.model_id&&!apiProviders.some(p=>p.enabled!==false&&p.has_key&&p[a.type+'_models']?.includes(a.model_id)))throw Error('分镜指定的生成模型不可用');
+        for(const a of [...creates,...updates]){
+            const n=objects.get(a.node_id||a.temp_id),kind=n.generationKind;
+            const params=a.params||{};
+            if(Object.keys(params).some(k=>!['duration','aspect_ratio'].includes(k)))throw Error('模型参数未开放');
+            if(params.duration!==undefined){
+                const model=a.model_id||n.runSettings?.videoModel||CanvasCore.workspaceModelDefault(apiProviders,'video')?.model;
+                const provider=providerFor('video',model,a.provider_id||n.runSettings?.videoProvider);
+                if(kind!=='video'||!provider)throw Error('时长参数需要可用的视频模型');
+                const range=smartVideoDurationRange({videoProvider:provider.id,videoModel:model});
+                if(!Number.isInteger(params.duration)||params.duration<range.min||params.duration>range.max)throw Error('时长超出模型范围');
+            }
+            if(params.aspect_ratio&&!['image','video'].includes(kind))throw Error('该节点不支持画幅参数');
+            if(params.aspect_ratio&&!/^[1-9][0-9]?:[1-9][0-9]?$/.test(params.aspect_ratio))throw Error('画幅格式无效');
+            if(a.model_id){
+                const provider=providerFor(kind,a.model_id,a.provider_id);
+                const rule=provider?.model_policies?.[kind+':'+a.model_id];
+                if(!provider||rule?.visible===false||rule?.enabled===false)throw Error('所选模型已停用');
+                const schema=CanvasAgentContext.modelSchema(provider,kind,a.model_id);
+                if(params.aspect_ratio&&schema.aspect_ratio?.length&&!schema.aspect_ratio.includes(params.aspect_ratio))throw Error('所选模型不支持此画幅');
+            }
+        }
+        if(previewOnly)return;
+        if(queries.length===calls.length){
+            owner.agentObservations={queries};return queries.map(q=>JSON.stringify(q.value)).join('\n');
+        }
+        for(const edge of canvas.connections)if(removed.has(edge.from)&&!removed.has(edge.to))detachedTargets.add(edge.to);
+        if(removed.size)deleteSmartNodes([...removed],{skipUndo:true});
+        for(const edge of detached){
+            canvas.connections=canvas.connections.filter(e=>e!==edge);
+            const target=objects.get(edge.to);
+            target.inputNodeIds=(target.inputNodeIds||[]).filter(id=>id!==edge.from);
+        }
         const box=nodeRect(owner),created=[];
         function configure(node,a){
             if(typeof a.prompt==='string'){
@@ -73,7 +127,7 @@ const CanvasAgentTools=(()=>{
                     }
                 }
                 if(a.model_id){
-                    const p=apiProviders.find(p=>p.enabled!==false&&p.has_key&&p[a.type+'_models']?.includes(a.model_id));
+                    const p=providerFor(a.type,a.model_id,a.provider_id);
                     Object.assign(node.runSettings,node.generationKind==='video'?{videoProvider:p.id,videoModel:a.model_id}:{provider_id:p.id,model:a.model_id});
                 }
             }
@@ -95,6 +149,7 @@ const CanvasAgentTools=(()=>{
                 bottom=Math.max(...lane.map(n=>{const rect=nodeRect(n);return rect.y+rect.height+40;}));
             }
         }
+        for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
         for(const a of updates)configure(objects.get(a.node_id),a);
         for(const a of edges.sort((a,b)=>Number(a.target_port==='end_frame')-Number(b.target_port==='end_frame'))){
             const from=sources.get(a.source_id),to=objects.get(a.target_id);
@@ -109,7 +164,7 @@ const CanvasAgentTools=(()=>{
                 }else{config.videoReferenceMode='auto';config.videoUseFrameRoles=true;}
             }
         }
-        const dirty=new Set([...updates.map(a=>objects.get(a.node_id).id),...edges.map(a=>objects.get(a.target_id).id)]);
+        const dirty=new Set([...detachedTargets,...updates.map(a=>objects.get(a.node_id).id),...edges.map(a=>objects.get(a.target_id).id)]);
         for(const id of dirty){
             for(const e of canvas.connections)if(e.from===id&&members.some(n=>n.id===e.to))dirty.add(e.to);
         }
@@ -129,10 +184,11 @@ const CanvasAgentTools=(()=>{
         }else if(dirty.size){
             refreshSmartNodes([...dirty]);
         }
+        if(moves.length)render();
         const mapIds=ids=>ids.map(id=>objects.get(id).id);
         owner.agentRange=selection?{roots:mapIds(selection.root_node_ids),targets:mapIds(selection.target_node_ids)}:null;
-        owner.agentObservations={nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:edges.map(e=>({edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'})),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
-        return [...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))].join('\n')||'已准备执行分镜';
+        owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:edges.map(e=>({edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'})),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
+        return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
     return {apply,describe};
 })();

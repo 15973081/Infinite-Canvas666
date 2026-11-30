@@ -212,9 +212,117 @@ test('assistant plans connected storyboard lanes and keeps paid media behind the
     await page.locator('[data-agent-mode]').click();
     await page.getByRole('textbox',{name:'助手创作要求'}).fill('生成一个海岸日出分镜');
     await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.locator('[data-agent-apply]').waitFor();
+    assert.equal(await page.evaluate(()=>nodes.filter(n=>n.agentOwner).length),0);
+    await page.locator('[data-agent-apply]').click();
     await page.waitForFunction(()=>nodes.filter(n=>n.agentOwner).length===3);
     assert.equal(service.calls[0].agent_plan,true);
     const graph=await page.evaluate(()=>({positions:nodes.filter(n=>n.agentOwner).map(n=>[n.x,n.y]),edges:canvas.connections.filter(e=>e.kind==='input').length}));
     assert.equal(graph.edges,2);assert.equal(graph.positions[2][0]-graph.positions[0][0],760);
     assert.deepEqual(errors,[]);
+});
+test('Agent reads the active catalog and topology, validates model settings and permits image-to-image before fan-out',async t=>{
+    const {page}=await setup(t);
+    const result=await page.evaluate(()=>{
+        apiProviders.push({id:'media',has_key:true,enabled:true,image_models:['still'],video_models:['motion'],model_policies:{'video:motion':{duration_min:2,duration_max:5}}});
+        const owner=createPromptNode(0,0),refs=[owner];
+        const make=(id,type,col,row=0)=>({tool:'create_node',args:{temp_id:id,type,title:id,prompt:'product',model_id:type==='image'?'still':'motion',lane_row:row,stage_col:col}});
+        const link=(a,b,port)=>({tool:'connect_nodes',args:{source_id:a,target_id:b,source_port:'image_out',target_port:port}});
+        const invalid=make('bad','video',0);invalid.args.params={duration:99};
+        let rejected=false;try{CanvasAgentTools.apply(owner,[invalid],refs,true);}catch{rejected=true;}
+        const ops=[make('base','image',0),make('edit','image',1),...Array.from({length:3},(_,i)=>make('video'+i,'video',2,i)),link('base','edit','image_ref'),...Array.from({length:3},(_,i)=>link('edit','video'+i,'start_frame'))];
+        CanvasAgentTools.apply(owner,ops,refs);
+        const ctx=CanvasAgentContext.read(owner);
+        const detail=CanvasAgentContext.readers.get_model_schema(owner,{kind:'video',model_id:'motion',provider_id:'media'});
+        const n=nodes.find(n=>n.label==='base');n.images=[{url:'/output/base.png',kind:'image'}];
+        const image=nodes.find(n=>n.label==='edit'),input=defaultReferenceImagesFor(image);
+        return {rejected,models:ctx.models.flatMap(p=>p.video),edges:ctx.edges.filter(e=>e.source_port==='image_out').length,
+            range:detail.policy.duration_max,input:input.map(m=>m.url),selected:image.runSettings.model,views:ctx.nodes.length};
+    });
+    assert.deepEqual(result,{rejected:true,models:['motion'],edges:4,range:5,input:['/output/base.png'],selected:'still',views:6});
+});
+
+test('Agent reloads a pending approval and refuses to overwrite manual edits or apply a cancelled plan',async t=>{
+    const {page}=await setup(t);
+    const call={tool:'create_node',args:{temp_id:'script',type:'text',title:'分镜',prompt:'晨光',lane_row:0,stage_col:0}};
+    await textService(page,[JSON.stringify([call])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('仅创建分镜文本');
+    await page.locator('[data-assistant-send]').click();
+    await page.locator('[data-agent-apply]').waitFor();
+    await page.evaluate(()=>saveCanvas({force:true}));await page.reload();await page.waitForFunction(()=>canvas?.id==='canvas-test');
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-agent-apply]').waitFor();await page.evaluate(()=>nodes.find(n=>n.agentDraft).text='手动改写');
+    await page.locator('[data-agent-apply]').click();
+    assert.match(await page.locator('#shadoxaiAssistantPanel [role=status]').innerText(),/重新规划/);
+    await page.locator('[data-agent-cancel]').click();
+    assert.deepEqual(await page.evaluate(()=>[nodes.length,nodes.find(n=>n.agentDraft).agentDraft.state]),[1,'CANCELLED']);
+});
+test('read-only model lookup returns observations without approval or generation',async t=>{
+    const {page,requests}=await setup(t);
+    await textService(page,[JSON.stringify([{tool:'list_models',args:{}}]),JSON.stringify([{tool:'answer_user',args:{text:'当前可使用 writer-model。'}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('列出可用模型');await page.locator('[data-assistant-send]').click();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='COMPLETED'));
+    const data=await page.evaluate(()=>nodes.find(n=>n.agentDraft).agentObservations.queries[0]);
+    assert.equal(data.tool,'list_models');assert.ok(data.value[0].chat.includes('writer-model'));
+    assert.equal(await page.locator('[data-agent-preview]').isVisible(),false);
+});
+test('destructive tools validate scope, preview without mutation and clean native input edges on approval',async t=>{
+    const {page}=await setup(t);
+    const values=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0),other=createPromptNode(50,50);
+        const create=(id,row)=>({tool:'create_node',args:{temp_id:id,type:'text',title:id,prompt:'script',lane_row:row,stage_col:0}});
+        CanvasAgentTools.apply(owner,[create('a',0),create('b',1)],[owner]);
+        const [a,b]=nodes.filter(n=>n.agentOwner===owner.id);
+        connectInputNode(a.id,b.id);
+        const detach={tool:'disconnect_nodes',args:{source_id:a.id,target_id:b.id}};
+        const move={tool:'move_node',args:{node_id:a.id,x:700,y:300}};
+        CanvasAgentTools.apply(owner,[detach,move],[owner],true);const before=canvas.connections.length;
+        CanvasAgentTools.apply(owner,[detach,move],[owner]);const after=canvas.connections.length;
+        let denied=false;try{CanvasAgentTools.apply(owner,[{tool:'delete_node',args:{node_id:other.id}}],[owner]);}catch{denied=true;}
+        CanvasAgentTools.apply(owner,[{tool:'delete_node',args:{node_id:b.id}}],[owner]);
+        return [before,after,denied,b.inputNodeIds.length,a.x,nodes.includes(other),nodes.includes(b)];
+    });
+    assert.deepEqual(values,[1,0,true,0,700,true,false]);
+});
+test('video request continues from scene lookup to a video plan using the existing still',async t=>{
+    const {page}=await setup(t);
+    const source=await page.evaluate(()=>{
+        apiProviders.push({id:'volcengine',has_key:true,video_models:['mini']});
+        const n=createNode(80,80,[{kind:'image',name:'镜头2.png',url:'/output/scene2.png'}],{select:false});
+        n.label='镜头2 总统办公室吃汉堡';clearSelection();return n.id;
+    });
+    const service=await textService(page,[JSON.stringify([{tool:'get_node_detail',args:{node_id:source}}]),JSON.stringify([
+        {tool:'create_node',args:{temp_id:'clip',type:'video',title:'镜头2 视频',prompt:'秘书推门而入',model_id:'mini',provider_id:'volcengine',lane_row:1,stage_col:2}},
+        {tool:'connect_nodes',args:{source_id:source,source_port:'image_out',target_id:'clip',target_port:'start_frame'}},
+        {tool:'batch_run_subgraph',args:{root_node_ids:['clip'],target_node_ids:['clip']}}
+    ])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('总统办公室吃汉堡那一段，用seedancemini制作一段视频');
+    await page.locator('[data-assistant-send]').click();await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    assert.equal(service.calls.length,2);assert.match(service.calls[1].message,/scene2.png/);
+    assert.equal(await page.locator('[data-assistant-insert]').count(),0);
+    await page.locator('[data-agent-apply]').click();
+    await page.waitForFunction(()=>canvas.connections.some(e=>e.target_port==='start_frame'));
+    assert.equal(await page.evaluate(()=>canvas.connections.find(e=>e.target_port==='start_frame').from),source);
+});
+test('missing second planning round resumes its original ID after saved asset metadata normalization',async t=>{
+    const {page}=await setup(t),id='canvas_llm_secondround0001';
+    const service=await textService(page,[JSON.stringify([{tool:'answer_user',args:{text:'已读取镜头。'}}])]);
+    await page.route('**/api/canvas-llm-tasks/'+id,route=>service.calls.length?route.fallback():route.fulfill({status:404,json:{detail:{code:'llm_task_not_found'}}}));
+    await page.evaluate(id=>{
+        const owner=createPromptNode(0,0),asset='ast_'+'a'.repeat(32);
+        const img=createNode(300,0,[{url:'/assets/cloud/'+asset+'/still.png',kind:'image'}],{select:false});
+        owner.agentDraft={id,state:'PLANNING',round:2,goal:'继续规划',model:{providerId:'writer',model:'writer-model'},readNodeIds:[img.id]};
+        owner.agentDraft.baseline=CanvasAgentContext.baseline(owner);
+        owner.agentDraft.baseline.nodes.find(n=>n.id===img.id).media[0].media_asset_id=asset;
+    },id);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.getByRole('button',{name:'查询规划任务',exact:true}).click();
+    await page.getByRole('button',{name:'继续原规划',exact:true}).waitFor();assert.equal(service.calls.length,0);
+    await page.getByRole('button',{name:'继续原规划',exact:true}).click();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='COMPLETED'));
+    assert.deepEqual(service.calls.map(c=>c.client_task_id),[id]);
 });

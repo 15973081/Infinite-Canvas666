@@ -1,0 +1,116 @@
+/* Scope the director's observations to the active canvas and workspace catalog. */
+const CanvasAgentContext=(()=>{
+    let definitions=[];
+    async function loadModels(){definitions=await ShadoxAIGenerationParameters.definitions();}
+    function modelSchema(provider,kind,model){
+        if(kind==='chat')return {policy:provider.model_policies?.['chat:'+model]||{}};
+        const config={apiKind:kind,provider_id:provider.id,videoProvider:provider.id,model,videoModel:model};
+        const native=ShadoxAIGenerationParameters.referenceModel(config,definitions);
+        const ratio=native?.fields?.find(f=>f.name==='aspectRatio');
+        return {policy:provider.model_policies?.[kind+':'+model]||{},duration:kind==='video'?smartVideoDurationRange(config):undefined,
+            aspect_ratio:ratio?.options?.map(o=>String(o.value)),inputConstraints:native?.inputConstraints};
+    }
+    function available(provider,kind){
+        return (provider[kind+'_models']||[]).filter(model=>{
+            const p=provider.model_policies?.[kind+':'+model];return p?.visible!==false&&p?.enabled!==false;
+        });
+    }
+    function references(owner){
+        const selected=new Set([owner.id,...selectedNodeIds(),...(owner.agentDraft?.readNodeIds||[])]);
+        for(const n of nodes)if(n.agentOwner===owner.id||(window.ShadoxAITags?ShadoxAITags.ids(n).length:n.pinned))selected.add(n.id);
+        const roots=new Set(selected);
+        for(const e of canvas.connections||[])if(roots.has(e.to)||roots.has(e.from)){selected.add(e.from);selected.add(e.to);}
+        return nodes.filter(n=>selected.has(n.id));
+    }
+    function read(owner){
+        const refs=references(owner),ids=new Set(refs.map(n=>n.id));
+        const models=apiProviders.filter(p=>p.enabled!==false&&p.has_key).map(p=>({
+            provider_id:p.id,image:available(p,'image'),video:available(p,'video'),chat:available(p,'chat'),policies:p.model_policies||{},defaults:p.workspace_defaults||{}
+        }));
+        const detail=refs.map(n=>{
+            const rect=nodeRect(n),config=n.runSettings||{},d=CanvasAgentTools.describe(n);
+            return {...d,prompt:(d.prompt||'').slice(0,1600),media:d.media.slice(-8).map(({url,...meta})=>({...meta,url:url?.startsWith('data:')?undefined:url})),
+                position:[rect.x,rect.y],size:[rect.width,rect.height],provider_id:config.videoProvider&&n.generationKind==='video'?config.videoProvider:config.provider_id,
+                model:n.generationKind==='video'?config.videoModel:config.model,aspect:config.videoAspect||config.ratio,
+                tasks:smartPendingTasks(n).map(t=>({id:t.taskId,kind:t.kind,paused:t.paused}))};
+        });
+        return {canvas_id:canvas.id,revision:canvas.revision,workspace_id:window.CanvasSession?.context?.workspace?.id,
+            index:nodes.map(n=>[n.id,n.type,n.label||n.title]),nodes:detail,
+            edges:(canvas.connections||[]).filter(e=>ids.has(e.to)&&ids.has(e.from)),models};
+    }
+    function message(owner,goal){
+        const context=read(owner);
+        const envelope={goal,context,observations:owner.agentDraft?.queries?.length?{queries:owner.agentDraft.queries}:owner.agentObservations};
+        let text=JSON.stringify(envelope);
+        if(text.length<=48000)return text;
+        context.totals={nodes:context.index.length,details:context.nodes.length,edges:context.edges.length};
+        delete envelope.observations;
+        const related=new Set(context.nodes.map(n=>n.id));
+        context.index=context.index.filter(n=>related.has(n[0]));
+        context.nodes.sort((a,b)=>Number(b.id===owner.id)-Number(a.id===owner.id));
+        for(const node of context.nodes){node.prompt=node.prompt.slice(0,320);node.media=node.media.slice(-2);}
+        text=JSON.stringify(envelope);
+        while(text.length>48000&&context.nodes.length>1){
+            context.nodes.length=Math.ceil(context.nodes.length/2);
+            const keep=new Set(context.nodes.map(n=>n.id));
+            context.edges=context.edges.filter(e=>keep.has(e.from)&&keep.has(e.to));
+            context.index=context.index.filter(n=>keep.has(n[0]));
+            text=JSON.stringify(envelope);
+        }
+        if(text.length>48000)throw Error('创作要求与可用模型目录超过规划上下文，请缩短本轮要求');
+        return text;
+    }
+    function baseline(owner){
+        const {revision,index,...context}=read(owner);
+        context.inputs=references(owner).map(n=>({id:n.id,prompt:n.text||n.promptDraftText||'',settings:n.runSettings,
+            media:(n.images||[]).map(m=>m.url)}));
+        return context;
+    }
+    function same(left,right){
+        if(left===right)return true;
+        if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+        const keys=value=>Object.keys(value).filter(key=>{
+            if(value[key]===undefined)return false;
+            if(key!=='media_asset_id')return true;
+            const id=typeof value.url==='string'&&value.url.match(/^\/(?:assets\/cloud|api\/media)\/(ast_[a-zA-Z0-9_-]+)(?:\/|$)/)?.[1];
+            return !id||id!==value.media_asset_id;
+        });
+        const fields=keys(left);
+        return fields.length===keys(right).length&&fields.every(key=>same(left[key],right[key]));
+    }
+    const readers={
+        get_canvas(owner){const {canvas_id,revision,workspace_id,index}=read(owner);return {canvas_id,revision,workspace_id,index};},
+        get_node_detail(owner,args){
+            const node=nodes.find(n=>n.id===args.node_id);if(!node)throw Error('当前画布没有该节点');
+            return {...CanvasAgentTools.describe(node),position:nodeRect(node),tasks:smartPendingTasks(node).map(t=>t.taskId)};
+        },
+        inspect_node_result(owner,args){return this.get_node_detail(owner,args);},
+        list_assets(){return nodes.flatMap(n=>(n.images||[]).map((m,index)=>({node_id:n.id,index,name:m.name,kind:mediaKindForItem(m)})));},
+        get_asset_metadata(owner,args){
+            const node=nodes.find(n=>n.id===args.node_id),item=node?.images?.[args.index];if(!item)throw Error('当前节点没有指定的资产');
+            const {name,url,width,height,duration}=item;return {name,url,width,height,duration,kind:mediaKindForItem(item)};
+        },
+        get_generation_result(owner,args){const {state,media,error}=this.get_node_detail(owner,args);return {state,media,error};},
+        list_models(owner){return read(owner).models;},
+        get_model_schema(owner,a){
+            const p=read(owner).models.find(p=>p.provider_id===a.provider_id);
+            if(!p?.[a.kind]?.includes(a.model_id))throw Error('工作区未分配该模型');
+            return {provider_id:a.provider_id,kind:a.kind,model:a.model_id,...modelSchema(apiProviders.find(provider=>provider.id===a.provider_id),a.kind,a.model_id)};
+        },
+        inspect_workflow(owner){const g=CanvasDagRunner.graph(owner);return {nodes:g.all.map(CanvasAgentTools.describe),edges:g.edges};}
+    };
+    function steps(calls){
+        if(!Array.isArray(calls)||!calls.length)throw Error('模型没有返回执行步骤');
+        const names={list_assets:'查看画布资产',get_asset_metadata:'读取素材属性',get_generation_result:'查看已交付结果',get_canvas:'查看画布',get_node_detail:'读取节点',list_models:'列出模型',get_model_schema:'读取模型参数',inspect_workflow:'查看工作流',move_node:'移动节点',delete_node:'删除节点',disconnect_nodes:'断开连接',create_node:'创建',connect_nodes:'连接',update_node:'修改',inspect_node_result:'查看结果',batch_run_subgraph:'安排生成'};
+        const producers=new Map(calls.map((c,i)=>[c.tool==='create_node'?c.args?.temp_id:null,'step-'+(i+1)]));
+        return calls.map(({tool,args:a},index)=>{
+            if(!Object.hasOwn(names,tool)||!a||typeof a!=='object')throw Error('计划含有不支持的工具');
+            const subject=['connect_nodes','disconnect_nodes'].includes(tool)?a.source_id+' → '+a.target_id+(a.target_port?' · '+a.target_port:''):a.title||a.node_id||(a.target_node_ids||[]).join('、');
+            const dependencies=tool==='connect_nodes'?[a.source_id,a.target_id]:tool==='batch_run_subgraph'?a.root_node_ids||[]:[];
+            return {task_id:'step-'+(index+1),task_type:tool,description:names[tool]+' '+subject+(a.model_id?' · '+a.model_id:''),
+                dependencies:dependencies.filter(id=>producers.has(id)).map(id=>producers.get(id)),required_tools:[tool],input:a,expected_output:tool==='create_node'?'node_id':tool==='connect_nodes'?'edge_id':tool==='batch_run_subgraph'?'batch_id':'node_id',
+                status:'WAITING_APPROVAL',retry_policy:'inspect_before_retry'};
+        });
+    }
+    return {loadModels,modelSchema,references,read,message,baseline,same,steps,readers};
+})();

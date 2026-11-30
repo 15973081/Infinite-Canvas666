@@ -11,7 +11,6 @@
         try {
             const response=await window.MemberCanvasEdit.send('/api/canvas-llm-tasks',{signal:AbortSignal.timeout(30000),method:'POST',headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({...payload,canvas_id:canvasId,client_task_id:taskId,canvas_target:target})},transport);
-            binding.check();
             if(!response.ok){
                 const fallback='对话任务提交失败（HTTP '+response.status+'）';
                 const reason=await window.CanvasCore?.responseErrorMessage(response,fallback);
@@ -19,6 +18,7 @@
                 error.rejected=[400,401,403,404,410,422,423,428].includes(response.status);
                 throw error;
             }
+            binding.check();
             const receipt=await response.json();
             binding.check();
             if(receipt.task_id!==taskId)throw new Error('对话任务标识不一致，请到生成结果中核对。');

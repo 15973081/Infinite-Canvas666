@@ -151,3 +151,27 @@ test('one rejected storyboard lane leaves its dependent video waiting while the 
     assert.deepEqual(states.map(s=>s[0]),['succeeded','succeeded','failed','waiting_upstream'],JSON.stringify(states));
     assert.equal(submissions.length,2);
 });
+test('one approved visual feeds three paid video tasks exactly once and recovered receipts use existing outputs',async t=>{
+    const {page,submissions}=await setup(t,{completed:true});
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
+    const result=await page.evaluate(async()=>{
+        const owner=nodes.find(n=>n.id==='text'),image=nodes.find(n=>n.id==='image'),video=nodes.find(n=>n.id==='video');
+        const clips=[video,...['pan','tilt'].map(id=>({...structuredClone(video),id}))];
+        nodes.push(...clips.slice(1));owner.agentFrame=batchFrame.id;image.agentOwner=owner.id;
+        for(const n of clips){n.agentOwner=owner.id;n.runSettings.videoUseFrameRoles=true;connectInputNode(image.id,n.id);}
+        render();const quote=await CanvasDagRunner.quote(owner);
+        await CanvasDagRunner.run(owner,quote,()=>true,()=>{});
+        return {states:[image,...clips].map(n=>n.agentState),price:quote.total};
+    });
+    assert.deepEqual(result,{states:['succeeded','succeeded','succeeded','succeeded'],price:40});
+    assert.equal(submissions.length,4);
+    assert.ok(submissions.slice(1).every(v=>v.images[0].url==='/output/generated-image.png'&&v.images[0].role==='first_frame'));
+    const recovered=await page.evaluate(async id=>{
+        const image=nodes.find(n=>n.id==='image');image.agentState='running';batchFrame.agentReceipts={image:id};
+        const quote=await CanvasDagRunner.quote(nodes.find(n=>n.id==='text'));
+        return [image.agentState,quote.total,Object.keys(batchFrame.agentReceipts).length];
+    },submissions[0].client_task_id);
+    assert.deepEqual(recovered,['succeeded',0,0]);assert.equal(submissions.length,4);
+});

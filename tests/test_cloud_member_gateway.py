@@ -453,3 +453,14 @@ def test_member_preview_long_paths_concurrency_and_original_integrity(world, tmp
         # later backup tests would try to read from the suite's normal root.
         with database.connection() as conn:
             conn.execute('DELETE FROM assets WHERE workspace_id=%s', (space,))
+
+def test_new_http_request_authenticates_without_previous_canvas_write_proof(world, operator):
+    from app.services.member_context import access_scope, current_access
+    from app.storage.workspace import workspace_scope
+    space = world['a']
+    with workspace_scope(space['id']), access_scope(operator, space['id'], ('canvas.edit',), 'canvas.write', 'previous-canvas'):
+        previous = current_access.get()
+        response = world['editor'].get('/api/config', headers=headers(space))
+        assert response.status_code == 200, response.text
+        assert world['editor'].get('/api/config', headers=headers(world['b'])).status_code == 403
+        assert current_access.get() is previous

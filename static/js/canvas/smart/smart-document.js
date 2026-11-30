@@ -856,11 +856,11 @@ function deleteNode(id){
     deleteSmartNodes([id]);
 }
 
-function deleteSmartNodes(ids){
+function deleteSmartNodes(ids,{skipUndo=false}={}){
     const requested = new Set((window.ShadoxAICanvasFrames?.deletionIds(ids)||ids).filter(Boolean));
     const deleteIds = new Set(nodes.filter(node => requested.has(node.id)).map(node => node.id));
     if(!deleteIds.size) return;
-    pushUndo();
+    if(!skipUndo)pushUndo();
     nodes.forEach(node => {
         if(deleteIds.has(node.frameId))delete node.frameId;
         if(isHistoryGroupNode(node) && requested.has(node.historyFor)) deleteIds.add(node.id);

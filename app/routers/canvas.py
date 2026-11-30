@@ -1160,8 +1160,8 @@ async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
             calls = data['choices'][0]['message'].get('tool_calls') or []
             if not calls:
                 raise ValueError('当前模型没有返回工具调用，请选择支持工具调用的对话模型')
-            text = json.dumps([{'tool': call['function']['name'], 'args': json.loads(call['function']['arguments'])}
-                               for call in calls], ensure_ascii=False)
+            from app.services.canvas_agent import decode_calls
+            text = decode_calls(calls)
         billing_outcome = 'succeeded' if text else 'uncertain'
         text = text or "接口返回了空回复。"
     except Exception as exc:
