@@ -63,7 +63,7 @@ async function setup(t, permissions = ['credits.gift.platform','audit.platform']
   });
   const open = async () => {
     await page.goto('http://localhost:8770/');
-    await page.getByRole('button',{name:'积分管理',exact:true}).click();
+    await page.getByRole('button',{name:'积分发放与扣减',exact:true}).click();
     await page.locator('#content[aria-busy="false"]').waitFor();
   };
   await open();
@@ -255,7 +255,7 @@ test('credit gift late receipt cannot erase a newer pending operation after navi
   page.on('dialog', dialog => dialog.accept());
   await page.getByRole('button',{name:'确认赠送 125 积分',exact:true}).click();
   await page.getByRole('button',{name:'概览',exact:true}).click();
-  await page.getByRole('button',{name:'积分管理',exact:true}).click();
+  await page.getByRole('button',{name:'积分发放与扣减',exact:true}).click();
   await page.getByRole('button',{name:'重试确认结果',exact:true}).click();
   await page.getByRole('button',{name:'新建赠送',exact:true}).click();
   await fill('30'); state.failure='abort';

@@ -10,6 +10,7 @@ import asyncio
 from unittest.mock import patch
 from pathlib import Path
 
+from workbench_billing_assertions import assert_credit_only
 import pytest
 from PIL import Image
 from test_cloud_member_gateway import operator, world, headers
@@ -20,7 +21,7 @@ from test_cloud_image_receipts import image_space
 pytestmark = pytest.mark.skipif(os.getenv('CLOUD_INTEGRATION_TEST') != '1', reason='Use tools/cloud_test.py')
 
 
-def test_native_generation_price_preview_is_scoped_read_only_and_uses_server_prices(world,image_space):
+def test_native_generation_price_preview_is_scoped_read_only_and_uses_server_prices(world,image_space,monkeypatch):
     from app.storage import database
     path,canvas=setup_canvas(world,'smart')
     body={'kind':'image','request':{'provider_id':image_space,'model':'test','prompt':'价格预览','size':'1024x1024','n':4}}
@@ -28,7 +29,17 @@ def test_native_generation_price_preview_is_scoped_read_only_and_uses_server_pri
         before=conn.execute('SELECT count(*) AS n FROM tasks').fetchone()['n'];fees=conn.execute('SELECT count(*) AS n FROM ledger_entries').fetchone()['n']
     response=world['editor'].post(path+'/generation-preview',headers=headers(world['a']),json=body)
     assert response.status_code==200,response.text
-    assert response.json()['cost']=={'status':'estimated','currency':'CNY','amount_micros':200000,'base_amount_micros':200000}
+    assert response.json()=={'credit_estimate':{'status':'unknown'}}
+    from app.services import image_credits
+    monkeypatch.setattr(image_credits,'bindings',lambda:{image_space:{'test':'BANANA_PRO'}})
+    quoted=world['editor'].post(path+'/generation-preview',headers=headers(world['a']),json=body)
+    assert quoted.status_code==200, quoted.text
+    assert_credit_only(quoted.json())
+    assert int(quoted.json()['credit_estimate']['credits']) > 0
+    for endpoint in ('config','models','providers'):
+        config=world['editor'].get('/api/'+endpoint,headers=headers(world['a']))
+        assert config.status_code==200,config.text
+        assert_credit_only(config.json())
     for invalid,status in [({**body,'kind':'audio'},422),({**body,'request':{**body['request'],'prompt':''}},422),({**body,'request':{**body['request'],'model':'not-configured'}},403)]:
         denied=world['editor'].post(path+'/generation-preview',headers=headers(world['a']),json=invalid)
         assert denied.status_code==status,denied.text
@@ -264,6 +275,7 @@ def test_native_video_frame_admission_rejects_mixed_roles_and_wrong_owned_media_
     batch={'frame_id':'frame','base_revision':canvas['revision'],'items':[item]}
     response=world['editor'].post(path+'/batch-preview',headers=proof(world,lease,canvas['revision']),json=batch)
     assert response.status_code==200 and len(response.json()['prepared'])==1,response.text
+    assert_credit_only(response.json())
     item['request']['images']=[{'url':image,'role':'last_frame'}]
     response=world['editor'].post(path+'/batch-preview',headers=proof(world,lease,canvas['revision']),json=batch)
     assert response.status_code==200,response.text

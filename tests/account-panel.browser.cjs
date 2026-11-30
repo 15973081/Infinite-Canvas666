@@ -122,7 +122,7 @@ test('tasks filter and page without inventing credit consumption, and usage cost
  await page.locator('select[aria-label="任务状态"]').selectOption('failed');await page.getByText('task-1',{exact:true}).waitFor();
  assert.equal(calls.filter(c=>c.path==='/api/account/tasks').at(-1).query.status,'failed');
  assert.equal(await page.getByText('未接入积分结算',{exact:true}).count(),1);
- await page.getByRole('button',{name:'查看使用费用',exact:true}).click();await page.getByText('暂无费用记录',{exact:true}).waitFor();assert.deepEqual(errors,[]);
+ await page.getByRole('button',{name:'查看使用费用',exact:true}).click();await page.getByText('暂无积分使用记录',{exact:true}).waitFor();assert.deepEqual(errors,[]);
 });
 
 test('task list renders frozen, settled, partial, released and historical credit states',async t=>{

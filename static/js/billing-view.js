@@ -19,7 +19,7 @@
     canvas.placeholder='搜索画布、对话名称或 ID';
     const submit=el('button','查询','billing-primary');submit.type='submit';toolbar.append(submit);
     const clear=el('button','重置','billing-reset');clear.type='button';clear.onclick=()=>{from.value=to.value=canvas.value='';if(account)account.value='';if(space)space.value='';member='';page=1;params={};void load();};toolbar.append(clear);
-    const scopeNote=el('p',personal?'仅统计当前账号 · 包含补录及已删除画布的历史费用':'按费用归属账号统计；停用账号与已删除画布的记录仍保留。','billing-note billing-scope');
+    const scopeNote=el('p',personal?'按本人发起的任务和对话统计积分':'按费用归属账号统计；停用账号与已删除画布的记录仍保留。','billing-note billing-scope');
     const filterHead=el('div',undefined,'billing-section-head');filterHead.append(el('h2','筛选记录'),el('span',personal?'按时间、画布或空间查找':'按时间、画布或账号查找','billing-note'));
     const filters=el('section',undefined,'billing-filters');filters.append(filterHead,toolbar,el('p','按任务创建时间筛选 · 浏览器本地时区 · 结束时间不含','billing-note'));
     root.append(scopeNote,overview,filters,message);if(management)root.append(tabs);root.append(body);
@@ -31,6 +31,14 @@
       if(space){const selected=space.value;space.replaceChildren(new Option('全部历史空间',''));(data.workspaces||[]).forEach(w=>space.append(new Option(w.name,w.id)));space.value=selected;}
       message.textContent='';
       overview.replaceChildren();
+      if(personal){
+        const t=data.totals;
+        overview.append(el('p','实扣积分 '+t.credit_settled+' · 冻结中积分 '+t.credit_frozen+' · 调用次数 '+t.records));
+        if (!data.entries.length) body.append(el('p','暂无积分使用记录','billing-empty'));
+        else body.append(table(['时间','空间','画布','模型','状态','实扣积分','冻结中积分','已释放积分','用量'],data.entries.map(e=>[
+          new Date(e.created_at).toLocaleString(),e.workspace_name,e.canvas_title||e.canvas_id||'—',e.model||e.kind,
+          e.status,e.credit_settled??'—',e.credit_status==='FROZEN'?e.credit_frozen:'0',e.credit_released??'—',e.token_usage?e.token_usage.total_tokens+' tokens':e.duration_seconds!=null?e.duration_seconds+' 秒':'—'])));
+      }else{
       const totals=el('div',undefined,'billing-totals');
       data.totals.forEach(t=>{
         const card=el('div',undefined,'billing-total'),label=el('div',undefined,'billing-total-label');
@@ -61,8 +69,9 @@
         const cost=e.cost_status==='priced'?pair(money(e.amount_micros,e.currency),e.kind==='chat'?((e.billing_type==='per_call'?'按次计费 · 1 次':'Token 计费')+(e.token_usage?' · 输入 '+e.token_usage.input_tokens+' / 输出 '+e.token_usage.output_tokens:'')):(e.estimated?'估算 · ':'')+(e.base_amount_micros!=null?'基础 '+money(e.base_amount_micros,e.currency)+' × '+String(Number(e.discount_rate||1)*100)+'%':'历史折扣未记录'),'billing-amount'):el('span',e.cost_status==='unknown'?'待核算':'不计费','billing-badge '+(e.cost_status==='unknown'?'billing-pending':'billing-neutral'));
         const status=el('span',e.status==='failed'?'失败':e.status==='success'?'成功':e.status==='uncertain'?'待核对':e.status==='pending'?'处理中':e.status,'billing-badge '+(e.status==='success'?'billing-success':e.status==='failed'?'billing-failed':'billing-neutral'));
         return personal?[time,location,model,cost,status,origin]:[time,e.username||'待归属',location,model,cost,status,origin];})));
+      }
       const displayedPage=page,pager=el('div',undefined,'billing-pager'),prev=action('上一页',()=>{if(loading)return;page=displayedPage-1;void load();}),next=action('下一页',()=>{if(loading)return;page=displayedPage+1;void load();});prev.disabled=page<=1;next.disabled=page>=data.pages;pager.append(el('span','共 '+data.records+' 条','billing-page-total'),prev,el('span',page+' / '+data.pages,'billing-page-number'),next);body.append(pager);
-      if(management){const accountsPanel=el('section'),entriesPanel=el('section');accountsPanel.dataset.billingPanel='accounts';entriesPanel.dataset.billingPanel='entries';accountsPanel.setAttribute('role','tabpanel');entriesPanel.setAttribute('role','tabpanel');let details=false;for(const child of Array.from(body.children)){if(child===detailHead)details=true;(details?entriesPanel:accountsPanel).append(child);}if(!data.accounts.length)accountsPanel.append(el('p','当前筛选范围内暂无账号费用。','empty'));if(member)entriesPanel.prepend(action('返回全部账号',()=>{member='';selectedTab='accounts';page=1;void load();}));body.append(accountsPanel,entriesPanel);selectTab(selectedTab);}
+      if(management){const detailHead=body.querySelector(".billing-section-head");const accountsPanel=el('section'),entriesPanel=el('section');accountsPanel.dataset.billingPanel='accounts';entriesPanel.dataset.billingPanel='entries';accountsPanel.setAttribute('role','tabpanel');entriesPanel.setAttribute('role','tabpanel');let details=false;for(const child of Array.from(body.children)){if(child===detailHead)details=true;(details?entriesPanel:accountsPanel).append(child);}if(!data.accounts.length)accountsPanel.append(el('p','当前筛选范围内暂无账号费用。','empty'));if(member)entriesPanel.prepend(action('返回全部账号',()=>{member='';selectedTab='accounts';page=1;void load();}));body.append(accountsPanel,entriesPanel);selectTab(selectedTab);}
     }catch(error){if(stamp===request){message.textContent=error.message;message.className='billing-error billing-message';body.replaceChildren();overview.replaceChildren();}}finally{if(stamp===request){loading=false;submit.disabled=false;submit.textContent='查询';root.setAttribute('aria-busy','false');}}}
     await load();return root;
   }

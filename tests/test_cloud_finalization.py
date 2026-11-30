@@ -214,6 +214,11 @@ def test_video_with_known_result_resumes_without_poll_or_submission(tmp_path, op
     assert task["result"]["usage"]["completion_tokens"] == 108900
     assert task["result"]["cost"]["amount_micros"] == 7623000
     assert canvas_ledger.read_page(cid)["totals"]["total"] == 7623000
+    from workbench_billing_assertions import assert_credit_only
+    credits = canvas_ledger.read_page(cid, credits=True)
+    assert_credit_only(credits)
+    assert credits["totals"] == {"records": 1, "calls": 1, "credit_frozen": "0", "credit_settled": "210"}
+    assert credits["logs"][0]["credit_settled"] == "210"
     with database.connection() as conn:
         hold = conn.execute("SELECT * FROM credit_holds WHERE source_type='canvas_task' AND source_id=%s", (tid,)).fetchone()
         assert hold['status'] == 'SETTLED' and hold['settled_credits'] == 210

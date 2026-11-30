@@ -1,4 +1,4 @@
-"""Account credits, separate from provider costs. No payment integration.
+"""Account credits, separate from provider costs.
 
 record_grant is an internal transaction primitive; credit_gifts adds management
 authorization, explicit confirmation, private provenance and atomic audit.

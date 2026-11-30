@@ -7,7 +7,7 @@
     return node;
   };
   const points = value => BigInt(value).toLocaleString('zh-CN');
-  const sources = {RECHARGE:'充值', RECHARGE_GIFT:'充值赠送', PLATFORM_GIFT:'平台赠送'};
+  const sources = {RECHARGE:'实付充值', RECHARGE_GIFT:'充值加赠', PLATFORM_GIFT:'平台赠送'};
   function create({fetchReport, isActive = () => true, transactionType = ''}) {
     const walletStore=window.CanvasCreditBalance;
     const root = el('section', undefined, 'billing-view credit-wallet');

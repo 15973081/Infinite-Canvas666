@@ -21,12 +21,12 @@ function setup(smart=false){
         smartRunRequestMeta:()=> ({}), MS_GEN_MODELS:{}});
     vm.runInContext(read('volcengine-video-billing.js'), ctx);
     load(ctx, read(smart ? 'smart-canvas.js' : 'canvas.js'), smart
-        ? ['smartBillingIdentity','smartModelPriceAt','calculateSmartGenerationCost','smartGenerationLogCost','addSmartGenerationLog','smartCanvasCostTotals']
-        : ['billingIdentity','modelPriceAt','calculateGenerationCost','generationLogCost','addGenerationLog','canvasCostTotals']);
+        ? ['smartBillingIdentity','addSmartGenerationLog']
+        : ['billingIdentity','addGenerationLog']);
     return ctx;
 }
 for(const smart of [false,true]){
-    test(`${smart?'smart':'classic'} logs keep usage, actual duration, and server amount after save/reload`,()=>{
+    test(`${smart?'smart':'classic'} logs keep usage, actual duration, and omit supplier prices after save/reload`,()=>{
         const c = setup(smart), original = result();
         const run = {kind:'video', nodeType:'video', providerId:'volcengine', billingModel:original.cost.model,
             node:{apiProvider:'volcengine',model:original.cost.model,duration:-1},
@@ -36,20 +36,8 @@ for(const smart of [false,true]){
         const log = JSON.parse(JSON.stringify(c.canvas.logs[0]));
         assert.equal(log.usage.completion_tokens,108900);
         assert.equal(log.video_info.resolution,'720p'); assert.equal(log.durationSeconds,5);
-        original.cost.amount_micros = 1;
-        c.apiProviders[0].model_prices = [{kind:'video',model:run.billingModel,billing_type:'per_second',unit_price:'999'}];
-        assert.equal(c[smart?'smartGenerationLogCost':'generationLogCost'](log).amount_micros,7623000);
-        assert.equal(c[smart?'smartCanvasCostTotals':'canvasCostTotals']([log]).video,7623000);
-        // Delivery failed after upstream generation; its cost must still count.
-        log.status='failed';
-        assert.equal(c[smart?'smartCanvasCostTotals':'canvasCostTotals']([log]).video,7623000);
-    });
-    test(`${smart?'smart':'classic'} old Ark seconds never masquerade as actual tokens; other providers unchanged`,()=>{
-        const c = setup(smart), get = c[smart?'smartGenerationLogCost':'generationLogCost'];
-        const log={status:'success',billingKind:'video',nodeType:'video',providerId:'volcengine',billingModel:'seedance-2.0',
-            cost:{status:'priced',source:'actual',billing_type:'per_second',amount_micros:5000000}};
-        assert.equal(get(log).status,'unknown'); assert.equal(get(log).reason,'missing_usage');
-        log.providerId='other'; assert.equal(get(log).amount_micros,5000000);
+        assert.equal(log.cost, undefined);
+        assert.doesNotMatch(c.window.VolcengineVideoBilling.details(log).join(' '), /¥|单价/);
     });
 }
 test('classic completion saves metadata on output media as well as the run and cannot complete twice',()=>{
@@ -66,7 +54,7 @@ test('smart completion preserves media token metadata and rejects duplicate fina
     const c=setup(true), res=result();let logged=0;
     Object.assign(c,{smartPendingTasks:n=>n.pendingTasks||[],stripImageGenerationMeta:x=>x,copyMediaSizeFields:(_x,y)=>y,
         smartPendingTaskRun:()=>({settings:{videoProvider:'volcengine'}}),cloneSmartSettings:x=>({...x}),nowMs:()=>100,
-        mediaNodeDefaultScale:()=>1,addSmartGenerationLog:({run})=>{logged++;assert.equal(run.cost.amount_micros,7623000);}});
+        mediaNodeDefaultScale:()=>1,addSmartGenerationLog:({run})=>{logged++;assert.equal(run.cost,undefined);}});
     load(c,read('smart-canvas.js'),['finalizeSmartPendingTask']);
     const node={pendingTasks:[{taskId:'t',kind:'video',startedAt:1}],pending:1,images:[]};
     c.finalizeSmartPendingTask(node,'t',res.videos,'video',res);

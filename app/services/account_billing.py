@@ -30,16 +30,12 @@ BASE = ''' FROM ledger_entries e
  LEFT JOIN canvas_asset_groups g ON g.workspace_id=e.workspace_id AND g.canvas_id=e.canvas_id'''
 
 
-def report(actor, *, personal=False, workspace=None, tenant=None, member_id='', from_ms=0, to_ms=0,
+def report(actor, *, personal=False, workspace=None, member_id='', from_ms=0, to_ms=0,
            canvas_query='', account_query='', page=1, page_size=50):
     if from_ms < 0 or to_ms < 0 or (to_ms and to_ms <= from_ms) or page < 1 or not 1 <= page_size <= 100:
         raise HTTPException(400, {'code':'invalid_billing_query'})
     with az.policy_transaction() as conn:
-        if tenant:
-            from app.services.tenants import require, require_rule
-            if personal or actor.audience!='management': az.fail('permission_denied')
-            require_rule(conn,actor,require(conn,actor,tenant),'billing_read')
-        elif personal:
+        if personal:
             if actor.audience != 'workbench': az.fail('permission_denied')
             az.active_member(conn, actor)
             member_id = actor.member_id  # Never trust a browser-supplied member selector.
@@ -50,8 +46,6 @@ def report(actor, *, personal=False, workspace=None, tenant=None, member_id='', 
             else:
                 az.require(conn,actor,'billing.read' if workspace else 'billing.platform',workspace)
         clauses, args = ['TRUE'], []
-        if tenant:
-            clauses.append('w.tenant_id=%s');args.append(tenant)
         if workspace:
             clauses.append('e.workspace_id=%s'); args.append(workspace)
         if member_id:
@@ -130,3 +124,89 @@ def report(actor, *, personal=False, workspace=None, tenant=None, member_id='', 
         return {'totals':totals,'accounts':accounts[:200],'accounts_truncated':len(accounts)>200,
                 'entries':rows,'page':page,'pages':pages,'page_size':page_size,'records':count,
                 'workspaces':spaces,'personal':personal}
+
+def tenant_report(actor, *, tenant, member_id='', from_ms=0, to_ms=0, canvas_query='', account_query='', page=1):
+    from app.services.tenants import require, require_rule
+    if to_ms and to_ms <= from_ms:
+        raise HTTPException(400, {'code': 'invalid_billing_query'})
+    with az.policy_transaction() as conn:
+        if actor.audience != 'management':
+            az.fail('permission_denied')
+        require_rule(conn, actor, require(conn, actor, tenant), 'billing_read')
+        return _credit_report(conn, tenant=tenant, member_id=member_id, from_ms=from_ms, to_ms=to_ms,
+                              canvas_query=canvas_query, account_query=account_query, page=page)
+
+
+def personal_credits(actor, *, workspace=None, from_ms=0, to_ms=0, canvas_query='', page=1, page_size=50):
+    if to_ms and to_ms <= from_ms:
+        raise HTTPException(400, {'code': 'invalid_billing_query'})
+    with az.policy_transaction() as conn:
+        az.active_member(conn, actor)
+        if actor.audience != 'workbench': az.fail('permission_denied')
+        report = _credit_report(conn, workspace=workspace, member_id=actor.member_id, from_ms=from_ms,
+                              to_ms=to_ms, canvas_query=canvas_query, page=page, page_size=page_size)
+        # Only fetch delivery measurements for the visible page.
+        from app.services.chat_billing import usage_counts
+        ids = [entry['id'] for entry in report['entries']]
+        measurements = conn.execute("""SELECT id,'canvas_task' AS source_type,
+                coalesce(nullif(result->'raw_usage','null'::jsonb),result->'usage') AS usage,
+                coalesce(result->'video_info'->'duration',result->'mediakit_duration',result->'duration_seconds') AS duration
+            FROM tasks WHERE requested_by=%s AND id=ANY(%s)
+            UNION ALL SELECT id,'chat_call',raw_usage,NULL FROM ai_chat_calls WHERE member_id=%s AND id=ANY(%s)""",
+            (actor.member_id,ids,actor.member_id,ids)).fetchall()
+        by_call = {(r['source_type'], r['id']): r for r in measurements}
+        for entry in report['entries']:
+            row = by_call.get((entry['source_type'],entry['id']), {})
+            entry['token_usage'] = usage_counts(row.get('usage'))
+            entry['duration_seconds'] = row.get('duration')
+        report['workspaces'] = conn.execute("""SELECT id,name FROM workspaces WHERE id IN (
+            SELECT workspace_id FROM tasks WHERE requested_by=%s UNION SELECT workspace_id FROM ai_chat_calls WHERE member_id=%s)
+            ORDER BY name,id""",(actor.member_id,actor.member_id)).fetchall()
+        return report
+
+
+def _credit_report(conn, *, tenant=None, workspace=None, member_id='', from_ms=0, to_ms=0,
+                   canvas_query='', account_query='', page=1, page_size=50):
+    # Tasks and chat calls exist before delivery, including while credits are frozen.
+    rows = conn.execute("""WITH spaces AS (SELECT id,name FROM workspaces WHERE (%s::text IS NULL OR tenant_id=%s) AND (%s::text IS NULL OR id=%s)),
+        calls AS (
+            SELECT t.id,'canvas_task' AS source_type,t.workspace_id,s.name AS workspace_name,
+                t.requested_by AS member_id,t.canvas_id,t.kind,t.model,t.status,
+                (extract(epoch FROM t.created_at)*1000)::bigint AS created_at
+            FROM tasks t JOIN spaces s ON s.id=t.workspace_id
+            UNION ALL
+            SELECT c.id,'chat_call',c.workspace_id,s.name,c.member_id,NULL,'chat',c.model,c.status,c.started_at
+            FROM ai_chat_calls c JOIN spaces s ON s.id=c.workspace_id
+        ), entries AS (
+            SELECT c.*,m.username,m.display_name,coalesce(g.document->>'title',d.value->>'title') AS canvas_title,
+                h.id AS credit_hold_id,h.model_code AS credit_model_code,h.quote_version AS credit_quote_version,
+                h.status AS credit_status,h.frozen_credits::text AS credit_frozen,
+                h.settled_credits::text AS credit_settled,h.released_credits::text AS credit_released
+            FROM calls c LEFT JOIN members m ON m.id=c.member_id
+            LEFT JOIN canvas_asset_groups g ON g.workspace_id=c.workspace_id AND g.canvas_id=c.canvas_id
+            LEFT JOIN ai_chat_calls chat ON c.source_type='chat_call' AND chat.id=c.id
+            LEFT JOIN workspace_documents d ON d.workspace_id=c.workspace_id AND d.kind='conversation'
+                AND d.id=c.member_id || '/' || chat.conversation_id
+            LEFT JOIN credit_holds h ON h.workspace_id=c.workspace_id AND h.member_id=c.member_id
+                AND h.source_type=c.source_type AND h.source_id=c.id
+            WHERE (%s='' OR coalesce(c.member_id,'unassigned')=%s)
+                AND (%s='' OR concat_ws(' ',m.username,m.display_name) ILIKE %s)
+                AND (%s='' OR concat_ws(' ',c.canvas_id,g.document->>'title',chat.conversation_id,d.value->>'title') ILIKE %s)
+                AND c.created_at >= %s AND (%s=0 OR c.created_at < %s)
+        ), accounts AS (
+            SELECT member_id,username,display_name,count(*) AS records,
+                coalesce(sum(credit_settled::numeric) FILTER (WHERE credit_status='SETTLED'),0)::text AS credit_settled,
+                coalesce(sum(credit_frozen::numeric) FILTER (WHERE credit_status='FROZEN'),0)::text AS credit_frozen
+            FROM entries GROUP BY member_id,username,display_name
+        ), totals AS (
+            SELECT coalesce(sum(records),0)::bigint AS records,coalesce(sum(credit_settled::numeric),0)::text AS credit_settled,
+                coalesce(sum(credit_frozen::numeric),0)::text AS credit_frozen FROM accounts
+        ), paging AS (SELECT greatest(1,(records+%s-1)/%s) AS pages FROM totals)
+        SELECT totals.records,pages,least(%s,pages) AS page,%s::integer AS page_size,to_jsonb(totals) AS totals,
+            coalesce((SELECT jsonb_agg(a ORDER BY a.member_id) FROM accounts a),'[]') AS accounts,
+            coalesce((SELECT jsonb_agg(e ORDER BY created_at DESC,source_type,id) FROM
+                (SELECT * FROM entries ORDER BY created_at DESC,source_type,id LIMIT %s
+                 OFFSET (SELECT (least(%s,pages)-1)*%s FROM paging)) e),'[]') AS entries
+        FROM totals,paging""", (tenant,tenant,workspace,workspace,member_id,member_id,account_query,'%'+account_query+'%',
+        canvas_query,'%'+canvas_query+'%',from_ms,to_ms,to_ms,page_size,page_size,page,page_size,page_size,page,page_size)).fetchone()
+    return rows

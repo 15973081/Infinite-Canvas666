@@ -63,6 +63,7 @@
     }
     const topup = section('充值档位', '赠送积分向下取整；自定义金额按达到的最高门槛计算。');
     field(topup, '每元兑换积分', draft, 'creditsPerCNY', {min:1,max:100000});
+    field(topup, '充值加赠有效天数（留空为永久）', draft, 'giftValidDays', {min:1,max:36500}).required=false;
     const tiers = el('div', undefined, 'credit-policy-tiers'); topup.append(tiers);
     function drawTiers() {
       tiers.replaceChildren();

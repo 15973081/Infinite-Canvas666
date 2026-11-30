@@ -729,7 +729,7 @@
             text.className = 'bubble-text';
             bubble.appendChild(text);
             window.ChatSkills?.decorate(bubble, msg.skill_refs);
-            window.ChatCost?.decorate(bubble, msg.cost);
+            window.ChatCost?.decorate(bubble, msg);
             if(msg.attachments?.length){
                 const thumbs = document.createElement('div');
                 thumbs.className = 'thumbs';

@@ -386,14 +386,29 @@ def _totals(conn, canvas_id, from_ms=0, to_ms=0):
     return result
 
 
-def read_page(canvas_id, page=1, page_size=50, from_ms=0, to_ms=0, expected_revision=None):
+def read_page(canvas_id, page=1, page_size=50, from_ms=0, to_ms=0, expected_revision=None, *, credits=False):
     with connection() as conn:
         conn.execute("BEGIN")
         version = revision(conn, canvas_id)
         if expected_revision is not None and expected_revision != version:
             raise ValueError("流水已更新，请重新读取")
-        totals = _totals(conn, canvas_id, from_ms, to_ms)
         scope, params = _query_scope(canvas_id, from_ms, to_ms)
+        if credits:
+            count = conn.execute(f"SELECT count(*) AS n FROM ledger_entries WHERE {scope}", params).fetchone()['n']
+            totals = {'records':count,'calls':0,'credit_settled':'0','credit_frozen':'0'}
+            if hasattr(conn,'conn'):
+                totals.update(conn.conn.execute("""SELECT count(*) AS calls,
+                    coalesce(sum(h.settled_credits) FILTER(WHERE h.status='SETTLED'),0)::text AS credit_settled,
+                    coalesce(sum(h.frozen_credits) FILTER(WHERE h.status='FROZEN'),0)::text AS credit_frozen
+                    FROM tasks t LEFT JOIN credit_holds h ON h.source_type='canvas_task' AND h.source_id=t.id
+                     AND h.workspace_id=t.workspace_id AND h.member_id=t.requested_by
+                    WHERE t.workspace_id=%s AND t.canvas_id=%s AND t.created_at>=to_timestamp(%s/1000.0)
+                      AND (%s=0 OR t.created_at<to_timestamp(%s/1000.0))""",
+                    (conn.workspace,canvas_id,from_ms,to_ms,to_ms)).fetchone())
+            else:
+                totals['calls']=count
+        else:
+            totals = _totals(conn, canvas_id, from_ms, to_ms)
         pages = max(1, (totals["records"] + page_size - 1) // page_size)
         page = min(max(1, page), pages)
         rows = conn.execute(f"SELECT * FROM ledger_entries WHERE {scope} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", (*params, page_size, (page - 1) * page_size)).fetchall()
@@ -401,19 +416,27 @@ def read_page(canvas_id, page=1, page_size=50, from_ms=0, to_ms=0, expected_revi
         for row in rows:
             log = json.loads(row["log_json"])
             log["_ledger"] = {"id": row["id"], "source": row["source"]}
-            log["_ledger_cost"] = json.loads(row["cost_json"])
+            if credits:
+                from app.services.workbench_data import public_data
+                log = public_data(log)
+            else:
+                log["_ledger_cost"] = json.loads(row["cost_json"])
             logs.append(log)
         if logs and hasattr(conn, "conn"):
             # Repair historical display on read, without requiring an edit lease
             # or rewriting fees. Only server-bound owners in this workspace qualify.
-            timings = conn.conn.execute("""SELECT o.entry_id,t.status,t.created_at,t.completed_at
+            timings = conn.conn.execute("""SELECT o.entry_id,t.status,t.created_at,t.completed_at,h.status AS credit_status,h.frozen_credits::text AS credit_frozen,h.settled_credits::text AS credit_settled
                 FROM ledger_owners o JOIN tasks t ON t.id=o.task_id AND t.workspace_id=o.workspace_id
+                LEFT JOIN credit_holds h ON h.source_type='canvas_task' AND h.source_id=t.id AND h.workspace_id=t.workspace_id AND h.member_id=t.requested_by
                 WHERE o.workspace_id=%s AND o.entry_id=ANY(%s)""",
                 (conn.workspace, [log["_ledger"]["id"] for log in logs])).fetchall()
             elapsed = {row["entry_id"]: task_run_ms({"status": row["status"],
                 "created_at": row["created_at"].timestamp(),
                 "completed_at": row["completed_at"].timestamp() if row["completed_at"] else None}) for row in timings}
+            usage = {row["entry_id"]: {k:row[k] for k in ("credit_status","credit_frozen","credit_settled")} for row in timings}
             for log in logs:
+                if credits:
+                    log.update(usage.get(log["_ledger"]["id"], {}))
                 duration = elapsed.get(log["_ledger"]["id"])
                 if duration is not None:
                     log.update(runMs=duration, runMsSource="task")

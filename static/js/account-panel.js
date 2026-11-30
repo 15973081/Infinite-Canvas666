@@ -176,7 +176,7 @@
     async function billing(stamp){
       body.replaceChildren(el('p','正在读取使用费用…'));await import('/static/js/billing-view.js');
       const view=await window.CanvasBillingUI.create({personal:true,fetchReport:params=>request('/api/account/billing?'+new URLSearchParams(params),{signal:controller.signal})});
-      if(active()&&version===stamp)body.replaceChildren(el('h3','使用费用'),el('p','此处为既有费用记录，未换算为积分，也不是支付订单或发票。','account-muted'),view);
+      if(active()&&version===stamp)body.replaceChildren(el('h3','使用费用'),el('p','按任务和对话查看实扣、冻结及释放的积分。','account-muted'),view);
     }
     async function select(id){
       if(!active()||saving)return;if(dirty&&!window.confirm('资料尚未保存，确定切换栏目？'))return;dirty=false;

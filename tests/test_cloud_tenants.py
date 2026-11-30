@@ -118,18 +118,49 @@ def test_tenant_email_code_locks_after_five_attempts(enterprise_admin,monkeypatc
         denied(lambda:account_email.confirm('bind',result['challenge_id'],wrong,actor=actor),'invalid_email_code')
     denied(lambda:account_email.confirm('bind',result['challenge_id'],code,actor=actor),'invalid_email_code')
 
-def test_tenant_billing_excludes_other_enterprises(enterprise_admin):
+def test_tenant_billing_excludes_other_enterprises(enterprise_admin,monkeypatch,tmp_path):
     from app.services import tenants,account_billing
     from app.storage.database import connection
     owners=[user(enterprise_admin) for _ in range(2)]
     companies=[tenants.create(enterprise_admin,'账单企业',m['username']) for m,a in owners]
     spaces=[tenants.create_space(a,t['id'],'账单空间',m['id']) for (m,a),t in zip(owners,companies)]
+    from app.services.credit_wallet import record_grant, freeze_credits, settle_credits
+    from fastapi.testclient import TestClient
+    from app.management.application import create_app
+    from tools.build_management import build
+    monkeypatch.setenv('MANAGEMENT_BASE_URL','http://localhost:8766')
     with connection() as conn:
-        for space,amount in zip(spaces,[1000000,9000000]):
-            conn.execute("INSERT INTO ledger_entries(id,workspace_id,canvas_id,created_at,log_json,cost_json,source,cost_status,amount_micros,currency,kind,status,updated_at) VALUES(%s,%s,'billing-test',1,'{}','{}','test','priced',%s,'CNY','image','succeeded',1)",(uuid.uuid4().hex,space['id'],amount))
-    result=account_billing.report(owners[0][1],tenant=companies[0]['id'])
-    assert result['totals'][0]['amount_micros']=='1000000'
-    denied(lambda:account_billing.report(owners[0][1],tenant=companies[1]['id']),'tenant_forbidden')
+        for (owner,_),space in zip(owners,spaces):
+            mid=owner['id']
+            record_grant(conn,mid,source='PLATFORM_GIFT',amount=200,reference='seed')
+            for status in ('SETTLED','FROZEN','RELEASED'):
+                key=uuid.uuid4().hex
+                conn.execute("INSERT INTO tasks(id,workspace_id,requested_by,kind,model,idempotency_key,request_sha256) VALUES(%s,%s,%s,'video','test',%s,%s)",(key,space['id'],mid,key,'a'*64))
+                hold=freeze_credits(conn,mid,source_type='canvas_task',source_id=key,credits=40,workspace_id=space['id'],quote_snapshot={},quote_version=1)
+                if status!='FROZEN': settle_credits(conn,hold['id'],25 if status=='SETTLED' else 0)
+            call=uuid.uuid4().hex
+            conn.execute("""INSERT INTO ledger_entries(id,workspace_id,canvas_id,created_at,log_json,cost_json,source,cost_status,amount_micros,currency,kind,status,updated_at)
+                VALUES(%s,%s,'__account_chats__',1,'{}','{"unit_price":"3.5"}','chat','priced',3500000,'CNY','chat','success',1)""",(call,space['id']))
+            conn.execute("""INSERT INTO ai_chat_calls(id,workspace_id,member_id,conversation_id,provider_id,model,started_at,price_snapshot,entry_id)
+                VALUES(%s,%s,%s,'conversation','supplier','test-chat',1,'{}',%s)""",(call,space['id'],mid,call))
+    platform_cost=account_billing.report(enterprise_admin,workspace=spaces[0]['id'])
+    assert platform_cost['entries'][0]['unit_price']=='3.5'
+    assert platform_cost['totals'][0]['amount_micros']=='3500000'
+    with TestClient(create_app(build(tmp_path/'console')),base_url='http://localhost:8766',headers={'Origin':'http://localhost:8766'}) as client:
+        assert client.post('/api/auth/login',json={'username':owners[0][0]['username'],'password':PASSWORD}).status_code==200
+        response=client.get('/api/tenants/'+companies[0]['id']+'/billing')
+        assert response.status_code==200,response.text
+        result=response.json()
+    assert set(result)=={'records','pages','page','page_size','totals','accounts','entries'}
+    totals={'records':4,'credit_frozen':'40','credit_settled':'25'}
+    assert result['totals']==totals
+    assert result['accounts']==[{**totals,**{k:owners[0][0][k] for k in ('username','display_name')},'member_id':owners[0][0]['id']}]
+    assert len(result['entries'])==4
+    for row in result['entries']:
+        assert set(row)==set('id source_type workspace_id workspace_name member_id canvas_id kind model status created_at username display_name canvas_title credit_hold_id credit_model_code credit_quote_version credit_status credit_frozen credit_settled credit_released'.split())
+        assert row['workspace_id']==spaces[0]['id']
+        assert all(not isinstance(value,(dict,list)) for value in row.values())
+    denied(lambda:account_billing.tenant_report(owners[0][1],tenant=companies[1]['id']),'tenant_forbidden')
 
 def test_tenant_console_admission_and_platform_boundaries(enterprise_admin,monkeypatch,tmp_path):
     from app.services import tenants
@@ -236,7 +267,7 @@ def test_tenant_admin_individual_grants_and_workspace_billing(enterprise_admin):
     detail=tenants.detail(actor,tenant['id'])
     assert set(detail['permissions'])==set(grants)
     assert queries.snapshot(actor)['tenants'][0]['permissions']==sorted(grants)
-    denied(lambda:account_billing.report(actor,tenant=tenant['id']),'tenant_permission_denied')
+    denied(lambda:account_billing.tenant_report(actor,tenant=tenant['id']),'tenant_permission_denied')
     denied(lambda:tenants.events(actor,tenant['id']),'tenant_permission_denied')
     denied(lambda:tenants.create_space(actor,tenant['id'],'不能创建',owner['id']),'tenant_permission_denied')
     denied(lambda:tenants.update_rules(actor,tenant['id'],{k:True for k in tenants.RULES},0),'tenant_permission_denied')
@@ -249,10 +280,10 @@ def test_tenant_admin_individual_grants_and_workspace_billing(enterprise_admin):
     denied(lambda:tenants.change_member(enterprise_admin,tenant['id'],owner['id'],'admin',[],1),'tenant_member_changed')
     denied(lambda:tenants.change_member(enterprise_admin,tenant['id'],owner['id'],'admin',['provider.configure'],2),'invalid_admin_permissions')
     tenants.change_member(enterprise_admin,tenant['id'],owner['id'],'admin',['billing_read'],2)
-    assert account_billing.report(actor,tenant=tenant['id'])['records']==0
+    assert account_billing.tenant_report(actor,tenant=tenant['id'])['records']==0
     values={k:True for k in tenants.RULES};values['billing_read']=False
     tenants.update_rules(enterprise_admin,tenant['id'],values,0,True)
-    denied(lambda:account_billing.report(actor,tenant=tenant['id']),'tenant_rule_denied')
+    denied(lambda:account_billing.tenant_report(actor,tenant=tenant['id']),'tenant_rule_denied')
 
 
 def test_tenant_admin_delegation_respects_scope_and_self(enterprise_admin):

@@ -72,7 +72,7 @@
             catch(error){result.skipped.push({nodeId:item.nodeId,reason:'invalid',message:error.message});}
         }
         if(!guard.valid()||canvas!==origin||stamp(frame)!==selection)throw new Error('分组或编辑资格已变化，请重新预览');
-        if(!entries.length)return {...result,entries,costs:{},unknownCount:0,frame,guard,origin,selection};
+        if(!entries.length)return {...result,entries,estimated_credits:'0',unknownCount:0,frame,guard,origin,selection};
         const response=await MemberCanvasEdit.send('/api/canvases/'+encodeURIComponent(canvas.id)+'/batch-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({frame_id:frame.id,base_revision:canvas.revision,items:entries.map(item=>({node_id:item.nodeId,kind:item.kind,input_sha256:item.input_sha256,request:item.request}))})});
         if(!response.ok)throw new Error(await responseErrorMessage(response,'批量执行预览失败'));
         const data=await response.json();if(!guard.valid()||canvas!==origin||stamp(frame)!==selection)throw new Error('分组或编辑资格已变化，请重新预览');
@@ -138,8 +138,7 @@
             const snapshot=await preview(frame);if(!root.isConnected)return;
             if(!snapshot.entries.length){status.textContent='没有可执行的生成任务';return;}
             const counts=new Map();snapshot.entries.forEach(entry=>counts.set(entry.kind,(counts.get(entry.kind)||0)+1));
-            const money=value=>{const amount=BigInt(value),fraction=(amount%1000000n).toString().padStart(6,'0').replace(/0+$/,'');return (amount/1000000n).toLocaleString('zh-CN')+(fraction?'.'+fraction:'');};
-            body.innerHTML=`<p>将执行 ${snapshot.entries.length} 个生成节点</p><div class="shadoxai-batch-counts">${[...counts].map(([type,count])=>`<span>${labels[type]} × ${count}</span>`).join('')}</div>${Object.entries(snapshot.costs).map(([currency,cost])=>`<p>预计费用：${escapeHtml(currency)} ${money(cost.amount_micros)} ${cost.base_amount_micros>cost.amount_micros?`<del>${money(cost.base_amount_micros)}</del>`:''}</p>`).join('')}${snapshot.unknownCount?`<p>${snapshot.unknownCount} 个节点的费用待核算</p>`:''}${snapshot.excludedDownstreamIds.length?`<p>已排除 ${snapshot.excludedDownstreamIds.length} 个组内下游生成节点，避免重复提交</p>`:''}${snapshot.skipped.filter(item=>item.reason!=='downstream-in-selection').length?`<p>跳过 ${snapshot.skipped.filter(item=>item.reason!=='downstream-in-selection').length} 个忙碌、循环或参数无效的节点</p>`:''}<div class="shadoxai-batch-actions"><button type="button" data-batch-cancel>取消</button><button type="button" class="shadoxai-creation-primary" data-batch-confirm>确认执行</button></div>`;
+            body.innerHTML=`<p>将执行 ${snapshot.entries.length} 个生成节点</p><div class="shadoxai-batch-counts">${[...counts].map(([type,count])=>`<span>${labels[type]} × ${count}</span>`).join('')}</div><p>已报价节点预计消耗：${escapeHtml(String(snapshot.estimated_credits))} 积分</p>${snapshot.unknownCount?`<p>${snapshot.unknownCount} 个节点暂无积分报价</p>`:''}${snapshot.excludedDownstreamIds.length?`<p>已排除 ${snapshot.excludedDownstreamIds.length} 个组内下游生成节点，避免重复提交</p>`:''}${snapshot.skipped.filter(item=>item.reason!=='downstream-in-selection').length?`<p>跳过 ${snapshot.skipped.filter(item=>item.reason!=='downstream-in-selection').length} 个忙碌、循环或参数无效的节点</p>`:''}<div class="shadoxai-batch-actions"><button type="button" data-batch-cancel>取消</button><button type="button" class="shadoxai-creation-primary" data-batch-confirm>确认执行</button></div>`;
             status.textContent='';body.querySelector('[data-batch-cancel]').onclick=()=>root.remove();
             body.querySelector('[data-batch-confirm]').onclick=async event=>{
                 if(submitting)return;submitting=true;event.target.disabled=true;status.textContent='正在提交…';

@@ -28,7 +28,7 @@ for(const kind of ['image','video'])test(kind+' provider and model selectors sta
     assert.deepEqual(errors,[]);
 });
 async function host(t,{priced=false}={}){
-    const f=await fixture(t,'smart',true,{secureOrigin:true});const quotes=[];await f.page.route('**/api/canvases/*/generation-preview**',route=>{quotes.push(route.request().postDataJSON());return route.fulfill({json:{cost:priced?{status:'estimated',currency:'CNY',amount_micros:150000,base_amount_micros:200000}:{status:'unknown'}}});});
+    const f=await fixture(t,'smart',true,{secureOrigin:true});const quotes=[];await f.page.route('**/api/canvases/*/generation-preview**',route=>{quotes.push(route.request().postDataJSON());return route.fulfill({json:{credit_estimate:priced?{status:'estimated',credits:'15'}:{status:'unknown'}}});});
     await f.page.evaluate(()=>{apiProviders=[{id:'p',name:'原生表单',has_key:true,enabled:true,image_models:['gpt-image-2']}];Object.defineProperty(MemberCanvasEdit,'canSave',{get(){return this.canEdit;}});Object.defineProperty(MemberCanvasEdit.active.lease,'revision',{get(){return canvas.revision;}});window.formHost=createGenerationNodeAt({x:400,y:100},'image');Object.assign(formHost.runSettings,{engine:'api',apiKind:'image',provider_id:'p',model:'gpt-image-2'});render();});await f.page.locator('.shadoxai-native-generation-form [role=textbox]').waitFor();return {...f,quotes};
 }
 
@@ -45,7 +45,7 @@ test('long generation options keep submit aligned in desktop and fullscreen comp
     await parameters.getByRole('button',{name:'4K',exact:true}).click();
     await parameters.getByRole('button',{name:'9:21',exact:true}).click();
     await page.keyboard.press('Escape');
-    await page.locator('[data-native-generation-submit]').filter({hasText:'费用待核算'}).waitFor();
+    await page.locator('[data-native-generation-submit]').filter({hasText:'暂无积分报价'}).waitFor();
     for(const fullscreen of [false,true]){
         if(fullscreen)await page.getByRole('button',{name:'全屏',exact:true}).click();
         for(const width of [1024,1440,1920]){
@@ -104,7 +104,7 @@ test('native fullscreen keeps a canonical prompt draft and restores it on closin
     const {page,errors}=await host(t);await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('开始的草稿');await page.getByRole('button',{name:'全屏',exact:true}).click();const modal=page.getByRole('dialog',{name:'全屏',exact:true});await modal.getByRole('textbox',{name:'生成提示词',exact:true}).waitFor({timeout:2000}).catch(async error=>{throw Error(error.message+'; '+JSON.stringify(errors)+'; '+JSON.stringify(await page.evaluate(()=>({notice:document.getElementById('toast').textContent,active:activeComposerNode()?.id,full:document.querySelector('[role=dialog]')?.outerHTML.slice(0,800)}))));});await modal.getByRole('textbox',{name:'生成提示词',exact:true}).fill('全屏继续编辑');await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});assert.equal(await page.getByRole('textbox',{name:'生成提示词',exact:true}).innerText(),'全屏继续编辑');assert.equal(await page.evaluate(()=>formHost.nativePrompt.prompt),'全屏继续编辑');assert.deepEqual(errors,[]);await page.screenshot({path:'.local/shadoxai-native-fullscreen-closed.png'});
 });
 test('native generate label shows a server estimate without submitting a task',async t=>{
-    const {page,errors,quotes,writes}=await host(t,{priced:true});await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('估算草稿');await page.getByRole('button',{name:/生成 · 预计.*0\.15/}).waitFor();assert.ok(quotes.length>=1);assert.equal(quotes.at(-1).request.provider_id,'p');assert.equal(writes.filter(write=>/canvas-image-tasks/.test(write.path)).length,0);assert.deepEqual(errors,[]);
+    const {page,errors,quotes,writes}=await host(t,{priced:true});await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('估算草稿');await page.getByRole('button',{name:/生成 · 预计.*15 积分/}).waitFor();assert.ok(quotes.length>=1);assert.equal(quotes.at(-1).request.provider_id,'p');assert.equal(writes.filter(write=>/canvas-image-tasks/.test(write.path)).length,0);assert.deepEqual(errors,[]);
 });
 test('native fullscreen closes on edit ownership loss and cannot mutate the saved draft',async t=>{
     const {page,errors}=await host(t);await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('锁定前草稿');await page.getByRole('button',{name:'全屏',exact:true}).click();await page.getByRole('dialog',{name:'全屏',exact:true}).waitFor();await page.evaluate(()=>MemberCanvasEdit.setEditable(false));await page.getByRole('dialog',{name:'全屏',exact:true}).waitFor({state:'detached'});assert.equal(await page.evaluate(()=>formHost.nativePrompt.prompt),'锁定前草稿');assert.equal(await page.getByRole('button',{name:'生成模型',exact:true}).isDisabled(),true);assert.deepEqual(errors,[]);
@@ -131,8 +131,8 @@ test('native N1 form owns its model parameters prompt fullscreen and submit cont
 
 test('a late price estimate cannot overwrite the newly selected generation quantity',async t=>{
     const {page,errors}=await host(t);let release,entered,completed;const gate=new Promise(resolve=>release=resolve),pending=new Promise(resolve=>entered=resolve),settled=new Promise(resolve=>completed=resolve);t.after(()=>release());
-    await page.route('**/api/canvases/*/generation-preview**',async route=>{const request=route.request().postDataJSON();if(request.request.n===1){entered();await gate;await route.fulfill({json:{cost:{status:'estimated',currency:'CNY',amount_micros:990000}}});completed();}else await route.fulfill({json:{cost:{status:'estimated',currency:'CNY',amount_micros:300000}}});});
-    await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('切换数量的估算');await pending;await page.getByRole('button',{name:'生成数量',exact:true}).click();await page.locator('.shadoxai-reshoot-model-options').getByRole('button',{name:'2张',exact:true}).click();await page.getByRole('button',{name:/生成 · 预计.*0\.30/}).waitFor();release();await settled;await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(await page.getByRole('button',{name:/生成 · 预计.*0\.30/}).count(),1);assert.equal(await page.evaluate(()=>formHost.runSettings.count),2);assert.deepEqual(errors,[]);
+    await page.route('**/api/canvases/*/generation-preview**',async route=>{const request=route.request().postDataJSON();if(request.request.n===1){entered();await gate;await route.fulfill({json:{credit_estimate:{status:'estimated',credits:'99'}}});completed();}else await route.fulfill({json:{credit_estimate:{status:'estimated',credits:'30'}}});});
+    await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('切换数量的估算');await pending;await page.getByRole('button',{name:'生成数量',exact:true}).click();await page.locator('.shadoxai-reshoot-model-options').getByRole('button',{name:'2张',exact:true}).click();await page.getByRole('button',{name:/生成 · 预计.*30 积分/}).waitFor();release();await settled;await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(await page.getByRole('button',{name:/生成 · 预计.*30 积分/}).count(),1);assert.equal(await page.evaluate(()=>formHost.runSettings.count),2);assert.deepEqual(errors,[]);
 });
 
 test('fullscreen camera uses scoped valid preferences and leaves the fullscreen draft open',async t=>{

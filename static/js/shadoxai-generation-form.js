@@ -74,8 +74,8 @@
                 if(!allowed())return;const config=ShadoxAIGenerationParameters.configuration(node),request=await ShadoxAIBatchExecution.prepare(node,config.apiKind);
                 if(!allowed()||quoteStamp!==key||quoteVersion!==version)return;
                 const response=await fetch(CanvasSession.url('/api/canvases/'+encodeURIComponent(canvas.id)+'/generation-preview'),{method:'POST',headers:{'Content-Type':'application/json','X-Member-ID':CanvasSession.context.member.id},body:JSON.stringify({kind:config.apiKind,request})});
-                if(!response.ok)return;const {cost}=await response.json();if(!allowed()||quoteStamp!==key||quoteVersion!==version)return;
-                if(cost?.status==='estimated')generateLabel='生成 · 预计 '+new Intl.NumberFormat('zh-CN',{style:'currency',currency:cost.currency}).format(cost.amount_micros/1000000);else generateLabel='生成 · 费用待核算';
+                if(!response.ok)return;const {credit_estimate}=await response.json();if(!allowed()||quoteStamp!==key||quoteVersion!==version)return;
+                generateLabel=credit_estimate?.status==='estimated'?'生成 · 预计 '+credit_estimate.credits+' 积分':'生成 · 暂无积分报价';
                 signature=null;refresh();
             }catch{/* Invalid drafts can be edited without creating an estimate or task. */}
         }

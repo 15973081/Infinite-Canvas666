@@ -44,15 +44,15 @@ test('chat billing switches, validation, save isolation and responsive controls'
  assert.deepEqual(errors,[]);
 });
 
-test('chat cost displays exact server money and missing usage',async t=>{
+test('chat bubble displays settled credits and missing settlement',async t=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage();await page.setContent('<div id="message">模型回复</div><div id="pending">模型回复</div>');
  await page.addStyleTag({content:fs.readFileSync('static/css/chat-cost.css','utf8')});
  await page.addScriptTag({content:fs.readFileSync('static/js/chat-cost.js','utf8')});
  await page.evaluate(()=>{
-  ChatCost.decorate(document.querySelector('#message'),{kind:'chat',status:'priced',billing_type:'per_million_tokens',amount_micros:5700,usage:{input_tokens:1000,output_tokens:500,cached_input_tokens:200}});
-  ChatCost.decorate(document.querySelector('#pending'),{kind:'chat',status:'unknown',reason:'missing_usage',billing_type:'per_million_tokens'});
+  ChatCost.decorate(document.querySelector('#message'),{role:'assistant',credit_settled:'4'});
+  ChatCost.decorate(document.querySelector('#pending'),{role:'assistant'});
  });
- assert.match(await page.locator('#message').innerText(),/0\.0057/);
- assert.match(await page.locator('#message').innerText(),/1000/);assert.match(await page.locator('#pending').innerText(),/待核算/);
+ assert.equal(await page.locator('#message small').innerText(),'实扣 4 积分');
+ assert.equal(await page.locator('#pending small').innerText(),'无积分结算记录');
 });

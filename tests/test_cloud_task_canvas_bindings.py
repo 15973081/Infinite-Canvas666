@@ -2,6 +2,7 @@
 import copy
 import os
 import uuid
+from workbench_billing_assertions import assert_credit_only
 import pytest
 from fastapi import HTTPException
 from test_cloud_member_gateway import operator, world, headers
@@ -109,8 +110,15 @@ def test_bound_request_persists_input_and_target_under_current_lease(world, tmp_
     repeated = submit(world, body, lease, media_kind)
     assert repeated.status_code == 200 and repeated.json()['task_id'] == tid
     finish(world, tid, tmp_path, media_kind)
+    with database.connection() as conn:
+        conn.execute("""UPDATE tasks SET legacy_metadata=legacy_metadata ||
+            '{"billing_price":{"unit_price":2},"video_pricing":{"currency":"CNY"}}'::jsonb WHERE id=%s""", (tid,))
     fetched = world['editor'].get('/api/canvas-' + media_kind + '-tasks/' + tid, headers=headers(world['a']))
     assert fetched.status_code == 200 and fetched.json()['canvas_binding'] == binding
+    assert_credit_only(fetched.json())
+    ledger = world['editor'].get(path + '/ledger', headers=headers(world['a']))
+    assert ledger.status_code == 200, ledger.text
+    assert_credit_only(ledger.json())
     rows = world['viewer'].get(path + '/task-results', headers=headers(world['a'])).json()['results']
     assert rows[0]['binding']['state'] == 'unchanged'
     assert 'private original input' not in str(rows) and 'graph_sha256' not in str(rows)

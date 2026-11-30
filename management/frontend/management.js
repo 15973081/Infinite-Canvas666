@@ -2,7 +2,7 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   let me, view = 'overview', workspace = '', pageAfter = '', auditBefore = '', taskStatus = 'needs_review', taskAfter = '', backupAfter = '', occupancyAfter = '', serial = 0, reportRequest = 0;
-  const names = {creditPolicy:'积分规则',tenants:'企业租户',account:'邮箱与登录',creditGifts:'积分管理',imageTools:'图片工具',modelBilling:'模型与计费',billing:'账号费用',databases: '数据库连接', overview: '概览', members: '成员与分配', spaces: '空间', roles: '角色与权限', maintenance: '维护中心', providers: '供应商与分配', audit: '操作审计', tasks: '任务处置', backups: '备份记录', occupancy: '画布占用'};
+  const names = {creditPolicy:'积分定价与规则',tenants:'企业租户',account:'邮箱与登录',creditGifts:'积分发放与扣减',imageTools:'图片工具',modelBilling:'模型与成本价',billing:'供应商成本账单',databases: '数据库连接', overview: '概览', members: '成员与分配', spaces: '空间', roles: '角色与权限', maintenance: '维护中心', providers: '供应商与分配', audit: '操作审计', tasks: '任务处置', backups: '备份记录', occupancy: '画布占用'};
   let memberSearch = '', memberStatus = '';
   let enterpriseId='';
   const enterpriseViews={enterpriseSummary:'企业概览',enterprisePeople:'成员管理',enterpriseWorkspaces:'空间管理',enterpriseModels:'可用模型',enterpriseCosts:'企业费用',enterpriseSettings:'企业设置',enterpriseEvents:'操作记录'};
@@ -236,6 +236,20 @@
     if(enterpriseMode()){if(!enterpriseViewAllowed(view))view='enterpriseSummary';filterNavigation();}
     const requestSerial = ++serial, content = $('#content');
     $('#title').textContent = names[view];
+    const descriptions={modelBilling:'配置上游供应商的货币单价和计费方式。',billing:'按账号、空间和调用记录核对上游供应商的货币成本。',
+      creditPolicy:'设置面向用户的积分定价、充值档位和奖励规则。',creditGifts:'向账号发放或扣减积分，并核对操作凭证。'};
+    const purpose=$('#view-purpose'),jump=$('#pricing-link');
+    purpose.textContent=descriptions[view]||'';purpose.hidden=!purpose.textContent;
+    jump.hidden=!['modelBilling','creditPolicy'].includes(view);
+    if(!jump.hidden){
+      const pricing=view==='modelBilling';
+      jump.textContent=pricing?'去配置积分定价 →':'查看模型成本价 →';
+      jump.onclick=()=>execute(async()=>{
+        if(!leaveProviderEditor())return;
+        if(pricing){workspace='';$('#scope').value='';}
+        view=pricing?'creditPolicy':'modelBilling';await render();
+      });
+    }
     content.dataset.currentView = view;
     document.querySelectorAll('[data-view]').forEach(b => {
       const active = b.dataset.view === view;

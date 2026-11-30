@@ -96,8 +96,8 @@ def reset_start(request:Request,data:EmailStart): return account_email.start('re
 def reset_confirm(request:Request,data:EmailConfirm): return account_email.confirm('reset',data.challenge_id,data.code,password=data.password)
 @router.get('/api/tenants/{tid}/billing')
 def billing(request:Request,tid:str,page:int=Query(1,ge=1),member_id:str=Query('',max_length=80),from_ms:int=Query(0,ge=0),to_ms:int=Query(0,ge=0),canvas_query:str=Query('',max_length=200),account_query:str=Query('',max_length=100)):
-    from app.services.account_billing import report
-    return report(actor(request),tenant=tid,page=page,member_id=member_id,from_ms=from_ms,to_ms=to_ms,canvas_query=canvas_query,account_query=account_query)
+    from app.services.account_billing import tenant_report
+    return tenant_report(actor(request),tenant=tid,page=page,member_id=member_id,from_ms=from_ms,to_ms=to_ms,canvas_query=canvas_query,account_query=account_query)
 class ModelGrant(Input):
     provider_id:str=Field(max_length=80)
     kind:Literal['image','video','chat','audio','model']

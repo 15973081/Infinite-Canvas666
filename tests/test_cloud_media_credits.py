@@ -230,7 +230,10 @@ def test_media_credits_old_saved_policy_gains_new_rules_without_overwriting(env)
         assert public['config']['creditsPerCNY']==31 and public['mode']=='active'
     finally:
         with database.connection() as conn:
-            conn.execute('UPDATE credit_policy SET config=%s,version=%s WHERE id=1',(Jsonb(old['config']),old['version']))
+            if old['version']:
+                conn.execute('UPDATE credit_policy SET config=%s,version=%s WHERE id=1',(Jsonb(old['config']),old['version']))
+            else:
+                conn.execute('DELETE FROM credit_policy WHERE id=1')
 
 
 def test_media_credits_draft_upgrade_reuses_original_input_metadata(env):

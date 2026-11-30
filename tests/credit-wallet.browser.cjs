@@ -22,9 +22,14 @@ async function setup(t){
 }
 test('credit wallet keeps integer precision, labels gift separately and renders notes as text',async t=>{
   const {page,errors}=await setup(t);
-  await page.evaluate(()=>pending[0].resolve(report()));
+  await page.evaluate(()=>{
+    const data=report();
+    data.entries.push({...data.entries[0],id:'paid',category:'recharge',source:'RECHARGE',note:''});
+    pending[0].resolve(data);
+  });
   await page.getByText('9,007,199,254,740,993',{exact:true}).first().waitFor();
-  assert.equal(await page.getByText('赠送积分 / 充值赠送',{exact:true}).count(),1);
+  assert.equal(await page.getByText('充值积分 / 实付充值',{exact:true}).count(),1);
+  assert.equal(await page.getByText('赠送积分 / 充值加赠',{exact:true}).count(),1);
   assert.equal(await page.locator('img').count(),0);
   assert.equal(await page.getByText('<img src=x onerror=alert(1)>',{exact:true}).count(),1);
   assert.equal(await page.locator('td').first().evaluate(e=>getComputedStyle(e).color),'rgb(229, 234, 242)');

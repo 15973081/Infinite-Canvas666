@@ -20,13 +20,7 @@ def model_code(provider, model):
     return scoped[model] if model in scoped else config['models'].get(model)
 
 
-def quote(config, code, messages, *, now=None):
-    rule = next((r for r in config['rules'] if r['modelCode'] == code), None)
-    if not rule or not rule['enabled'] or rule['nodeType'] != 'GENERATE_TEXT':
-        raise HTTPException(400, {'code': 'credit_chat_rule_unavailable', 'model_code': code})
-    pricing = rule['pricingConfig']
-    if rule['billingType'] != 'TASK_PARAMS' or pricing.get('selectedParams') or pricing.get('isPerSecond') or pricing.get('isInputVideoPerSecond'):
-        raise HTTPException(400, {'code': 'credit_chat_rule_not_per_call'})
+def message_media_counts(messages):
     counts = {'image': 0, 'video': 0, 'audio': 0}
     for message in messages:
         content = message.get('content')
@@ -35,6 +29,16 @@ def quote(config, code, messages, *, now=None):
                 kind = {'image_url': 'image', 'video_url': 'video', 'input_audio': 'audio'}.get(item.get('type'))
                 if kind:
                     counts[kind] += 1
+    return counts
+
+
+def quote(config, code, counts, *, now=None):
+    rule = next((r for r in config['rules'] if r['modelCode'] == code), None)
+    if not rule or not rule['enabled'] or rule['nodeType'] != 'GENERATE_TEXT':
+        raise HTTPException(400, {'code': 'credit_chat_rule_unavailable', 'model_code': code})
+    pricing = rule['pricingConfig']
+    if rule['billingType'] != 'TASK_PARAMS' or pricing.get('selectedParams') or pricing.get('isPerSecond') or pricing.get('isInputVideoPerSecond'):
+        raise HTTPException(400, {'code': 'credit_chat_rule_not_per_call'})
     inputs = {'model_code': code, 'params': {}, 'count': 1,
               **{'input_' + kind + '_count': value for kind, value in counts.items()}}
     at = time.time() if now is None else now
@@ -49,7 +53,7 @@ def reserve(conn, context, member, messages):
     if not member:
         raise HTTPException(401, {'code': 'chat_member_required'})
     policy = credit_policy.read(conn)
-    snapshot = quote(policy['config'], code, messages)
+    snapshot = quote(policy['config'], code, message_media_counts(messages))
     try:
         credit_wallet.freeze_credits(conn, member, source_type='chat_call', source_id=context['id'],
             credits=snapshot['quote']['credits'], quote_version=policy['version'], quote_snapshot=snapshot,

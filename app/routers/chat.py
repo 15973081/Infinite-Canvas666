@@ -34,14 +34,18 @@ def deliver_reply(billing, user_id, conversation, model, content, raw_usage):
     from app.storage.database import connection
     from app.storage.settings import postgres_enabled
     from app.services import chat_billing
+    from app.services.workbench_data import token_usage
     message = {'id': uuid.uuid4().hex, 'role': 'assistant', 'content': content,
-               'created_at': now_ms(), 'model': model, 'raw_usage': raw_usage,
-               'chat_call_id': billing['id'], 'cost': chat_billing.calculate(billing['price'], raw_usage, 'succeeded')}
+               'created_at': now_ms(), 'model': model, 'token_usage': token_usage(raw_usage),
+               'chat_call_id': billing['id']}
     conversation['messages'].append(message)
     conversation['updated_at'] = now_ms()
-    with connection() if postgres_enabled() else nullcontext():
+    with connection() if postgres_enabled() else nullcontext() as conn:
         save_conversation(user_id, conversation)
         chat_billing.finish(billing, raw_usage, 'succeeded', delivered=True)
+        if conn:
+            row = conn.execute("SELECT settled_credits::text FROM credit_holds WHERE source_type='chat_call' AND source_id=%s", (billing['id'],)).fetchone()
+            message['credit_settled'] = row['settled_credits'] if row else None
     return message
 
 

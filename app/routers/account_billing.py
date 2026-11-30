@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
-from app.services.account_billing import report
+from app.services.account_billing import personal_credits
 
 router = APIRouter()
 
@@ -13,6 +13,6 @@ def my_billing(request: Request, workspace: str | None = Query(None, max_length=
     if actor is None:
         from app.services.authorization import fail
         fail('authentication_required',401)
-    data=report(actor, personal=True, workspace=workspace, from_ms=from_ms,to_ms=to_ms,
+    data=personal_credits(actor, workspace=workspace, from_ms=from_ms,to_ms=to_ms,
                 canvas_query=canvas_query,page=page,page_size=page_size)
     return JSONResponse(data,headers={'Cache-Control':'private, no-store'})

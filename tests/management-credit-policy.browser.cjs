@@ -26,7 +26,8 @@ async function setup(t, canEdit=true){
       const name=path.split('/').pop(),dir=name==='billing-view.js'?'static/js/':name==='billing-view.css'?'static/css/':'management/frontend/';
       return route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(dir+name,'utf8')});
     }
-    if(path==='/api/me')return route.fulfill({json:{member:{id:'admin',display_name:'管理员'},permissions:canEdit?['credits.configure.platform']:['audit.platform'],workspaces:[]}});
+    if(path==='/api/me')return route.fulfill({json:{member:{id:'admin',display_name:'管理员'},permissions:canEdit?['credits.configure.platform','provider.configure']:['audit.platform'],workspaces:[{id:'studio',name:'测试空间',permissions:['provider.configure']}]}});
+    if(path==='/api/providers')return route.fulfill({json:{providers:[]}});
     if(path==='/api/credits/policy'){
       if(req.method()==='PUT'){
         const body=req.postDataJSON();state.saves.push(body);
@@ -42,7 +43,7 @@ async function setup(t, canEdit=true){
     return route.fulfill({json:{manageable_spaces:0,members:{total:0},tasks:{total:0},services:[],maintenance:{mode:'normal'}}});
   });
   await page.goto('http://localhost:8770/');
-  await page.getByRole('button',{name:'积分规则',exact:true}).click();
+  await page.getByRole('button',{name:'积分定价与规则',exact:true}).click();
   await page.getByText('尚未保存 · 当前显示参考配置',{exact:true}).waitFor();
   return {page,state,errors};
 }
@@ -134,4 +135,14 @@ test('conflict preserves draft and unsaved status',async t=>{
   await page.getByRole('alert').filter({hasText:'积分规则已被其他管理员修改'}).waitFor();
   assert.equal(await page.getByLabel('每元兑换积分',{exact:true}).inputValue(),'18');
   assert.equal(await page.locator('.credit-policy form').getAttribute('data-dirty'),'true');
+});
+
+test('pricing links switch from space costs to global credit policy',async t=>{
+  const {page}=await setup(t);
+  await page.getByRole('button',{name:'查看模型成本价 →'}).click();
+  await page.getByLabel('管理范围',{exact:true}).selectOption('studio');
+  await page.getByRole('button',{name:'去配置积分定价 →'}).click();
+  await page.getByText('尚未保存 · 当前显示参考配置',{exact:true}).waitFor();
+  assert.equal(await page.locator('#scope').inputValue(),'');
+  assert.equal(await page.locator('#title').innerText(),'积分定价与规则');
 });

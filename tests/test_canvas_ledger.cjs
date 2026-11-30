@@ -103,18 +103,10 @@ test('newer payload for same queued ID survives an older append acknowledgment',
     assert.deepEqual(sent.map(x=>x.cost),[1,2]);
 });
 
-test('both canvas clients use ledger totals and preserve ledger snapshots without recomputation', () => {
-    for(const [file, sum, cost] of [['canvas.js','canvasCostTotals','generationLogCost'],['smart-canvas.js','smartCanvasCostTotals','smartGenerationLogCost']]){
-        const raw=readCanvasSource(path.join(__dirname,'../static/js',file),'utf8').replace(/\r\n/g,'\n');
-        const ctx=vm.createContext({canvas:{id:'c',logs:[]},window:{CanvasLedger:{view:()=>({allTotals:{total:987654,records:5001}})}}});
-        for(const name of [sum,cost]){
-            const start=raw.indexOf(`function ${name}(`);
-            vm.runInContext(raw.slice(start,raw.indexOf('\n}',start)+2),ctx);
-        }
-        assert.equal(ctx[sum]().total,987654);
-        assert.equal(ctx[cost]({_ledger:{},_ledger_cost:{status:'priced',amount_micros:222}}).amount_micros,222);
-        assert.equal(ctx[cost]({_ledger:{},_ledger_cost:{status:'excluded'}}),null);
-    }
+test('historical supplier snapshots do not supply the credit label',()=>{
+    const {api}=setup();
+    assert.equal(api.creditLabel({_ledger_cost:{status:'priced',amount_micros:222}}),'无积分结算记录');
+    assert.equal(api.creditLabel({credit_status:'SETTLED',credit_settled:'4'}),'实扣 4 积分');
 });
 
 function recoveryDialog(ctx){

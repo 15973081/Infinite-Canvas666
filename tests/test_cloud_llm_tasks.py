@@ -234,3 +234,64 @@ def test_llm_checkpoint_survives_status_commit_loss(world):
     with patch.object(httpx.AsyncClient, 'post', side_effect=AssertionError('duplicate paid submit')):
         task = execute(world, body['client_task_id'])
     assert task['status'] == 'succeeded' and task['result']['text'] == REPLY and len(calls) == 1
+
+
+
+@pytest.mark.parametrize('outcome', ['succeeded', 'failed', 'cancelled'])
+def test_canvas_chat_credit_lifecycle_and_reports(world, monkeypatch, outcome):
+    from app.services import account_billing, chat_credits, credit_wallet
+    from test_cloud_image_credits import finish_again
+    from app.storage.database import connection
+    from workbench_billing_assertions import assert_credit_only
+
+    path, canvas, lease, body = prepared(world)
+    member = world['people'][0]['id']
+    workspace = world['a']['id']
+    tid = body['client_task_id']
+    monkeypatch.setattr(chat_credits, 'bindings', lambda: {
+        'providers': {'comfly': {'test': 'GEMINI_31_PRO'}}, 'models': {}})
+    denied = submit(world, body, lease)
+    assert denied.status_code == 402, denied.text
+    with connection() as conn:
+        assert not conn.execute('SELECT id FROM tasks WHERE id=%s', (tid,)).fetchone()
+        tenant = conn.execute('SELECT tenant_id FROM workspaces WHERE id=%s', (workspace,)).fetchone()['tenant_id']
+        credit_wallet.record_grant(conn, member, source='PLATFORM_GIFT', amount=4, reference=tid)
+
+    def check_reports(frozen, settled):
+        reports = [world['editor'].get(path+'/ledger', headers=headers(world['a'])).json(),
+                   world['editor'].get('/api/account/billing').json(),
+                   account_billing.tenant_report(world['operator'], tenant=tenant, member_id=member)]
+        for report in reports:
+            assert_credit_only(report)
+            totals = report['totals']
+            assert totals.get('calls', totals.get('records')) == 1
+            assert (totals['credit_frozen'], totals['credit_settled']) == (frozen, settled)
+
+    for _ in range(2):
+        response = submit(world, body, lease)
+        assert response.status_code == 200, response.text
+    check_reports('4', '0')
+    if outcome == 'succeeded':
+        calls = []
+        with patch.object(httpx.AsyncClient, 'post', supplier(calls)):
+            assert execute(world, tid)['result']['text'] == REPLY
+        assert len(calls) == 1
+    elif outcome == 'cancelled':
+        from app.services import task_reviews
+        with connection() as conn:
+            conn.execute("UPDATE credit_grants SET validity='FIXED_EXPIRY', expires_at=now()-interval '1 second' WHERE member_id=%s", (member,))
+            version = conn.execute('SELECT review_version FROM tasks WHERE id=%s', (tid,)).fetchone()['review_version']
+        task_reviews.review(world['operator'], workspace, tid, uuid.uuid4(), version, 'cancel_unsubmitted', '取消未提交的文本任务')
+    else:
+        finish_again(world, tid, status=outcome)
+    check_reports('0', '4' if outcome == 'succeeded' else '0')
+    with connection() as conn:
+        hold = conn.execute("SELECT * FROM credit_holds WHERE source_type='canvas_task' AND source_id=%s", (tid,)).fetchone()
+        if outcome == 'cancelled':
+            wallet = conn.execute('SELECT gift_balance FROM credit_wallets WHERE member_id=%s', (member,)).fetchone()
+            assert wallet['gift_balance'] == 0
+            assert conn.execute("SELECT amount FROM credit_transactions WHERE member_id=%s AND type='EXPIRE'", (member,)).fetchone()['amount'] == 4
+        assert hold['model_code'] == 'GEMINI_31_PRO'
+        assert hold['released_credits'] == (0 if outcome == 'succeeded' else 4)
+        spends = conn.execute("SELECT amount FROM credit_transactions WHERE type='SPEND' AND hold_id=%s", (hold['id'],)).fetchall()
+        assert [row['amount'] for row in spends] == ([4] if outcome == 'succeeded' else [])

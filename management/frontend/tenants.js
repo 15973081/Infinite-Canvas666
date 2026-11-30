@@ -3,6 +3,7 @@
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const field=(title,name,type='text')=>{const l=el('label',title),i=el('input');i.name=name;i.type=type;i.required=true;i.maxLength=type==='email'?254:256;l.append(i);return l;};
 const select=(title,name,rows)=>{const l=el('label',title),s=el('select');s.name=name;s.setAttribute('aria-label',title);for(const [value,label] of rows)s.append(new Option(label,value));l.append(s);return l;};
+const creditSummary = t => '实扣积分 '+t.credit_settled+' · 冻结中积分 '+t.credit_frozen+' · 调用次数 '+t.records;
 let selected='';
 async function create({api,dialog,table,button,refresh,tenantId,section}){
  const enterprise=Boolean(tenantId);
@@ -15,7 +16,7 @@ async function create({api,dialog,table,button,refresh,tenantId,section}){
  if(!enterprise)root.append(bar);
  const tenant=data.tenants.find(t=>t.id===(tenantId||selected));
  if(!tenant){
-  root.append(el('p','企业是数据与权限边界，空间用于分配协作成员和资源。企业费用按空间归集，暂不启用积分扣费。','muted'));
+  root.append(el('p','企业是数据与权限边界，空间用于分配协作成员和资源。积分使用按空间归集。','muted'));
   root.append(table(['企业','状态','成员','空间','角色','操作'],data.tenants.map(t=>[t.name,t.status==='active'?'已启用':'已停用',t.members,t.spaces,data.can_create?'平台管理':t.role==='admin'?'企业管理员':'成员',data.can_create||t.role==='admin'?button('管理企业',()=>{selected=t.id;return refresh();}):'请由企业管理员分配空间'])));
   if(!data.tenants.length)root.append(el('p','尚未加入企业。请接受邮箱邀请，或由平台管理员创建企业。','empty'));
   return root;
@@ -138,8 +139,33 @@ async function create({api,dialog,table,button,refresh,tenantId,section}){
    }
    dialog('空间默认模型 · '+space.name,controls,f=>post(base+'/spaces/'+encodeURIComponent(space.id)+'/model-defaults',{version:(models.default_versions||[]).find(v=>v.workspace_id===space.id)?.version||0,models:Array.from(f).filter(([k,v])=>v).map(([kind,value])=>{const [provider_id,model]=JSON.parse(value);return {kind,provider_id,model};})},'PUT'));
  }));}
- panels[3].append(el('p','仅统计本企业所属空间。个人积分与历史个人资产不转入企业，不启用积分扣费。','muted'));
- if(permitted('billing_read')&&(!enterprise || section==='costs'))panels[3].append(await window.CanvasBillingUI.create({management:true,fetchReport:p=>api(base+'/billing?'+new URLSearchParams(p))}));
+ if(permitted('billing_read')&&(!enterprise || section==='costs')){
+  const panel=panels[3],filters=el('form',undefined,'toolbar'),body=el('div');
+  const inputs=[['成员','account_query','text'],['画布','canvas_query','text'],['开始日期','from','date'],['结束日期','to','date']].map(([title,name,type])=>{
+   const label=field(title,name,type),input=label.querySelector('input');input.required=false;filters.append(label);return input;
+  });
+  const submit=el('button','查询');submit.type='submit';filters.append(submit);panel.append(filters,body);
+  let query={},sequence=0;
+  async function load(page){
+   const ticket=++sequence;
+   try{
+    const data=await api(base+'/billing?'+new URLSearchParams({...query,page}));
+    if(ticket!==sequence)return;
+    body.replaceChildren(el('p',creditSummary(data.totals)),el('h3','成员汇总'),
+     table(['成员','实扣积分','冻结中积分','调用次数'],data.accounts.map(a=>[a.display_name||a.username||'未归属',a.credit_settled,a.credit_frozen,a.records])),
+     el('h3','调用明细'),table(['时间','成员','空间','画布','模型','任务状态','积分状态','实扣积分','冻结中积分'],
+      data.entries.map(e=>[new Date(e.created_at).toLocaleString(),e.display_name||e.username||'未归属',e.workspace_name,e.canvas_title||e.canvas_id||'—',e.model||e.kind,e.status,
+       ({FROZEN:'冻结中',SETTLED:'已结算',RELEASED:'已释放'})[e.credit_status]||'未接入',e.credit_settled||'0',e.credit_status==='FROZEN'?e.credit_frozen:'0'])));
+    const prev=button('上一页',()=>load(data.page-1)),next=button('下一页',()=>load(data.page+1));
+    prev.disabled=data.page<=1;next.disabled=data.page>=data.pages;body.append(prev,el('span',data.page+' / '+data.pages),next);
+   }catch(error){if(ticket===sequence)body.replaceChildren(el('p',error.message,'error-state'));}
+  }
+  filters.onsubmit=event=>{event.preventDefault();query={};for(const input of inputs){
+   if(!input.value)continue;
+   if(input.type==='date'){const date=new Date(input.value+'T00:00:00');if(input.name==='to')date.setDate(date.getDate()+1);query[input.name+'_ms']=date.getTime();}
+   else query[input.name]=input.value.trim();
+  }void load(1);};await load(1);
+ }
  if(!enterprise || section==='settings'){
   const rules=await api(base+'/rules'),settings=panels[4];
   settings.append(el('h2','企业权限规则'),el('p','企业和空间的管理操作受以下规则约束。平台关闭的能力，企业不能自行开启。','muted'));
@@ -169,13 +195,11 @@ async function create({api,dialog,table,button,refresh,tenantId,section}){
    const metrics=el('div',undefined,'metrics');
    for(const [title,value] of [['企业成员',detail.members.length],['协作空间',detail.spaces.length],['已授权模型',models.grants.length]]){const card=el('section',undefined,'card');card.append(el('p',title,'muted'),el('strong',value,'metric'));metrics.append(card);}root.append(metrics);
    if(permitted('billing_read')){
-   root.append(el('h2','本月费用'));
+   root.append(el('h2','本月积分使用'));
    const now=new Date(),from=new Date(now.getFullYear(),now.getMonth(),1).getTime();
    const bill=await api(base+'/billing?from_ms='+from);
    const costs=el('section',undefined,'card');
-   for(const total of bill.totals)costs.append(el('p',total.currency+' '+(Number(total.amount_micros)/1000000).toLocaleString('zh-CN',{maximumFractionDigits:6})+' · '+total.records+' 条账单'));
-   if(!bill.totals.length)costs.append(el('p','本月暂无费用记录。','muted'));
-   costs.append(el('p','费用按企业空间归集，暂不启用积分扣费。未定价费用请在企业费用中核对。','muted'));root.append(costs);}
+   costs.append(el('p',creditSummary(bill.totals)));root.append(costs);}
   }
  }
  return root;

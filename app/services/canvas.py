@@ -469,11 +469,12 @@ def canvas_workflow_replace_strings(value, mapping):
     return value
 
 def canvas_workflow_payload(nodes, connections, resources=None, node_tags=None):
+    from app.services.workbench_data import public_data
     result = {
         "format": "infinite-canvas-workflow",
         "version": 1,
         "exported_at": now_ms(),
-        "nodes": nodes or [],
+        "nodes": public_data(nodes or []),
         "connections": connections or [],
         "resources": resources or [],
     }

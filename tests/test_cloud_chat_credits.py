@@ -52,7 +52,7 @@ def test_chat_delivered_message_and_spend_commit_together(funded, monkeypatch, p
     call = records(w)[0]
     assert (call['status'], call['credit_status'], call['settled_credits']) == ('succeeded', 'SETTLED', 4)
     assert call['member_id'] == w['people'][0]['id'] and len(calls) == 1
-    assert data['message']['cost']['amount_micros'] == 5700
+    assert data['message']['credit_settled'] == '4' and 'cost' not in data['message']
     assert chat_billing.finish({'workspace': call['workspace_id'], 'id': call['id']}, USAGE, 'succeeded', delivered=True)
     with database.connection() as conn:
         assert conn.execute('SELECT count(*) n FROM credit_transactions WHERE hold_id=%s', (call['hold_id'],)).fetchone()['n'] == 1
@@ -108,7 +108,7 @@ def test_delivery_failure_rolls_back_assistant_and_releases_credit(funded, monke
         doc = conn.execute("SELECT value FROM workspace_documents WHERE kind='conversation' AND workspace_id=%s", (w['a']['id'],)).fetchone()['value']
         assert [m['role'] for m in doc['messages']] == ['user']
         assert not conn.execute('SELECT 1 FROM credit_transactions WHERE hold_id=%s', (call['hold_id'],)).fetchone()
-    assert w['editor'].get('/api/account/billing').json()['entries'][0]['amount_micros'] == expected
+    assert w['editor'].get('/api/account/billing').json()['entries'][0]['credit_settled'] == '0'
 
 
 @pytest.mark.parametrize('scenario', ['truncated', 'timeout', 'rejected'])
@@ -120,7 +120,7 @@ def test_stream_failure_releases_even_with_token_cost(funded, monkeypatch, scena
     call = records(w)[0]
     assert call['credit_status'] == 'RELEASED' and call['released_credits'] == 4 and len(calls) == 1
     if scenario == 'truncated':
-        assert w['editor'].get('/api/account/billing').json()['entries'][0]['amount_micros'] == '5700'
+        assert w['editor'].get('/api/account/billing').json()['entries'][0]['credit_released'] == '4'
 
 
 @pytest.mark.parametrize('path', ['/api/chat', '/api/chat/stream'])

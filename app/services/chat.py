@@ -1,3 +1,4 @@
+from app.services.workbench_data import public_data
 import os
 from app.storage.settings import postgres_enabled
 import re
@@ -52,12 +53,23 @@ def load_conversation(user_id, conversation_id):
         value = get("conversation", user_id + "/" + conversation_id)
         if value is None:
             raise HTTPException(404, "对话不存在")
+        value = public_data(value)
+        messages = [m for m in value.get('messages',[]) if m.get('role') == 'assistant' and m.get('chat_call_id') and 'credit_settled' not in m]
+        if messages:
+            from app.storage.database import connection
+            with connection() as conn:
+                rows=conn.execute("""SELECT source_id,settled_credits::text FROM credit_holds
+                    WHERE workspace_id=%s AND member_id=%s AND source_type='chat_call' AND source_id=ANY(%s)""",
+                    (current_workspace(),user_id,[m['chat_call_id'] for m in messages])).fetchall()
+            amounts={r['source_id']:r['settled_credits'] for r in rows}
+            for m in messages:
+                m['credit_settled']=amounts.get(m['chat_call_id'])
         return value
     path = conversation_path(user_id, conversation_id)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="对话不存在")
     with open(path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        return public_data(json.load(f))
 
 def list_conversations(user_id, limit=100, offset=0):
     if postgres_enabled():

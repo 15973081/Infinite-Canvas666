@@ -287,16 +287,6 @@ function logTaskLabel(log){
     return log?.model || '-';
 }
 
-function modelPriceAt(providerId, kind, model, createdAt){
-    const provider = apiProviders.find(item => item.id === providerId);
-    const at = Number(createdAt || Date.now());
-    return (provider?.model_prices || [])
-        .filter(price => price.kind === kind && price.model === model
-            && Number(price.effective_from || 0) <= at
-            && (!Number(price.effective_to || 0) || at < Number(price.effective_to)))
-        .sort((a, b) => Number(b.effective_from || 0) - Number(a.effective_from || 0))[0] || null;
-}
-
 function billingIdentity(run, log={}){
     const node = run?.node || {};
     const nodeType = run?.nodeType || log.nodeType || '';
@@ -309,115 +299,9 @@ function billingIdentity(run, log={}){
     return {kind, providerId, model};
 }
 
-function historicalVideoDuration(log){
-    const urls = new Set((log.outputs || []).map(outputUrlValue).filter(Boolean));
-    // ponytail: linear history scan; index by output URL only if very large canvases make this slow.
-    for(const node of nodes || []) for(const item of node.images || []){
-        if(!urls.has(outputUrlValue(item))) continue;
-        const duration = Number(item.run?.node?.duration || item.run?.request?.duration || 0);
-        if(duration > 0) return duration;
-    }
-    return 0;
-}
-
-function videoDurationSeconds(url){
-    return new Promise(resolve => {
-        if(!url) return resolve(0);
-        const video = document.createElement('video');
-        let settled = false;
-        const done = value => { if(settled) return; settled = true; clearTimeout(timer); video.removeAttribute('src'); video.load(); resolve(value); };
-        const timer = setTimeout(() => done(0), 8000);
-        video.preload = 'metadata';
-        video.onloadedmetadata = () => done(Number.isFinite(video.duration) ? Math.max(1, Math.round(video.duration)) : 0);
-        video.onerror = () => done(0);
-        video.src = canvasDisplayMediaUrl(url);
-    });
-}
-
-async function backfillHistoricalVideoCosts(){
-    if(videoCostBackfillRunning || !canvas) return;
-    const logs = (canvas.logs || []).filter(log => log.status !== 'failed' && billingIdentity({}, log).kind === 'video' && !Number(log.durationSeconds || 0)
-        && window.VolcengineVideoBilling?.costFor({}, log, billingIdentity({}, log), apiProviders) === undefined);
-    if(!logs.length) return;
-    videoCostBackfillRunning = true;
-    let changed = false;
-    try {
-        for(const log of logs){
-            const stored = Number(log.request?.duration || historicalVideoDuration(log));
-            const duration = stored > 0 ? stored : await videoDurationSeconds((log.outputs || []).map(outputUrlValue).find(Boolean));
-            if(duration <= 0) continue;
-            log.durationSeconds = duration;
-            log.cost = calculateGenerationCost({log, outputs:log.outputs || [], createdAt:log.createdAt, source:'estimated'});
-            changed = true;
-        }
-        if(changed){ scheduleSave(); renderCanvasLog(); }
-    } finally {
-        videoCostBackfillRunning = false;
-    }
-}
-
-function calculateGenerationCost({run={}, log={}, outputs=[], createdAt=Date.now(), source='actual'}){
-    const identity = billingIdentity(run, log);
-    const volcCost = window.VolcengineVideoBilling?.costFor(run, log, identity, apiProviders);
-    if(volcCost !== undefined) return volcCost;
-    if(log.status === 'failed') return null;
-    if(!identity.kind || !identity.providerId || !identity.model) return {status:'unknown', source, ...identity};
-    if(apiProviders.find(p=>p.id===identity.providerId)?.billing_authority==='server') return {status:'unknown', source, ...identity, reason:'awaiting_server_ledger'};
-    const price = modelPriceAt(identity.providerId, identity.kind, identity.model, createdAt);
-    if(!price) return {status:'unknown', source, ...identity};
-    let quantity = 1;
-    if(price.billing_type === 'per_image') quantity = Math.max(1, (outputs || []).length);
-    if(price.billing_type === 'per_second'){
-        quantity = Number(log.durationSeconds || run?.node?.duration || run?.request?.duration || log.request?.duration || historicalVideoDuration(log));
-        if(quantity <= 0) return {status:'unknown', source, ...identity};
-    }
-    const unitPriceMicros = Math.round(Number(price.unit_price || 0) * 1000000);
-    return {
-        status:'priced',
-        source,
-        ...identity,
-        billing_type:price.billing_type,
-        quantity,
-        unit_price:String(price.unit_price),
-        currency:price.currency || 'CNY',
-        amount_micros:Math.round(unitPriceMicros * quantity),
-        price_effective_from:Number(price.effective_from || 0),
-    };
-}
-
-function generationLogCost(log){
-    if(log?._ledger) return log._ledger_cost?.status === 'excluded' ? null : log._ledger_cost;
-    const volcCost = window.VolcengineVideoBilling?.costFor({}, log, billingIdentity({}, log), apiProviders);
-    if(volcCost !== undefined) return volcCost;
-    if(log?.status === 'failed') return null;
-    if(log?.cost?.status === 'priced') return log.cost;
-    return calculateGenerationCost({log, outputs:log.outputs || [], createdAt:log.createdAt, source:'estimated'});
-}
-
-function formatCostMicros(value){
-    return window.CanvasCore.formatCostAmount(value);
-}
-
-function canvasCostTotals(logs=canvas?.logs || []){
-    if(arguments.length === 0 && canvas?.id && window.CanvasLedger){
-        const ledger = window.CanvasLedger.view(canvas.id);
-        if(ledger.allTotals) return ledger.allTotals;
-    }
-    return logs.reduce((sum, log) => {
-        const cost = generationLogCost(log);
-        if(cost?.status === 'priced'){
-            sum.total += Number(cost.amount_micros || 0);
-            sum[cost.kind] = (sum[cost.kind] || 0) + Number(cost.amount_micros || 0);
-            sum.calls += 1;
-            if(cost.source === 'estimated') sum.estimated += Number(cost.amount_micros || 0);
-        } else if(cost?.status === 'unknown') sum.unknown += 1;
-        return sum;
-    }, {total:0, image:0, video:0, estimated:0, unknown:0, calls:0});
-}
-
-function updateCanvasCostButton(totals=canvasCostTotals()){
-    if(canvasCostToggleLabel) canvasCostToggleLabel.textContent = `费用 ${formatCostMicros(totals.total)}`;
-    if(canvasCostToggle) canvasCostToggle.title = totals.unknown ? `费用仪表盘 · ${totals.unknown} 笔待定价` : '费用仪表盘';
+function updateCanvasCostButton(totals=window.CanvasLedger?.view(canvas?.id)?.totals || {}){
+    if(canvasCostToggleLabel) canvasCostToggleLabel.textContent = '积分 '+(totals.credit_settled||'0');
+    if(canvasCostToggle) canvasCostToggle.title = '积分使用';
 }
 
 function addGenerationLog({run, outputs=[], runMs=0, error=''}) {
@@ -445,7 +329,6 @@ function addGenerationLog({run, outputs=[], runMs=0, error=''}) {
         error:error ? String(error) : '',
         ...window.VolcengineVideoBilling?.metadata(run),
     };
-    entry.cost = calculateGenerationCost({run, log:entry, outputs:entry.outputs, createdAt});
     canvas.logs = [entry, ...canvas.logs].slice(0, 5000);
     window.CanvasLedger?.record(canvas.id, entry);
     updateCanvasCostButton();
@@ -456,29 +339,14 @@ function renderCanvasLog(){
     const ledger = canvas?.id ? window.CanvasLedger?.view(canvas.id) : null;
     const logs = ledger ? ledger.logs : ((typeof canvas !== 'undefined' && Array.isArray(canvas?.logs)) ? canvas.logs : []);
     if(!list) return;
-    const totals = ledger ? ledger.totals : canvasCostTotals(logs);
+    const totals = ledger ? ledger.totals : {records:logs.length,calls:logs.length};
     updateCanvasCostButton(ledger?.allTotals || totals);
     window.CanvasLedger?.mount(list, canvas?.id);
     const summary = document.getElementById('canvasCostSummary');
-    if(summary) summary.textContent = [
-        `总计 ${formatCostMicros(totals.total)}`,
-        `图片 ${formatCostMicros(totals.image)}`,
-        `视频 ${formatCostMicros(totals.video)}`,
-        totals.estimated ? `含预估 ${formatCostMicros(totals.estimated)}` : '',
-        totals.unknown ? `${totals.unknown} 笔待定价` : '',
-    ].filter(Boolean).join(' · ');
-    const dashboardValues = {
-        costDashboardTotal:formatCostMicros(totals.total),
-        costDashboardImage:formatCostMicros(totals.image),
-        costDashboardVideo:formatCostMicros(totals.video),
-        costDashboardCalls:String(totals.calls),
-        costDashboardMeta:totals.estimated ? `含历史预估 ${formatCostMicros(totals.estimated)}` : (totals.calls ? '按调用时价格统计' : '暂无计费调用'),
-        costDashboardUnknown:totals.unknown ? `${totals.unknown} 笔待定价` : '',
-    };
-    Object.entries(dashboardValues).forEach(([id, value]) => {
-        const target = document.getElementById(id);
-        if(target) target.textContent = ledger && !ledger.ready ? '读取中…' : value;
-    });
+    if(summary) summary.textContent = '实扣 '+(totals.credit_settled||'0')+' 积分 · 冻结中 '+(totals.credit_frozen||'0')+' 积分';
+    const metrics = ['costDashboardTotal', 'costDashboardImage', 'costDashboardVideo', 'costDashboardCalls', 'costDashboardMeta', 'costDashboardUnknown'];
+    const values = [totals.credit_settled||'0',totals.credit_frozen||'0',totals.records||0,totals.calls||0,'',''];
+    metrics.forEach((id,i)=>{const target=document.getElementById(id);if(target)target.textContent=ledger&&!ledger.ready?'读取中…':values[i];});
     if(summary && ledger && !ledger.ready) summary.textContent = '正在读取全部费用流水…';
     const costMode = list.closest('.log-panel')?.classList.contains('cost-mode');
     const logMarkup = logs.length ? logs.map((log,index) => {
@@ -497,11 +365,7 @@ function renderCanvasLog(){
         const backend = req.backend || req.provider_id || req.providerId || '';
         const workflow = req.workflow_json || req.workflow || '';
         const taskLabel = logTaskLabel(log);
-        const cost = generationLogCost(log);
-        const costAmount = window.CanvasCore.formatCostAmount(cost?.amount_micros, cost?.currency);
-        const costChip = cost?.status === 'priced'
-            ? `<span class="log-chip ${cost.source === 'estimated' ? 'cost-estimated' : ''}" title="${cost.source === 'estimated' ? '根据历史价格回算' : '调用时价格快照'}">${escapeHtml(costAmount)}${cost.source === 'estimated' ? ' 预估' : ''}</span>`
-            : cost?.status === 'unknown' ? `<span class="log-chip cost-unknown">${escapeHtml(window.VolcengineVideoBilling?.pendingLabel(cost) || '待核算')}</span>` : '';
+        const costChip=escapeHtml(window.CanvasLedger.creditLabel(log));
         const idText = taskId || requestId || '';
         const backendText = workflow || backend || '';
         const subParts = [
@@ -538,7 +402,6 @@ function renderCanvasLog(){
     });
     window.CanvasLedger.bindLogPrompts(list,logs,formatRunDuration);
     refreshIcons();
-    if(!ledger) void backfillHistoricalVideoCosts();
 }
 
 // Called once by canvas.js, at its original initialization position.

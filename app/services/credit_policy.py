@@ -37,11 +37,15 @@ def number(value, label, *, minimum=0, maximum=LIMIT, integer=False):
 
 
 def normalize(value):
-    if not isinstance(value, dict) or set(value) != {'creditsPerCNY', 'tiers', 'rewards', 'validity', 'rules'}:
+    if not isinstance(value, dict) or set(value) - {'giftValidDays'} != {'creditsPerCNY', 'tiers', 'rewards', 'validity', 'rules'}:
         invalid('积分配置字段不完整。')
     number(value['creditsPerCNY'], '兑换比例', minimum=1, maximum=100000, integer=True)
     if value['validity'] != 'PERMANENT':
         invalid('当前钱包仅支持永久积分。')
+    if value.get('giftValidDays') is not None:
+        if type(value['giftValidDays']) is not int:
+            invalid('充值加赠有效天数必须是整数。')
+        number(value['giftValidDays'], '充值加赠有效天数', minimum=1, maximum=36500)
     tiers = value['tiers']
     if not isinstance(tiers, list) or not 1 <= len(tiers) <= 20:
         invalid('请配置 1–20 个充值档位。')
@@ -192,7 +196,9 @@ def management(actor, *, config=None, expected_version=None, reason=''):
 
 
 def topup_quote(config, amount, first_recharge=False):
-    amount = number(amount, '充值金额', minimum=1, maximum=1000000, integer=True)
+    amount = Decimal(str(amount))
+    if not amount.is_finite() or not 0 < amount <= 1_000_000 or amount != amount.quantize(Decimal('0.01')):
+        invalid('充值金额须大于零且不超过一百万元，精确到分。')
     rate = max((t for t in config['tiers'] if amount >= t['minAmount']),
                key=lambda t: t['minAmount'], default={'bonusRate': 0})['bonusRate']
     base = int((amount * Decimal(str(config['creditsPerCNY']))).to_integral_value(rounding=ROUND_FLOOR))

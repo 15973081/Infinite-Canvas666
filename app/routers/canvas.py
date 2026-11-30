@@ -1,4 +1,5 @@
 """Auto-generated router."""
+from app.services.workbench_data import WorkbenchJSONResponse, public_data
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Request, Query
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
@@ -26,7 +27,7 @@ from app.services.volcengine_billing import pricing_context, video_accounting
 from app.services.canvas_ledger import task_billing_fields
 from app.services.canvas_batch import CanvasBatchPreview, CanvasGenerationPreview
 from app.services import seedance_drafts
-router = APIRouter()
+router = APIRouter(default_response_class=WorkbenchJSONResponse)
 
 
 @router.post('/api/canvases/{canvas_id}/batch-preview')
@@ -1616,11 +1617,11 @@ def _save_canvas_update(canvas_id: str, payload: CanvasSaveRequest):
         if payload.base_revision is None and not payload.base_updated_at:
             raise HTTPException(400, "保存画布需要 base_revision 或 base_updated_at")
         if (payload.base_revision is not None and payload.base_revision != canvas.get("revision")) or (payload.base_revision is None and payload.base_updated_at != current_updated_at):
-            raise HTTPException(409, {"message": "画布版本已变化", "canvas": canvas})
+            raise HTTPException(409, {"message": "画布版本已变化", "canvas": public_data(canvas)})
     if payload.base_updated_at and current_updated_at and int(payload.base_updated_at) < current_updated_at:
         raise HTTPException(status_code=409, detail={
             "message": "画布已被其他页面更新，已拒绝旧版本覆盖。",
-            "canvas": canvas,
+            "canvas": public_data(canvas),
             "updated_at": current_updated_at,
         })
     from app.services.canvas_delta import expand_canvas_delta

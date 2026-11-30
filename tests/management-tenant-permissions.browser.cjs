@@ -28,7 +28,7 @@ async function fixture(t,permissions,{platform=false}={}){
   if(p==='/api/tenants/studio/models')return json({catalog:[],grants:[],space_grants:[],defaults:[],default_choices:[],default_versions:[],can_grant:platform});
   if(p==='/api/tenants/studio/rules')return json({platform_rules:rules,enterprise_rules:rules,effective:rules,version:0,can_set_limits:platform});
   if(p==='/api/tenants/studio/events')return json({events:[],next:null});
-  if(p==='/api/tenants/studio/billing')return json({totals:[],accounts:[],entries:[],page:1,pages:1,page_size:50,records:0});
+  if(p==='/api/tenants/studio/billing')return json({totals:{credit_settled:'25',credit_frozen:'40',records:3},accounts:[],entries:[],page:1,pages:1,page_size:50,records:0});
   if(p==='/api/tenants/studio/spaces/design/members')return json(req.method()==='GET'?{members:[{member_id:'designer',role_ids:['viewer','assets']}],roles:spaceRoles}:{ok:true});
   if(p.startsWith('/api/tenants/studio/members/')&&req.method()==='PUT'){
    const member=people.find(m=>m.id===p.split('/').pop()),body=req.postDataJSON();
@@ -97,4 +97,13 @@ test('space member editing preserves all custom role selections',async t=>{
  await page.locator('#confirm-dialog').click();await page.waitForFunction(()=>!document.querySelector('#dialog').open);
  assert.deepEqual(requests.find(r=>r.method==='PUT'&&r.path.endsWith('/spaces/design/members')).body,{member_id:'designer',role_ids:['viewer','assets']});
  assert.deepEqual(errors,[]);
+});
+
+test('enterprise overview and billing show point totals',async t=>{
+ const {page}=await fixture(t,['billing_read']);
+ for(const name of ['企业概览','企业费用']){
+  await page.getByRole('button',{name,exact:true}).click();
+  await page.getByText('实扣积分 25 · 冻结中积分 40 · 调用次数 3',{exact:true}).waitFor();
+  assert.doesNotMatch(await page.locator('#content').innerText(),/¥|单价|货币/);
+ }
 });

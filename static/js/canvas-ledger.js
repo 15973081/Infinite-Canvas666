@@ -2,9 +2,8 @@
 (function(root){
     const states = new Map();
     let activeId = '';
-    const emptyTotals = () => ({total:0, image:0, video:0, calls:0, unknown:0, estimated:0, failed:0, records:0});
+    const emptyTotals = () => ({credit_settled:'0',credit_frozen:'0',calls:0,records:0});
     const url = id => `/api/canvases/${encodeURIComponent(id)}/ledger`;
-    const money = amount => `¥${new Intl.NumberFormat('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:6}).format(Number(amount || 0)/1000000)}`;
     function state(id){
         if(!states.has(id)) states.set(id, {id, page:1, from:'', to:'', result:null, allTotals:null, queue:new Map(), loading:false, saving:false, error:'', writeError:'', sequence:0});
         return states.get(id);
@@ -81,7 +80,7 @@
                 const data = await request(url(id)+'/entries', {logs:batch.map(([,log])=>log)});
                 if(data.report?.invalid) throw new Error('部分日志字段不完整，流水未全部保存，请检查恢复报告');
                 for(const [key,log] of batch) if(s.queue.get(key) === log) s.queue.delete(key);
-                s.writeError = data.report?.conflicts ? '检测到费用快照冲突，已保留原费用；可在日志恢复中核对。' : '';
+                s.writeError = data.report?.conflicts ? '检测到历史流水冲突，已保留原记录；可在日志恢复中核对。' : '';
                 return true;
             } catch(error){ s.writeError = `流水保存失败，将自动重试：${error.message}`; return false; }
             finally {
@@ -138,13 +137,13 @@
     async function recover(id){
         styles();
         const dialog = document.createElement('dialog'); dialog.className='ledger-dialog';
-        dialog.innerHTML='<h3>日志恢复 · 对齐整个画布</h3><p>从当前 logs、画布备份和明确关联的任务中补齐流水。不会恢复节点布局、重新生成内容或覆盖已有费用。</p><pre aria-live="polite">正在核对…</pre><footer><button data-close>关闭</button><button data-apply disabled>确认补录</button></footer>';
+        dialog.innerHTML='<h3>日志恢复 · 对齐整个画布</h3><p>从当前 logs、画布备份和明确关联的任务中补齐流水。不会恢复节点布局、重新生成内容或覆盖已有记录。</p><pre aria-live="polite">正在核对…</pre><footer><button data-close>关闭</button><button data-apply disabled>确认补录</button></footer>';
         for(const event of ['click','pointerdown','keydown','wheel']) dialog.addEventListener(event,e=>e.stopPropagation());
         dialog.querySelector('[data-close]').onclick=()=>dialog.close();
         dialog.addEventListener('close',()=>dialog.remove());
         document.body.append(dialog); dialog.showModal();
         const text=dialog.querySelector('pre'), apply=dialog.querySelector('[data-apply]');
-        if(root.CanvasSession?.enabled) dialog.querySelector('p').textContent='从当前空间云端保存的画布日志、备份和关联任务中核对补录。请先保存尚未提交的画布更改；补录不会恢复布局、重新生成或覆盖已有费用。';
+        if(root.CanvasSession?.enabled) dialog.querySelector('p').textContent='从当前空间云端保存的画布日志、备份和关联任务中核对补录。请先保存尚未提交的画布更改；补录不会恢复布局、重新生成或覆盖已有记录。';
         try {
             if(root.CanvasSession?.enabled && (!root.MemberCanvasEdit?.canEdit || root.MemberCanvasEdit.active?.id !== id)){
                 throw new Error('当前为查看模式，请关闭此窗口并开始编辑，再进行日志恢复。');
@@ -154,14 +153,14 @@
             }
             const preview=await request(url(id)+'/recovery/preview',{});
             const r=preview.report;
-            text.textContent=`将新增 ${r.added} 条，补全 ${r.updated} 条，已有重复 ${r.duplicate} 条。\n冲突候选 ${r.conflicts} 条（保留原费用），无效 ${r.invalid} 条。\n核对前：${preview.before.records} 条 / ${money(preview.before.total)}\n补录后：${preview.after.records} 条 / ${money(preview.after.total)}\n备份 ${preview.sources.backups} 份，关联任务 ${preview.sources.tasks} 条。\n\n${preview.coverage_note}`;
+            text.textContent=`将新增 ${r.added} 条，补全 ${r.updated} 条，已有重复 ${r.duplicate} 条。\n冲突候选 ${r.conflicts} 条（保留原记录），无效 ${r.invalid} 条。\n核对前：${preview.before.records} 条\n补录后：${preview.after.records} 条\n备份 ${preview.sources.backups} 份，关联任务 ${preview.sources.tasks} 条。\n\n${preview.coverage_note}`;
             for(const issue of [...r.issues,...preview.source_errors]) text.textContent+=`\n${issue.source || issue.id || ''}：${issue.reason}`;
             apply.disabled=!(r.added || r.updated || r.conflicts);
             apply.onclick=async()=>{
                 apply.disabled=true;
                 try {
                     const result=await request(url(id)+'/recovery/apply',{preview_token:preview.preview_token});
-                    text.textContent=`恢复完成：新增 ${result.report.added} 条，补全 ${result.report.updated} 条。\n现有 ${result.after.records} 条流水，费用 ${money(result.after.total)}。\n${result.coverage_note}`;
+                    text.textContent=`恢复完成：新增 ${result.report.added} 条，补全 ${result.report.updated} 条。\n现有 ${result.after.records} 条流水。\n${result.coverage_note}`;
                     await refresh(id);
                 } catch(error){text.textContent=error.message+'。请关闭后重新预览。';}
             };
@@ -203,9 +202,8 @@
         controls.querySelector('[data-next]').disabled=s.page>=s.pages || s.loading;
         const note=controls.querySelector('.ledger-note');
         note.classList.toggle('ledger-error',Boolean(s.error));
-        note.textContent=s.error || (s.loading ? '正在读取全部流水…' : s.pending ? `${s.pending} 条流水正在保存…` : '费用合计覆盖所选日期的全部流水；每页显示 50 条。历史缺失可用“日志恢复”核对。');
-        const other=state(id).result?.totals?.other_currencies || {};
-        if(Object.keys(other).length) note.textContent+=' 其他币种未折算进人民币合计。';
+        note.textContent=s.error || (s.loading ? '正在读取全部流水…' : s.pending ? `${s.pending} 条流水正在保存…` : '积分汇总覆盖所选日期的全部调用；每页显示 50 条。历史缺失可用“日志恢复”核对。');
+
     }
     function durationLabel(ms,format,unknown='耗时未知'){
         if(typeof ms!=='number' || !Number.isFinite(ms) || ms<=0)return unknown;
@@ -224,8 +222,6 @@
     }
     function recordText(log,formatDuration){
         const request=log.request || {},cost=log._ledger_cost || log.cost || {};
-        const micros=Number(cost.amount_micros),money=cost.status==='priced' && Number.isFinite(micros)
-            ? `${cost.currency || 'CNY'} ${new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:6}).format(micros/1000000)}` : '待核算';
         const taskId=log.canvas_task_id || request.canvas_task_id || request.task_id || request.taskId || '';
         const outputs=(log.outputs || []).map(item=>typeof item==='string'?item:item?.url || '').filter(Boolean);
         return [
@@ -233,7 +229,7 @@
             `时间：${log.createdAt?new Date(log.createdAt).toLocaleString('zh-CN'):'未知'}`,
             `平台：${log.platform || '-'}`,
             `模型：${log.billingModel || log.model || '-'}`,
-            `费用：${money}`,
+            `积分：${creditLabel(log)}`,
             `耗时：${durationLabel(log.runMs,formatDuration)}`,
             taskId?`任务 ID：${taskId}`:'',
             log.error?`错误：${log.error}`:'',
@@ -270,6 +266,11 @@
             });
         });
     }
+    function creditLabel(log){
+        if(log.credit_status==='FROZEN')return '冻结中 '+log.credit_frozen+' 积分';
+        if(log.credit_status==='SETTLED')return '实扣 '+log.credit_settled+' 积分';
+        return log.credit_status==='RELEASED'?'已释放 · 0 积分':'无积分结算记录';
+    }
     function costRow(log,index,{escape,date,model,cost,thumbs,detail}){
         return `<tr class="cost-ledger-row"><td><time>${escape(date)}</time><span class="cost-status ${log.status==='failed'?'is-failed':''}">${log.status==='failed'?'失败':'成功'}</span></td>
             <td><span class="cost-model" title="${escape(model)}">${escape(model || '-')}</span><small>${escape(log.platform || '-')} · 输出 ${(log.outputs || []).length}</small></td>
@@ -279,7 +280,7 @@
             <tr class="cost-detail-row" data-cost-detail-row="${index}" hidden><td colspan="5">${detail}</td></tr>`;
     }
     function costTable(rows){
-        return `<table class="cost-ledger-table"><thead><tr><th>时间 / 状态</th><th>模型</th><th class="cost-amount">费用</th><th></th><th class="cost-resource">资源</th></tr></thead><tbody>${rows}</tbody></table>`;
+        return `<table class="cost-ledger-table"><thead><tr><th>时间 / 状态</th><th>模型</th><th class="cost-amount">积分</th><th></th><th class="cost-resource">资源</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
     function bindCostDetails(list){
         list.querySelectorAll('[data-cost-detail]').forEach(button=>{
@@ -290,7 +291,7 @@
             };
         });
     }
-    root.CanvasLedger={view, record, refresh, readAll, mount, recover, durationLabel,promptMarkup,recordText,copyText,bindLogPrompts,costRow,costTable,bindCostDetails,
+    root.CanvasLedger={creditLabel,view, record, refresh, readAll, mount, recover, durationLabel,promptMarkup,recordText,copyText,bindLogPrompts,costRow,costTable,bindCostDetails,
         revision:id=>state(id).result?.revision ?? -1};
     // A totals label calling view() must not subscribe the entire page to
     // perpetual full-ledger downloads. Poll only an explicitly open panel.

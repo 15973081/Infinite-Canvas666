@@ -7,7 +7,7 @@ import time
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from app.services import credit_policy, credit_wallet, video_duration
+from app.services import chat_credits, credit_policy, credit_wallet, video_duration
 
 MAPPINGS = Path(__file__).resolve().parents[2] / 'config' / 'credit-media-models.json'
 
@@ -70,42 +70,26 @@ def prepare_quote(config, request, *, input_metadata=(), now=None):
                       'draft_source_task_id': request.get('draft_source_task_id') or None}}
 
 
+def task_model_code(kind, request):
+    if kind == 'llm' and request.get('provider_id') != 'mediakit':
+        return chat_credits.model_code(request['provider_id'], request['model'])
+    return model_code(request) if kind in ('video', 'llm') else None
+
+
 def reserve(conn, row):
-    if row['kind'] not in {'video', 'llm'} or not model_code(row['request']):
+    code = task_model_code(row['kind'], row['request'])
+    if not code:
         return
     if not row['requested_by']:
         raise HTTPException(401, {'code': 'task_requester_required'})
     if row['provider_id'] == 'mediakit' and row['request'].get('mediakit') is not True:
         raise HTTPException(400, {'code':'mediakit_task_required', 'message':'请通过 MediaKit 任务接口调用该工具。'})
-    request = deepcopy(row['request'])
-    inherited = None
-    source_id = request.get('draft_source_task_id')
-    if source_id:
-        source = conn.execute('SELECT request FROM tasks WHERE id=%s AND workspace_id=%s', (source_id, row['workspace_id'])).fetchone()
-        if not source:
-            raise HTTPException(400, {'code': 'credit_draft_source_missing'})
-        request = {**source['request'], 'resolution':'1080p', 'draft':False, 'draft_source_task_id':source_id}
-        original = conn.execute("SELECT quote_snapshot FROM credit_holds WHERE source_type='canvas_task' AND source_id=%s", (source_id,)).fetchone()
-        inherited = original['quote_snapshot'].get('input_video_metadata') if original else None
     policy = credit_policy.read(conn)
-    code = model_code(request)
-    rule = next((r for r in policy['config']['rules'] if r['modelCode']==code), None)
-    requires_input = bool(rule and rule['pricingConfig'].get('isInputVideoPerSecond')) or (
-        row['provider_id']=='mediakit' and row['kind']=='video')
-    metadata = []
-    for ref in request.get('videos', []):
-        if not ref:
-            continue
-        saved = next((item for item in inherited or [] if item['ref']==ref), None)
-        seconds = video_duration.seconds(saved['seconds']) if saved else None
-        if seconds is None:
-            seconds = video_duration.asset_seconds(conn, ref, required=requires_input)
-        metadata.append({'ref':ref, 'seconds':seconds})
-    snapshot = prepare_quote(policy['config'], request, input_metadata=metadata)
+    snapshot = task_quote(conn, policy['config'], row['request'], row['kind'], row['workspace_id'], code)
     try:
         credit_wallet.freeze_credits(conn, row['requested_by'], source_type='canvas_task', source_id=row['id'],
             credits=snapshot['quote']['credits'], quote_version=policy['version'], quote_snapshot=snapshot,
-            workspace_id=row['workspace_id'], model_code=code)
+            workspace_id=row['workspace_id'], model_code=snapshot['rule']['modelCode'])
     except credit_wallet.CreditWalletError as error:
         raise HTTPException(402 if error.code=='insufficient_credits' else 409, {'code':error.code, **error.details}) from error
 
@@ -130,7 +114,7 @@ def settle(conn, row):
     snapshot = hold['quote_snapshot']
     if row['kind']=='llm':
         if not str(result.get('text') or '').strip():
-            return review(conn, row, 'credit_output_missing', '理解任务缺少有效回复，等待人工核查。')
+            return review(conn, row, 'credit_output_missing', '文本任务缺少有效回复，等待人工核查。')
         actual = hold['frozen_credits']
     else:
         if not result.get('videos'):
@@ -154,3 +138,34 @@ def settle(conn, row):
         return review(conn, row, 'credit_actual_exceeds_hold', '实际结果费用超过预冻结金额，结果已保留；积分保持冻结。', actual)
     credit_wallet.settle_credits(conn, hold['id'], actual, reason='媒体任务交付结算')
     return conn.execute("UPDATE tasks SET error_code=NULL,legacy_metadata=legacy_metadata-'credit_review' WHERE id=%s RETURNING *", (row['id'],)).fetchone()
+
+
+def task_quote(conn, config, request, kind, workspace, code):
+    if kind == 'llm' and request['provider_id'] != 'mediakit':
+        counts = {'image': sum(bool(url) for url in request.get('images', [])),
+                  'video': sum(bool(url) for url in request.get('videos', [])), 'audio': 0}
+        return chat_credits.quote(config, code, counts)
+    request = deepcopy(request)
+    inherited = None
+    source_id = request.get('draft_source_task_id')
+    if source_id:
+        source = conn.execute('SELECT request FROM tasks WHERE id=%s AND workspace_id=%s', (source_id, workspace)).fetchone()
+        if not source:
+            raise HTTPException(400, {'code': 'credit_draft_source_missing'})
+        request = {**source['request'], 'resolution':'1080p', 'draft':False, 'draft_source_task_id':source_id}
+        original = conn.execute("SELECT quote_snapshot FROM credit_holds WHERE source_type='canvas_task' AND source_id=%s", (source_id,)).fetchone()
+        inherited = original['quote_snapshot'].get('input_video_metadata') if original else None
+    code = model_code(request)
+    rule = next((r for r in config['rules'] if r['modelCode']==code), None)
+    requires_input = bool(rule and rule['pricingConfig'].get('isInputVideoPerSecond')) or (
+        request['provider_id']=='mediakit' and kind=='video')
+    metadata = []
+    for ref in request.get('videos', []):
+        if not ref:
+            continue
+        saved = next((item for item in inherited or [] if item['ref']==ref), None)
+        seconds = video_duration.seconds(saved['seconds']) if saved else None
+        if seconds is None:
+            seconds = video_duration.asset_seconds(conn, ref, required=requires_input)
+        metadata.append({'ref':ref, 'seconds':seconds})
+    return prepare_quote(config, request, input_metadata=metadata)

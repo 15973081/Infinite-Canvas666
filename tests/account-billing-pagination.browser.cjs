@@ -8,7 +8,7 @@ async function setup(t,personal){
  await page.addScriptTag({content:fs.readFileSync('static/js/billing-view.js','utf8')});
  await page.evaluate(async personal=>{
   window.requests=[];window.pending=[];
-  window.report=page=>({page,pages:3,records:101,workspaces:[],accounts:[],totals:[{currency:'CNY',amount_micros:'9007199254740993',base_amount_micros:'9007199254740993',discount_amount_micros:'0',unknown:0}],entries:[{
+  window.report=page=>({page,pages:3,records:101,workspaces:[],accounts:[],totals:personal?{credit_settled:'42',credit_frozen:'8',records:101}:[{currency:'CNY',amount_micros:'9007199254740993',base_amount_micros:'9007199254740993',discount_amount_micros:'0',unknown:0}],entries:[{
    id:'entry-'+page,created_at:1792000000000,canvas_title:'Page '+page,workspace_name:'Space',model:'model',kind:'image',status:'success',cost_status:'priced',amount_micros:'1',currency:'CNY'
   }]});
   document.querySelector('main').append(await CanvasBillingUI.create({personal,fetchReport:params=>{
@@ -32,7 +32,8 @@ test(`${personal?'personal':'admin'} rapid next clicks request exactly the next 
  assert.deepEqual(await page.evaluate(()=>requests.map(row=>row.page)),[1,2,3]);
  await page.evaluate(()=>pending[1].resolve(report(3)));await page.getByText('Page 3',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'下一页',exact:true}).isDisabled(),true);
- assert.match(await page.locator('.billing-total strong').textContent(),/9007199254\.740993/);
+ if(personal) assert.match(await page.locator('main').innerText(),/实扣积分 42 · 冻结中积分 8 · 调用次数 101/);
+ else assert.match(await page.locator('.billing-total strong').textContent(),/9007199254\.740993/);
  assert.deepEqual(errors,[]);
 });
 

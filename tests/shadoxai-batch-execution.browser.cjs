@@ -12,7 +12,7 @@ async function setup(t,{reject,uncertain,completed=false}={}){
         }
         if(completed&&path.endsWith('/task-results'))return {status:200,body:{canvas_id:document.id,result_version:version,deliveries:clone(deliveries.filter(item=>item.version>Number(new URL(request.url()).searchParams.get('delivered_after')||0)))}};
         if(path.endsWith('/batch-preview')){
-            const body=request.postDataJSON();return {status:200,body:{prepared:body.items.map(item=>({nodeId:item.node_id,kind:item.kind,cost:{status:'unknown'}})),skipped:[],costs:{CNY:{amount_micros:200000,base_amount_micros:300000}},unknownCount:2}};
+            const body=request.postDataJSON();return {status:200,body:{prepared:body.items.map(item=>({nodeId:item.node_id,kind:item.kind,credit_estimate:{status:'unknown'}})),skipped:[],estimated_credits:'20',unknownCount:2}};
         }
         if(/^\/api\/canvas-(image|video|llm|audio|model)-tasks$/.test(path)&&request.method()==='POST'){
             const body=request.postDataJSON();submissions.push(body);
@@ -65,7 +65,7 @@ test('frame toolbar previews five generation types, server estimate and unknown 
     const diagnostic=await page.evaluate(async()=>{const data=await ShadoxAIBatchExecution.preview(batchFrame);return {count:data.entries.length,skipped:data.skipped};});assert.equal(diagnostic.count,5,JSON.stringify(diagnostic));await page.locator('[data-frame-run]').click();
     await page.locator('[data-batch-confirm]').waitFor();const dialog=page.getByRole('dialog',{name:'批量执行'});
     for(const label of ['图像生成','视频生成','文本生成','音频生成','3D 生成'])assert.match(await dialog.textContent(),new RegExp(label));
-    assert.match(await dialog.textContent(),/预计费用：CNY 0.2/);assert.match(await dialog.textContent(),/2 个节点的费用待核算/);
+    assert.match(await dialog.textContent(),/预计消耗：20 积分/);assert.match(await dialog.textContent(),/2 个节点暂无积分报价/);
     await page.screenshot({path:'.local/shadoxai-batch-preview.png'});await page.locator('[data-batch-cancel]').click();assert.equal(submissions.length,0);assert.deepEqual(errors,[]);
 });
 test('confirmation admits each mixed generation exactly once and saves recoverable original task IDs',async t=>{

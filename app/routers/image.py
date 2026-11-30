@@ -14,7 +14,9 @@ from app.services.prompt import *
 from app.services.media import *
 from app.services.chat import *
 from app.services.canvas_tasks import save_canvas_task as save_durable_canvas_task
-router = APIRouter()
+from app.services.workbench_data import WorkbenchJSONResponse
+
+router = APIRouter(default_response_class=WorkbenchJSONResponse)
 
 @router.post("/api/online-image")
 async def online_image(payload: OnlineImageRequest):

@@ -251,7 +251,7 @@ class LedgerTests(unittest.TestCase):
         before = (self.root / "c.json").read_bytes()
         with TestClient(app) as client:
             result = client.get("/api/canvases/c/ledger").json()
-            self.assertEqual(result["totals"]["total"], 30000)
+            self.assertEqual(result["totals"], {"records": 1, "calls": 1, "credit_settled": "0", "credit_frozen": "0"})
             self.assertEqual(client.get("/api/canvases/c/ledger?page_size=10000").status_code, 422)
             self.assertEqual(client.get("/api/canvases/c/ledger?from_ms=2&to_ms=1").status_code, 400)
             self.assertEqual(client.get("/api/canvases/missing/ledger").status_code, 404)

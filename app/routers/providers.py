@@ -13,7 +13,10 @@ from app.services.assets import *
 from app.services.prompt import *
 from app.services.media import *
 from app.services.chat import *
-router = APIRouter()
+
+from app.services.workbench_data import WorkbenchJSONResponse
+
+router = APIRouter(default_response_class=WorkbenchJSONResponse)
 
 @router.get("/api/config")
 async def ai_config():

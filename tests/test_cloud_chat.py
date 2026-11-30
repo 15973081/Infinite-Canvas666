@@ -57,7 +57,7 @@ def test_member_chat_roundtrip_and_private_history(chat_world, path):
     else:
         result = response.json()
     assert result['message']['content'] == '模拟回复'
-    assert result['message']['raw_usage'] == {'total_tokens': 7}
+    assert result['message']['token_usage'] == {'total_tokens': 7}
     cid = result['conversation']['id']
     assert len(w['calls']) == 1
     assert w['editor'].get('/api/conversations/'+cid, headers=headers(w['a'])).status_code == 200

@@ -26,6 +26,8 @@ PUBLIC = PUBLIC_LOGIN_ASSETS | {
 ACCOUNT = {'/api/account/billing', '/api/management-entry', '/api/auth/logout', '/api/auth/workspaces', '/api/auth/profile'}
 ACCOUNT.update({'/api/account/data','/api/account/data/export'})
 ACCOUNT.add('/api/account/data/close')
+PUBLIC.add('/api/payments/callback/manual')
+ACCOUNT.add('/api/account/recharges')
 ACCOUNT.add('/api/account/credits')
 ACCOUNT.add('/api/account/credit-policy')
 ACCOUNT.add('/api/account/tasks')
@@ -268,8 +270,9 @@ def public_provider_config():
     from urllib.parse import urlparse
     # The canvas must compare the registration's ProjectName with this provider's
     # project. This is scope metadata, not a credential.
-    keys = {'workspace_defaults', 'id', 'name', 'primary', 'enabled', 'has_key', 'chat_models', 'image_models', 'video_models', 'audio_models', 'model_models', 'model_prices', 'model_policies', 'avatar_registration', 'volcengine_project_name'}
+    keys = {'workspace_defaults', 'id', 'name', 'primary', 'enabled', 'has_key', 'chat_models', 'image_models', 'video_models', 'audio_models', 'model_models', 'model_policies', 'avatar_registration', 'volcengine_project_name'}
     from app.services.model_commercial import public_models
+    from app.services.workbench_data import public_data
     providers = []
     for source in load_api_providers():
         provider = {k: v for k, v in public_models(source).items() if k in keys}
@@ -284,7 +287,7 @@ def public_provider_config():
             # Processing tools belong to the video toolbar, not generation selectors.
             provider['video_models'] = []
             provider['chat_models'] = []
-        providers.append(provider)
+        providers.append(public_data(provider))
     return {'api_providers': providers, 'providers': providers,
             'chat_models': list(dict.fromkeys(m for p in providers for m in p.get('chat_models', []))),
             'image_models': list(dict.fromkeys(m for p in providers for m in p.get('image_models', []))),

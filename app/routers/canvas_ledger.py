@@ -6,7 +6,9 @@ from pydantic import BaseModel, Field
 from app.services import canvas_ledger as ledger
 from app.services.canvas_ledger_recovery import read_canvas_file, recover
 
-router = APIRouter(prefix="/api/canvases/{canvas_id}/ledger", tags=["canvas-ledger"])
+from app.services.workbench_data import WorkbenchJSONResponse
+
+router = APIRouter(default_response_class=WorkbenchJSONResponse, prefix="/api/canvases/{canvas_id}/ledger", tags=["canvas-ledger"])
 
 
 class LedgerAppendRequest(BaseModel):
@@ -41,7 +43,7 @@ def get_ledger(canvas_id: str, page: int = Query(default=1, ge=1), page_size: in
         ledger.import_canvas_logs(canvas_id, canvas.get("logs") or [])
         ledger.sync_canvas_tasks(canvas_id)
     try:
-        return ledger.read_page(canvas_id, page, page_size, from_ms, to_ms, expected_revision)
+        return ledger.read_page(canvas_id, page, page_size, from_ms, to_ms, expected_revision, credits=True)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
@@ -55,13 +57,17 @@ def append_entries(canvas_id: str, payload: LedgerAppendRequest):
 @router.post("/recovery/preview")
 def preview_recovery(canvas_id: str):
     _existing(canvas_id)
-    return recover(canvas_id)
+    return recovery_view(recover(canvas_id))
 
 
 @router.post("/recovery/apply")
 def apply_recovery(canvas_id: str, payload: LedgerRecoveryRequest):
     _existing(canvas_id)
     try:
-        return recover(canvas_id, payload.preview_token)
+        return recovery_view(recover(canvas_id, payload.preview_token))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+
+
+def recovery_view(result):
+    return {**result, **{key: {'records': result[key]['records']} for key in ('before','after')}}

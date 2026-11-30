@@ -56,7 +56,9 @@ def test_batch_preview_uses_server_prices_and_creates_no_tasks_or_ledger_entries
     request_headers=proof(world,lease,canvas['revision'])
     assert world['editor'].post(path+'/batch-preview',headers=headers(world['a']),json=body).status_code==428
     response=world['editor'].post(path+'/batch-preview',headers=request_headers,json=body);assert response.status_code==200,response.text
-    data=response.json();assert len(data['prepared'])==2 and data['unknownCount']==0 and data['costs']=={'CNY':{'amount_micros':200000,'base_amount_micros':200000}}
+    from workbench_billing_assertions import assert_credit_only
+    assert_credit_only(response.json())
+    data=response.json();assert len(data['prepared'])==2 and data['unknownCount']==2 and data['estimated_credits']=='0'
     with connection() as conn:
         assert conn.execute('SELECT count(*) AS n FROM tasks WHERE canvas_id=%s',(canvas['id'],)).fetchone()['n']==0
         assert conn.execute('SELECT count(*) AS n FROM ledger_entries WHERE canvas_id=%s',(canvas['id'],)).fetchone()['n']==0
@@ -73,7 +75,7 @@ def test_batch_preview_uses_server_prices_and_creates_no_tasks_or_ledger_entries
     refreshed=world['editor'].post(path+'/batch-preview',headers=request_headers,json=body);assert refreshed.status_code==200,refreshed.text
     assert [entry['nodeId'] for entry in refreshed.json()['prepared']]==['image-b']
     assert refreshed.json()['skipped']==[{'nodeId':'image-a','reason':'busy'}]
-    assert refreshed.json()['costs']['CNY']['amount_micros']==100000
+    assert refreshed.json()['unknownCount']==1
 
 
 def test_native_frame_batch_real_preview_receipts_png_results_and_independent_undo(world,image_space):

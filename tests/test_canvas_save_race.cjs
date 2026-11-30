@@ -36,8 +36,7 @@ function setup(){
     });
     for(const name of [
         'serializableCanvasNode', 'serializableCanvasNodes', 'canvasSavePayload', 'canvasSaveSnapshot',
-        'scheduleSave', 'saveCanvas', 'flushClassicCanvasBeforeFrontendReload', 'billingIdentity', 'modelPriceAt', 'calculateGenerationCost',
-        'generationLogCost', 'canvasCostTotals', 'addGenerationLog'
+        'scheduleSave', 'saveCanvas', 'flushClassicCanvasBeforeFrontendReload', 'billingIdentity', 'addGenerationLog'
     ]){
         const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
         assert.ok(start >= 0, name);
@@ -75,7 +74,7 @@ for(const notifySave of [true, false]){
         await first;
 
         assert.equal(ctx.canvas.logs.length, 2, 'the old response must not remove the new log');
-        assert.equal(ctx.canvasCostTotals().total, 120000);
+        assert.equal(ctx.canvas.logs[0].cost, undefined);
         assert.equal(ctx.canvas.title, 'Edited while saving');
         assert.equal(ctx.viewport.x, 80);
         assert.equal(ctx.localCanvasDirty, true);
@@ -94,7 +93,7 @@ for(const notifySave of [true, false]){
         assert.equal(ctx.localCanvasDirty, false);
         assert.equal(h.timers.size, 0);
         assert.equal(h.statuses.at(-1), 'Saved');
-        assert.equal(ctx.canvasCostTotals(clone(saved.logs)).total, 120000, 'saved/reloaded costs include both calls');
+        assert.equal(saved.logs[0].cost, undefined);
         await ctx.saveCanvas();
         assert.equal(h.requests.length, 2, 'unchanged state does not save again');
     });
@@ -120,7 +119,7 @@ test('a save conflict retains new logs and does not acknowledge the rejected sna
     h.requests[0].resolve({ok:false, status:409});
     await pending;
     assert.equal(h.ctx.canvas.logs.length, 2);
-    assert.equal(h.ctx.canvasCostTotals().total, 120000);
+    assert.equal(h.ctx.canvas.logs[0].cost, undefined);
     assert.equal(h.ctx.localCanvasDirty, true);
     assert.equal(h.ctx.lastCanvasUpdatedAt, 1);
     assert.equal(h.ctx.lastSavedCanvasSnapshot, '');

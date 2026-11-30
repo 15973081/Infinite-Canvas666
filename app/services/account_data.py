@@ -63,7 +63,8 @@ def export(actor):
         raise HTTPException(409,'附件仍在上传或清理，请完成处理后重新导出。')
     manifest={'version':1,'member':{key:profile[key] for key in ('id','username','display_name','avatar')},
               'conversations':len(docs),'subject_catalogs':len(subjects),'camera_motion_catalogs':len(motions),'attachments':[],'preferences':preferences,'audio_voice_favorites':voice_favorites,'audio_voice_registrations':voice_registrations,'retained':RETAINED}
-    document_bytes=_json(docs)
+    from app.services.workbench_data import public_data
+    document_bytes=_json(public_data(docs))
     subject_bytes=_json(subjects)
     motion_bytes=_json(motions)
     limit=max(1,int(os.getenv('ACCOUNT_EXPORT_MAX_BYTES',str(5*1024**3))))
