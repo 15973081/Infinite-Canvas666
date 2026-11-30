@@ -36,7 +36,7 @@ function setup(){
     ctx.MemberCanvasEdit=ctx.window.MemberCanvasEdit={send:async()=>({ok:true,json:async()=>({task_id:'canvas_mediakit_task1'})})};
     ctx.smartTaskRecovery=()=>({mergeDeliveries:data=>results.mergeDeliveries(ctx.canvas,data)});
     vm.runInContext(read('shadoxai-mediakit.js'),ctx);
-    vm.runInContext(functionSource(read('canvas/smart/smart-workspace.js'),'nodeBodyHtml'),ctx);
+    for(const name of ['isSmartImageNode','nodeBodyHtml'])vm.runInContext(functionSource(read('canvas/smart/smart-workspace.js'),name),ctx);
     vm.runInContext(functionSource(read('canvas/smart/smart-media-editor.js'),'pickMediaForSmartNode'),ctx);
     return {ctx,nodes,source,timers,run,get prepared(){return prepared;},get requests(){return requests;},
         async start(action){ctx.window.ShadoxAIMediaKit.open('source',0,action);await run.onclick();return nodes[1];}};
@@ -103,4 +103,18 @@ for(const action of ['erase','understand'])test(action+' delivery replaces progr
     assert.doesNotMatch(html,/role="status"|data-node-upload/);
     assert.match(html,action==='understand'?/视频理解结果/:/<video>/);
     assert.equal(env.timers.length,0);
+});
+
+
+test('saved empty video result queries its task once without enabling uploads',async()=>{
+    const env=setup(),node={id:'saved-result',type:'smart-image',outputKind:'video',images:[],mediakitTaskId:'canvas_mediakit_task1'};
+    env.nodes.push(node);
+    assert.match(env.ctx.nodeBodyHtml(node,{}),/暂无输出结果/);
+    assert.doesNotMatch(env.ctx.nodeBodyHtml(node,{}),/data-node-upload|node-drop/);
+    env.ctx.window.ShadoxAIMediaKit.refresh(node.id);
+    await env.timers.shift()();
+    assert.equal(env.requests,1);
+    assert.equal(env.timers.length,0);
+    assert.match(env.ctx.nodeBodyHtml(node,{}),/正在处理视频/);
+    assert.equal(node.pendingTasks,undefined);
 });

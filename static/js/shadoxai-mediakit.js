@@ -13,19 +13,28 @@
         const state=progress.get(key)||{label:'正在查询任务…',busy:true};
         return `<div class="local-depth-node" role="status" aria-busy="${state.busy}"><strong>${escapeHtml(state.label)}</strong><span class="local-depth-node-sub">${escapeHtml(label)} · 完成后${node.type==='smart-prompt'?'文本':'视频'}显示在此节点</span>${state.busy?`<progress aria-label="${escapeAttr(label)}处理中"></progress>`:`<button type="button" data-mediakit-query="${escapeAttr(node.id)}">刷新状态</button>`}</div>`;
     }
-    function watch(node){
-        const id=node.mediakitTaskId,key=taskKey(id),origin=canvas;
+    function emptyVideoBody(node){
+        const state=progress.get('empty:'+taskKey(node.mediakitTaskId));
+        return `<div class="mediakit-empty-result">
+            <span class="mediakit-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+            <span role="status">${escapeHtml(state?.label || '暂无输出结果')}</span>
+            <button type="button" data-mediakit-query="${escapeAttr(node.id)}"${state?.busy?' disabled':''}>刷新状态</button>
+        </div>`;
+    }
+    function watch(node,once=false){
+        const id=node.mediakitTaskId,key=(once?'empty:':'')+taskKey(id),origin=canvas;
         if(watching.has(key))return;
         watching.add(key);
-        const current=()=>canvas===origin&&nodes.includes(node)&&node.pendingTasks?.some(task=>task.taskId===id);
+        const current=()=>canvas===origin&&nodes.includes(node)&&node.mediakitTaskId===id&&(once?!node.images?.length:node.pendingTasks?.some(task=>task.taskId===id));
         const paint=()=>{if(canvas===origin&&nodes.includes(node))refreshSmartNodes([node.id],{forceIds:[node.id]});};
+        if(once)progress.set(key,{label:'正在查询任务…',busy:true});
         const poll=async()=>{
             if(!current()){watching.delete(key);return;}
-            let repeat=true;
+            let repeat=!once;
             try{
                 const response=await fetch(CanvasSession.url('/api/canvas-mediakit-tasks/'+encodeURIComponent(id)),{cache:'no-store',signal:AbortSignal.timeout(15000)});
                 if(!current())return;
-                if(!response.ok){if(response.status===404){repeat=false;throw Error('提交未完成，请从原视频打开工具重新提交');}throw Error('查询暂时中断，正在重试…');}
+                if(!response.ok){if(response.status===404){repeat=false;throw Error('提交未完成，请从原视频打开工具重新提交');}throw Error(once?'查询暂时中断，请稍后刷新':'查询暂时中断，正在重试…');}
                 const record=await response.json();if(record.id!==id)throw Error('任务编号不一致');
                 const labels={queued:'排队中…',running:'正在上传视频…',submitting:'正在提交云端…',polling:node.type==='smart-prompt'?'正在理解视频…':node.label==='字幕擦除'?'正在擦除字幕…':'正在处理视频…',finalizing:'正在保存结果…',succeeded:'正在同步结果…'};
                 const failed=['failed','needs_review','cancelled'].includes(record.status);
@@ -35,11 +44,12 @@
                         if(job&&job.status!==record.status&&canvasTaskWriteGuard(source).valid()){job.status=record.status;scheduleSave();}
                     }
                 }
-                progress.set(key,{label:failed?(record.error||'处理未完成，请从原视频打开工具查看'):labels[record.status]||'正在查询…',busy:!failed});
+                progress.set(key,{label:failed?(record.error||'处理未完成，请从原视频打开工具查看'):labels[record.status]||'正在查询…',busy:!once&&!failed});
                 if(failed)repeat=false;
                 if(record.status==='succeeded'){
                     const response=await CanvasApi.getCanvasTaskDeliveriesRequest(origin.id,origin.task_result_version||0);
                     if(response.ok&&canvas===origin)smartTaskRecovery().mergeDeliveries(await response.json());
+                    if(once)progress.set(key,{label:response.ok?'任务已完成，可在生成结果中核对':'结果同步失败，请稍后刷新',busy:false});
                 }
             }catch(error){if(canvas===origin)progress.set(key,{label:error.message||'查询暂时中断，正在重试…',busy:repeat});}
             finally{
@@ -212,8 +222,9 @@
         const node=nodes.find(node=>node.id===nodeId);
         if(!node?.mediakitTaskId)return;
         progress.delete(taskKey(node.mediakitTaskId));
-        watch(node);
+        const pending=node.pendingTasks?.some(task=>task.taskId===node.mediakitTaskId&&task.kind==='mediakit');
+        watch(node,!pending);
         refreshSmartNodes([node.id],{forceIds:[node.id]});
     }
-    window.ShadoxAIMediaKit=Object.freeze({open,available,providers,body,refresh});
+    window.ShadoxAIMediaKit=Object.freeze({open,available,providers,body,emptyVideoBody,refresh});
 })();

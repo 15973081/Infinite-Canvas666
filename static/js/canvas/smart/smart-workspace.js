@@ -2121,6 +2121,7 @@ function promptNodeBodyHtml(node){
 
 function nodeBodyHtml(node, layout){
     const mediaTask=window.ShadoxAIMediaKit?.body(node);if(mediaTask)return mediaTask;
+    if(node.mediakitTaskId && isSmartImageNode(node) && !node.images?.length)return window.ShadoxAIMediaKit.emptyVideoBody(node);
     if(node.localDepth && !(node.images || []).length)return smartLocalDepthBodyHtml(node);
     const tasks=window.CanvasSession?.enabled ? smartPendingTasks(node) : [];
     const body=window.ShadoxAISegmentReshoot?.previewBody(node,layout)||smartNodeMediaBodyHtml(node,layout);
