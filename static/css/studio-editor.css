@@ -44,15 +44,6 @@ html body.studio-skin .shell .canvas-nav {border-radius:14px}
 
 html body.studio-skin .shell .current-canvas-title {font-weight:600;color:var(--st-text)!important}
 
-html body.studio-skin .member-canvas-edit {
- --mc-bg:var(--st-panel);--mc-glass:var(--st-panel);--mc-text:var(--st-text);--mc-muted:var(--st-muted);--mc-border:var(--st-line);--mc-hover:var(--st-soft);
- border-radius:14px;box-shadow:0 6px 24px #00000016;backdrop-filter:none;
-}
-
-html body.studio-skin .member-canvas-edit button.member-canvas-primary {background:var(--st-accent);border-color:var(--st-accent);color:var(--st-ink)}
-
-html body.studio-skin .member-canvas-edit button.member-canvas-primary:hover {filter:brightness(.95)}
-
 html body.studio-skin .shell .minimap {background:var(--st-panel)!important;border-color:var(--st-line);box-shadow:0 6px 20px #00000012}
 
 html body.studio-skin .shell .minimap-content {background:var(--st-bg)!important}
@@ -156,16 +147,6 @@ body.studio-canvas #shell .resize-handle{background:var(--st-soft)!important;col
 body.studio-canvas #shell .resize-handle::before{width:6px;height:6px;border-width:1.5px}
 
 body.studio-canvas #shell .resize-handle:hover{background:var(--st-accent)!important;color:var(--st-ink)!important;border-color:var(--st-accent)}
-
-html body.studio-skin .member-canvas-edit :is(button,summary):focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px var(--st-muted)}
-
-html body.studio-skin .member-canvas-presence summary{border-radius:8px;color:var(--st-text);font-weight:400;gap:8px}
-
-html body.studio-skin .member-canvas-presence summary::before{content:'';width:7px;height:7px;flex:0 0 7px;box-sizing:border-box;border:1px solid var(--st-muted);border-radius:50%;background:transparent}
-
-html body.studio-skin .member-canvas-presence summary[data-presence=fresh]::before{background:var(--st-muted);border-color:var(--st-muted);box-shadow:0 0 0 3px var(--st-soft)}
-
-html body.studio-skin .member-canvas-presence[open]>summary{background:var(--st-soft)}
 
 body.studio-canvas #shell{--page:var(--st-bg);--panel:var(--st-panel);--card:var(--st-panel);--card-solid:var(--st-panel);--soft:var(--st-bg);--soft-2:var(--st-soft);--line:var(--st-line);--line-2:var(--st-line);--text:var(--st-text);--muted:var(--st-muted);--faint:var(--st-muted);--strong:var(--st-accent);--strong-text:var(--st-ink)}
 

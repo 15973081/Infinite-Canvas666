@@ -8,9 +8,9 @@
 }
 #world {z-index:var(--canvas-world-layer)}
 #shell :is(.shadoxai-rail,.shadoxai-topbar,.shadoxai-bottom-controls,.topbar,#quickToolbar,.shadoxai-navigator,.shadoxai-navigator-toggle),
-body :is(.shadoxai-navigator,.shadoxai-navigator-toggle,.member-canvas-edit),#shell .shadoxai-logo-bar {z-index:var(--canvas-dock-layer)}
+body :is(.shadoxai-navigator,.shadoxai-navigator-toggle),#shell .shadoxai-logo-bar {z-index:var(--canvas-dock-layer)}
 #shell :is(#smartShortcutModal,#assetPanel,#canvasAssetPanel,#shadoxaiSettingsMenu),
-body .member-canvas-edit:has(details[open]),body :is(.member-canvas-menu,.member-canvas-presence,.shadoxai-navigator-menu) {z-index:var(--canvas-panel-layer)}
+body .shadoxai-navigator-menu {z-index:var(--canvas-panel-layer)}
 body .studio-transfer-shelf {z-index:var(--canvas-toast-layer)}
 #shell .log-modal.open,#shell .workflow-backdrop:has(.workflow-transfer-panel.open) {
     position:fixed;inset:0;z-index:var(--canvas-modal-layer);display:flex;
