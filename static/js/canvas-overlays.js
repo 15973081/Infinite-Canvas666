@@ -1,10 +1,14 @@
 /* Shared by the classic and smart editor documents. */
 (() => {
-    let active;
+    let active, sidebar;
     function visible(entry) {
         return entry?.element.isConnected && entry.element.matches('.open,dialog[open]');
     }
     function closePanels(except) {
+        if (sidebar && !sidebar.element.contains(except || null)) {
+            if (sidebar.element.isConnected) sidebar.close();
+            sidebar = null;
+        }
         const open = id => {
             const element = document.getElementById(id);
             return element !== except && element?.classList.contains('open');
@@ -23,7 +27,7 @@
             active.close();
             if (visible(active)) return false;
         }
-        closePanels();
+        closePanels(element);
         window.ShadoxAINavigator?.closeMenu();
         window.closeAllSmartPopovers?.();
         window.closeCreateMenu?.();
@@ -45,9 +49,10 @@
         }
         return true;
     }
-    function panel(element) {
+    function panel(element, close) {
         if (visible(active)) return false;
         closePanels(element);
+        if (close) sidebar = {element,close};
         return true;
     }
     document.addEventListener('keydown', event => {

@@ -37,13 +37,13 @@ test('history lives in a nonmodal right sidebar with scoped timeline and no old 
  const {page,errors,writes}=await setup(t);await seed(page,[...Array.from({length:20},(_,i)=>({age:1+i*5})),{age:20,member_id:'another-member'},{age:30,canvas_id:'other-canvas'}]);
  const panel=await open(page);assert.equal(await panel.locator('.member-history-row').count(),20);
  const current=panel.locator('.member-history-current');
- assert.equal(await current.evaluate(el=>getComputedStyle(el).color),'rgb(210, 255, 58)');
- assert.equal(await current.evaluate(el=>getComputedStyle(el,'::before').backgroundColor),'rgb(210, 255, 58)');
+ assert.equal(await current.evaluate(el=>getComputedStyle(el).color),'rgb(244, 244, 245)');
+ assert.equal(await current.evaluate(el=>getComputedStyle(el,'::before').backgroundColor),'rgb(212, 255, 51)');
  assert.equal(await panel.evaluate(n=>n.matches(':modal')),false);
  assert.equal(await page.getByRole('button',{name:'自动草稿',exact:true}).count(),0);
  await page.evaluate(()=>MemberCanvasEdit.openHistory());assert.equal(await page.locator('.member-canvas-history').count(),1);
  const row=panel.locator('.member-history-row').first();await row.locator('summary').click();
- assert.equal(await row.locator('summary').evaluate(el=>getComputedStyle(el).color),'rgb(210, 255, 58)');
+ assert.equal(await row.locator('.member-history-axis').evaluate(el=>getComputedStyle(el,'::before').backgroundColor),'rgb(212, 255, 51)');
  assert.equal(await row.getByText('1 个节点 · 0 条连线',{exact:true}).count(),1);
  await row.getByRole('button',{name:'恢复到本页',exact:true}).click();await row.getByRole('status').filter({hasText:'请先在底部开始编辑'}).waitFor();
  assert.equal(await page.evaluate(()=>historyDocument.nodes.length),0);
@@ -51,9 +51,8 @@ test('history lives in a nonmodal right sidebar with scoped timeline and no old 
  await panel.locator('.member-history-group>summary').click();
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:900});await panel.evaluate(async n=>Promise.all(n.getAnimations().map(a=>a.finished)));
-  const b=await panel.boundingBox();assert.equal(b.width,260);assert.equal(b.x,width-260);assert.equal(b.y,0);assert.equal(b.height,900);
+  const b=await panel.boundingBox();assert.equal(b.width,300);assert.equal(b.x,width-300);assert.equal(b.y,0);assert.equal(b.height,900);
   assert.equal(await panel.locator('.member-history-scroll').evaluate(n=>n.scrollHeight>n.clientHeight),true);
-  await page.screenshot({path:'.local/commercial-kickoff/history-sidebar-'+width+'.png'});
  }
  await panel.getByRole('button',{name:'关闭历史版本',exact:true}).focus();await page.keyboard.press('Escape');assert.equal(await panel.count(),0);
  assert.equal(writes.some(w=>w.path.includes('acquire')||w.path.includes('copies')||w.method==='PUT'),false);assert.deepEqual(errors,[]);

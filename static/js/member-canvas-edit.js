@@ -125,6 +125,7 @@
         const history=entry.options.snapshot().kind==='smart'&&window.MemberCanvasHistory?.create({
             valid:()=>validEntry(entry),onClose:()=>{entry.historyPanel=null;}
         });
+        if(history===null)return;
         if(history)entry.historyPanel=history;
         try {
         // Include the latest typing even when the 150 ms draft timer has not fired.
@@ -313,7 +314,8 @@
             const finish=value => {dialog.close();dialog.remove();resolve(value);};
             dialog.append(element('h2',title),element('p',message),button('取消',() => finish(false)),button(label,() => finish(true)));
             dialog.addEventListener('cancel',event => {event.preventDefault();finish(false);});
-            document.body.append(dialog);dialog.showModal();
+            const host=document.activeElement?.closest('.member-canvas-history') || document.body;
+            host.append(dialog);dialog.showModal();
         });
     }
     function takeoverReason() {
