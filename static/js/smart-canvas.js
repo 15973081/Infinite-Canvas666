@@ -392,6 +392,7 @@ let smartVideoCostBackfillRunning = false;
 
 bindSmartLedgerUpdates();
 function openSmartCanvasShortcuts(){
+    if (!window.CanvasOverlays.panel(smartShortcutModal)) return;
     smartShortcutModal?.classList.add('open');
     refreshIcons();
 }

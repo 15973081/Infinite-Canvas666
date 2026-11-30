@@ -3967,6 +3967,7 @@ function canvasHistoryShortcutAction(event){
 }
 
 function handleCanvasHistoryShortcut(event){
+    if(window.CanvasOverlays?.ownsKeyboard(event.target)) return;
     const action = canvasHistoryShortcutAction(event);
     if(!action || !canvas) return;
     if(isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
@@ -4097,6 +4098,7 @@ function bindClassicBoardEvents(){
 function bindClassicKeyboardEvents(){
     window.addEventListener('keydown', handleCanvasHistoryShortcut, true);
     window.addEventListener('keydown', e => {
+        if(window.CanvasOverlays?.ownsKeyboard(e.target)) return;
         if(e.key === 'Escape' && classicImageEditor.state.open) { closeImageEditor(); return; }
         if(!canvas){if(e.key==='Escape' && classicOutputPreview.state.open)closeOutputLightbox();return;}
         if(String(e.key || '').toLowerCase() === 'r' && !isEditableTarget(e.target)) isRKeyDown = true;

@@ -378,27 +378,10 @@ function renderSmartCanvasLog(){
         const taskId = req.task_id || req.taskId || req.prompt_id || req.promptId || '';
         const backend = req.workflow_json || req.workflow || req.provider_id || req.providerId || req.backend || '';
         const costChip=escapeHtml(window.CanvasLedger.creditLabel(log));
-        const subParts = [
-            ...(window.VolcengineVideoBilling?.details(log) || []),
-            `输出 ${(log.outputs || []).length}`,
-            taskId ? `ID ${taskId}` : '',
-            backend && backend!==log.platform ? backend : ''
-        ].filter(Boolean);
-        const detail = `<article class="log-item ${log.status === 'failed' ? 'failed' : ''}" data-log-index="${index}">
-            <div class="log-main">
-                <div class="log-entry-head"><span class="log-chip ${log.status === 'failed' ? 'status-failed' : 'status-ok'}">${escapeHtml(log.status === 'failed' ? '失败' : '成功')}</span>
-                    <time class="log-entry-date">${escapeHtml(date)}</time><span class="log-entry-cost">${costChip}</span></div>
-                <div class="log-meta">
-                    <span class="log-chip">${escapeHtml(log.platform || '-')}</span>
-                    ${log.model ? `<span class="log-chip">${escapeHtml(log.model)}</span>` : ''}
-                    <span class="log-chip">${escapeHtml(window.CanvasLedger.durationLabel(log.runMs,formatRunDuration))}</span>
-                </div>
-                <div class="log-subline">${subParts.map(part => `<span title="${escapeAttr(part)}">${escapeHtml(part)}</span>`).join('')}</div>
-                ${log.error ? `<div class="log-error" title="${escapeAttr(log.error)}">${escapeHtml(log.error)}</div>` : ''}
-                ${window.CanvasLedger.promptMarkup(log.prompt,escapeHtml)}
-            </div>
-            <div class="log-thumbs">${thumbs}</div>
-        </article>`;
+        const detail = window.CanvasLedger.logEntry(log,index,{
+            escape:escapeHtml, date, model:log.model, taskId:taskId,
+            backend:backend, duration:window.CanvasLedger.durationLabel(log.runMs,formatRunDuration), thumbs
+        });
         return costMode ? window.CanvasLedger.costRow(log,index,{escape:escapeHtml,date,model:log.model,cost:costChip,thumbs,detail}) : detail;
     }).join('') : `<div class="log-empty">${escapeHtml('还没有生成日志')}</div>`;
     smartLogList.innerHTML=costMode && logs.length ? window.CanvasLedger.costTable(logMarkup) : logMarkup;
@@ -421,6 +404,7 @@ function openSmartCanvasLog(mode='logs'){
     if(title) title.textContent = mode === 'cost' ? '费用中心' : '生成日志';
     void window.CanvasLedger?.refresh(canvas.id);
     renderSmartCanvasLog();
+    if (!window.CanvasOverlays.activate(smartLogModal, closeSmartCanvasLog, () => openSmartCanvasLog(mode))) return;
     smartLogModal.classList.add('open');
 }
 

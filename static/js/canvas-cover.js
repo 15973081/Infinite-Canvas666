@@ -52,7 +52,9 @@
         dialog.addEventListener('close',()=>{
             dialog.remove();if(origin?.isConnected)origin.focus();
         });
-        document.body.append(dialog);renderChoices();dialog.showModal();
+        document.body.append(dialog);renderChoices();
+        if (window.CanvasOverlays?.activate(dialog, ()=>dialog.close()) === false) {dialog.remove();return;}
+        dialog.showModal();
     }
     window.CanvasCover={candidates,resolve,markup,bind,open};
     window.editCanvasCover=()=>open({

@@ -404,5 +404,5 @@
     window.addEventListener('canvas-folder-deletion-change',documentChanged);
     window.addEventListener('pagehide',event=>{requestVersion++;if(frame!==null)cancelAnimationFrame(frame);frame=null;closeMenu();if(!event.persisted)disposed=true;});
     window.addEventListener('pageshow',event=>{if(event.persisted){documentChanged();void refresh();}});
-    window.ShadoxAINavigator=Object.freeze({bind,refresh,documentChanged,viewportBounds,toggle:()=>panel&&setOpened(!opened)});
+    window.ShadoxAINavigator=Object.freeze({bind,refresh,closeMenu,documentChanged,viewportBounds,toggle:()=>panel&&setOpened(!opened)});
 })();

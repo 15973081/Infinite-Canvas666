@@ -368,27 +368,10 @@ function renderCanvasLog(){
         const costChip=escapeHtml(window.CanvasLedger.creditLabel(log));
         const idText = taskId || requestId || '';
         const backendText = workflow || backend || '';
-        const subParts = [
-            ...(window.VolcengineVideoBilling?.details(log) || []),
-            `输出 ${(log.outputs || []).length}`,
-            idText ? `ID ${idText}` : '',
-            backendText && backendText!==log.platform ? backendText : '',
-        ].filter(Boolean);
-        const detail = `<article class="log-item ${log.status === 'failed' ? 'failed' : ''}" data-log-index="${index}">
-            <div class="log-main">
-                <div class="log-entry-head"><span class="log-chip ${log.status === 'failed' ? 'status-failed' : 'status-ok'}">${escapeHtml(log.status === 'failed' ? '失败' : '成功')}</span>
-                    <time class="log-entry-date">${escapeHtml(date)}</time><span class="log-entry-cost">${costChip}</span></div>
-                <div class="log-meta">
-                    <span class="log-chip">${escapeHtml(log.platform || '-')}</span>
-                    ${taskLabel ? `<span class="log-chip">${escapeHtml(taskLabel)}</span>` : ''}
-                    <span class="log-chip">${escapeHtml(window.CanvasLedger.durationLabel(log.runMs,formatRunDuration,'耗时未知'))}</span>
-                </div>
-                <div class="log-subline">${subParts.map(part => `<span title="${escapeAttr(part)}">${escapeHtml(part)}</span>`).join('')}</div>
-                ${log.error ? `<div class="log-error" title="${escapeAttr(log.error)}">${escapeHtml(log.error)}</div>` : ''}
-                ${window.CanvasLedger.promptMarkup(log.prompt,escapeHtml)}
-            </div>
-            <div class="log-thumbs">${thumbs}</div>
-        </article>`;
+        const detail = window.CanvasLedger.logEntry(log,index,{
+            escape:escapeHtml, date, model:taskLabel, taskId:idText,
+            backend:backendText, duration:window.CanvasLedger.durationLabel(log.runMs,formatRunDuration), thumbs
+        });
         return costMode ? window.CanvasLedger.costRow(log,index,{escape:escapeHtml,date,model:taskLabel,cost:costChip,thumbs,detail}) : detail;
     }).join('') : `<div class="log-empty">还没有生成日志</div>`;
     list.innerHTML=costMode && logs.length ? window.CanvasLedger.costTable(logMarkup) : logMarkup;
@@ -422,6 +405,7 @@ function openCanvasLog(event, mode='logs'){
     modal?.querySelector('.log-panel')?.classList.toggle('cost-mode', mode === 'cost');
     const title = document.getElementById('canvasLogTitle');
     if(title) title.textContent = mode === 'cost' ? '费用中心' : '生成日志';
+    if (!window.CanvasOverlays.activate(modal, closeCanvasLog, () => openCanvasLog(null,mode))) return;
     modal?.classList.add('open');
     if(canvas?.id)void window.CanvasLedger?.refresh(canvas.id);
     if(list && !list.innerHTML) list.innerHTML = `<div class="log-empty">还没有生成日志</div>`;

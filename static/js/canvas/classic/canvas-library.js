@@ -453,6 +453,7 @@ function renderCanvasAssetLibrary({preserveScroll=false}={}){
 
 function toggleCanvasAssetLibrary(open=!classicAssetPanel.state.open){
     if(classicAssetPanel.destroyed) return;
+    if(open && !window.CanvasOverlays.panel(document.getElementById("canvasAssetPanel"))) return;
     classicAssetPanel.setOpen(!!open);
     if(classicAssetPanel.state.open && workflowTransferModal?.classList.contains('open')) closeWorkflowTransferModal();
     if(!classicAssetPanel.state.open) hideCanvasAssetHoverPreview();

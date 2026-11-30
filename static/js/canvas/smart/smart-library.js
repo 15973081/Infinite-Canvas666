@@ -209,6 +209,7 @@ function toggleAssetLibrary(open=!smartAssetPanel.state.open){
     if(!smartAssetPanel.elements.assetPanel || !smartAssetPanel.elements.assetToggle) return;
     if(!open){ finishSmartAssetPanelResize(); hideAssetHoverPreview(); }
     applySmartAssetPanelWidth(smartAssetPanel.state.width, {updatePreferred:false});
+    if(open && !window.CanvasOverlays.panel(document.getElementById("assetPanel"))) return;
     smartAssetPanel.setOpen(!!open);
     if(smartAssetPanel.state.open) loadAssetLibrary();
     render();

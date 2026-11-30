@@ -141,7 +141,9 @@
         for(const event of ['click','pointerdown','keydown','wheel']) dialog.addEventListener(event,e=>e.stopPropagation());
         dialog.querySelector('[data-close]').onclick=()=>dialog.close();
         dialog.addEventListener('close',()=>dialog.remove());
-        document.body.append(dialog); dialog.showModal();
+        document.body.append(dialog);
+        if (window.CanvasOverlays?.activate(dialog, ()=>dialog.close()) === false) {dialog.remove();return;}
+        dialog.showModal();
         const text=dialog.querySelector('pre'), apply=dialog.querySelector('[data-apply]');
         if(root.CanvasSession?.enabled) dialog.querySelector('p').textContent='从当前空间云端保存的画布日志、备份和关联任务中核对补录。请先保存尚未提交的画布更改；补录不会恢复布局、重新生成或覆盖已有记录。';
         try {
@@ -173,8 +175,12 @@
         let controls=document.getElementById(controlId);
         if(!controls){
             controls=document.createElement('div'); controls.id=controlId; controls.className='ledger-controls';
-            controls.innerHTML='<div class="ledger-actions"><div class="ledger-filters"><label>开始 <input type="date" name="ledger-from"></label><label>结束 <input type="date" name="ledger-to"></label><button data-clear>全部日期</button><button data-refresh>刷新</button></div><div class="ledger-pagination"><button data-prev>上一页</button><span data-page></span><button data-next>下一页</button><button data-recover>日志恢复</button></div></div><div class="ledger-note" aria-live="polite"></div>';
-            controls.addEventListener('click', e=>{
+            controls.innerHTML='<div class="ledger-actions"><div class="ledger-filters"><label>开始 <input type="date" name="ledger-from"></label><label>结束 <input type="date" name="ledger-to"></label><button data-clear>全部日期</button></div><div class="ledger-tools"><button data-refresh>刷新</button><button data-recover>日志恢复</button></div></div><div class="ledger-note" aria-live="polite"></div>';
+            const footer=document.createElement('footer');
+            footer.className='ledger-pagination';
+            footer.innerHTML='<span data-page></span><div><button data-prev>上一页</button><button data-next>下一页</button></div>';
+            list.after(footer);
+            function handleAction(e){
                 e.stopPropagation();
                 const button=e.target.closest('button'); if(!button) return;
                 const s=state(controls.dataset.canvasId);
@@ -183,7 +189,9 @@
                 if(button.hasAttribute('data-next')) s.page++;
                 if(button.hasAttribute('data-clear')) {s.from='';s.to='';s.page=1;}
                 s.sequence++; void refresh(s.id);
-            });
+            }
+            controls.addEventListener('click',handleAction);
+            footer.addEventListener('click',handleAction);
             controls.addEventListener('change', e=>{
                 e.stopPropagation();
                 const s=state(controls.dataset.canvasId);
@@ -197,9 +205,10 @@
         const s=view(id);
         controls.querySelector('[name=ledger-from]').value=s.from;
         controls.querySelector('[name=ledger-to]').value=s.to;
-        controls.querySelector('[data-page]').textContent=`第 ${s.page}/${s.pages} 页 · ${s.totals.records} 条`;
-        controls.querySelector('[data-prev]').disabled=s.page<=1 || s.loading;
-        controls.querySelector('[data-next]').disabled=s.page>=s.pages || s.loading;
+        const footer=list.nextElementSibling;
+        footer.querySelector('[data-page]').textContent=`第 ${s.page}/${s.pages} 页 · 共 ${s.totals.records} 条`;
+        footer.querySelector('[data-prev]').disabled=s.page<=1 || s.loading;
+        footer.querySelector('[data-next]').disabled=s.page>=s.pages || s.loading;
         const note=controls.querySelector('.ledger-note');
         note.classList.toggle('ledger-error',Boolean(s.error));
         note.textContent=s.error || (s.loading ? '正在读取全部流水…' : s.pending ? `${s.pending} 条流水正在保存…` : '积分汇总覆盖所选日期的全部调用；每页显示 50 条。历史缺失可用“日志恢复”核对。');
@@ -209,16 +218,24 @@
         if(typeof ms!=='number' || !Number.isFinite(ms) || ms<=0)return unknown;
         return ms<1000 ? '<1s' : format(ms);
     }
-    function promptMarkup(prompt,escape){
-        const value=typeof prompt==='string' ? prompt : '';
-        return `<div class="log-prompt${value?'':' is-empty'}">
-            <div class="log-prompt-head"><span>提示词</span><div class="log-prompt-actions">
-                ${value?'<button type="button" data-log-expand aria-expanded="false">展开全文</button><button type="button" data-log-copy="prompt">复制提示词</button>':''}
-                <button type="button" data-log-copy="record">复制记录</button>
-            </div></div>
-            <div class="log-prompt-text">${value?escape(value):'未记录提示词'}</div>
-            <span class="log-copy-feedback" role="status" aria-live="polite"></span>
-        </div>`;
+    function logEntry(log,index,{escape,date,model,taskId,backend,duration,thumbs}){
+        const failed=log.status==='failed';
+        const id=log.canvas_task_id || log.request?.canvas_task_id || taskId;
+        const meta=[log.platform,duration,`输出 ${(log.outputs || []).length}`,...(window.VolcengineVideoBilling?.details(log) || []),
+            backend && backend!==log.platform ? backend : ''].filter(Boolean);
+        return `<article class="log-item generation-entry${failed?' failed':''}" data-log-index="${index}">
+            <div class="log-main"><header class="entry-header">
+                <span class="entry-status">${failed?'失败':'成功'}</span><strong>${escape(model || '-')}</strong>
+                <span class="entry-meta">${meta.map(escape).join(' · ')}</span>
+                <time>${escape(date)}</time><span class="log-entry-cost">${escape(creditLabel(log))}</span>
+            </header>
+            ${log.error ? `<div class="log-error">${escape(log.error)}</div>` : ''}
+            ${log.prompt ? `<div class="log-prompt-text">${escape(log.prompt)}</div>` : ''}
+            <footer class="entry-footer"><code title="${escape(id || '')}">${id?'ID '+escape(id):''}</code>
+            <div class="log-prompt-actions">${log.prompt?'<button type="button" data-log-expand aria-expanded="false">展开全文</button><button type="button" data-log-copy="prompt">复制提示词</button>':''}
+            <button type="button" data-log-copy="record">复制记录</button></div></footer>
+            <span class="log-copy-feedback" role="status" aria-live="polite"></span></div>
+            ${thumbs?`<div class="log-thumbs">${thumbs}</div>`:''}</article>`;
     }
     function recordText(log,formatDuration){
         const request=log.request || {},cost=log._ledger_cost || log.cost || {};
@@ -250,7 +267,7 @@
     function bindLogPrompts(list,logs,formatDuration){
         list.querySelectorAll('.log-item[data-log-index]').forEach(item=>{
             const log=logs[Number(item.dataset.logIndex)];if(!log)return;
-            const box=item.querySelector('.log-prompt'),expand=box?.querySelector('[data-log-expand]');
+            const box=item,expand=box?.querySelector('[data-log-expand]');
             if(expand)expand.onclick=()=>{
                 const open=box.classList.toggle('expanded');
                 expand.textContent=open?'收起':'展开全文';expand.setAttribute('aria-expanded',String(open));
@@ -291,7 +308,7 @@
             };
         });
     }
-    root.CanvasLedger={creditLabel,view, record, refresh, readAll, mount, recover, durationLabel,promptMarkup,recordText,copyText,bindLogPrompts,costRow,costTable,bindCostDetails,
+    root.CanvasLedger={creditLabel,view, record, refresh, readAll, mount, recover, durationLabel,logEntry,recordText,copyText,bindLogPrompts,costRow,costTable,bindCostDetails,
         revision:id=>state(id).result?.revision ?? -1};
     // A totals label calling view() must not subscribe the entire page to
     // perpetual full-ledger downloads. Poll only an explicitly open panel.

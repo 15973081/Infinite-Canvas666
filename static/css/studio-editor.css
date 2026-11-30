@@ -192,9 +192,8 @@ body.studio-smart-canvas #shell .loop-smart-count input{background:transparent!i
 
 body.studio-smart-canvas #shell .run-btn:disabled{background:var(--st-soft)!important;border-color:var(--st-line);color:var(--st-muted)!important;opacity:.6}
 
-html body.studio-skin #shell .log-modal{background:rgba(20,23,22,.5)!important}
 
-html body.studio-skin #shell :is(.asset-panel,.canvas-asset-panel,.log-panel){background:var(--st-panel)!important;border-color:var(--st-line);color:var(--st-text)!important}
+html body.studio-skin #shell :is(.asset-panel,.canvas-asset-panel){background:var(--st-panel)!important;border-color:var(--st-line);color:var(--st-text)!important}
 
 html body.studio-skin #shell :is(.log-head button,.ledger-controls button,.ledger-controls input){background:var(--st-soft)!important;border-color:var(--st-line);color:var(--st-text)!important}
 
@@ -282,7 +281,6 @@ html body.studio-skin #shell :is(.current-canvas-time,.smart-canvas-time){font-s
 
 html body.studio-skin #shell #memberCanvasStatus:has(.member-canvas-title-status){left:16px;right:auto;width:260px;top:calc(100% + 8px)}
 
-html body.studio-skin #shell :is(#backupModal,#smartBackupModal){background:rgba(25,29,27,.46)!important;backdrop-filter:blur(4px)!important}
 
 html body.studio-skin #shell :is(#backupModal .log-modal-panel,#smartBackupModal .backup-panel){width:min(520px,94vw);max-height:72vh;border-radius:18px;background:var(--st-panel)!important;color:var(--st-text)!important;border:1px solid var(--st-line);box-shadow:0 24px 70px #0003;overflow:hidden}
 

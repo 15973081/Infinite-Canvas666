@@ -699,6 +699,7 @@ function renderBackupModal(backups){
     if(window.lucide) lucide.createIcons();
     // bind events
     const modal = document.getElementById('backupModal');
+    if (!window.CanvasOverlays.activate(modal, closeBackupModal)) {modal.remove();return;}
     modal?.querySelectorAll('.backup-restore-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
             const fn = btn.dataset.filename;
@@ -993,6 +994,7 @@ function openWorkflowTransferModal(){
     if(!canvas){ setStatus('请先新建或选择画布'); return; }
     if(classicAssetPanel.state.open) toggleCanvasAssetLibrary(false);
     updateWorkflowTransferMeta();
+    if (!window.CanvasOverlays.activate(workflowTransferModal, closeWorkflowTransferModal)) return;
     workflowTransferModal?.classList.add('open');
     workflowTransferToggle?.classList.add('active');
     refreshIcons();

@@ -25,6 +25,8 @@
     <link rel="stylesheet" href="/static/css/studio-workspace-palette.css?v=2026.10.20.1">
     <link rel="stylesheet" href="/static/css/classic-canvas-palette.css?v=2026.10.20.1">
 <link rel="stylesheet" href="/static/css/studio-cyber.css?v=2026.10.26.1">
+    <link rel="stylesheet" href="/static/css/canvas-overlays.css">
+    <script src="/static/js/canvas-overlays.js"></script>
 </head>
 <body class="studio-skin studio-canvas">
     <div id="shell" class="shell no-canvas">
@@ -96,7 +98,7 @@
                 <div id="canvasAssetDropZone" class="canvas-asset-drop">拖入图片或输出保存到当前分组</div>
                 <div id="canvasAssetGrid" class="canvas-asset-grid"></div>
             </aside>
-            <aside id="workflowTransferModal" class="workflow-transfer-panel">
+            <div class="workflow-backdrop"><aside id="workflowTransferModal" class="workflow-transfer-panel">
                 <div class="workflow-transfer-head">
                     <div>
                         <div class="workflow-transfer-title">导入导出工作流</div>
@@ -125,7 +127,7 @@
                         </div>
                     </section>
                 </div>
-            </aside>
+            </aside></div>
             <div id="canvasAssetHoverPreview" class="canvas-asset-hover-preview" hidden>
                 <img alt="asset preview">
                 <video muted preload="metadata" playsinline disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback" style="display:none"></video>

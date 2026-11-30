@@ -159,6 +159,7 @@ function openSmartWorkflowTransferModal(){
     if(!canvas){ toast('请先打开画布'); return; }
     toggleAssetLibrary(false);
     updateSmartWorkflowTransferMeta();
+    if (!window.CanvasOverlays.activate(smartWorkflowTransferModal, closeSmartWorkflowTransferModal)) return;
     smartWorkflowTransferModal?.classList.add('open');
     smartWorkflowToggle?.classList.add('active');
     refreshIcons();
@@ -464,6 +465,7 @@ function renderSmartCanvasBackups(backups){
         </div>
     </div>`);
     const modal = document.getElementById('smartBackupModal');
+    if (!window.CanvasOverlays.activate(modal, closeSmartCanvasBackups)) {modal.remove();return;}
     modal.querySelectorAll('[data-backup-restore]').forEach(button => button.onclick = async () => {
         if(isSmartCanvasLocked()) return toast('画布正在被其他人编辑，无法恢复备份');
         if(!confirm('恢复此备份？当前画布将被覆盖。')) return;

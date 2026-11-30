@@ -65,3 +65,50 @@ for(const kind of ['classic','smart'])test(`${kind} clean cost table preserves r
     await panel.screenshot({path:path.join(out,kind+'-mobile.png')});
     assert.equal(writes.length,beforeWrites);assert.deepEqual(errors,[]);
 });
+
+
+for (const kind of ['classic','smart']) test(`${kind}: opening logs dismisses panels and preserves ledger navigation`, async t => {
+    const pages=[];
+    const {page,errors}=await fixture(t,kind,true,{
+        startPath:'/workspaces/workspace-1/canvases/canvas-test',
+        apiHandler(request){
+            const url=new URL(request.url());
+            if (!url.pathname.endsWith('/ledger')) return;
+            const number=Number(url.searchParams.get('page') || 1);
+            pages.push(url.searchParams);
+            return {body:{page:number,pages:2,logs:[{model:'Model '+number,prompt:'',outputs:[]}],totals:{records:51}}};
+        }
+    });
+    const more=page.getByRole('button',{name:'更多工具',exact:true});
+    if(kind==='smart'){
+        await more.click();
+        await page.getByRole('button',{name:'快捷键',exact:true}).click();
+        await page.locator('#smartShortcutModal.open').waitFor();
+        await more.click();
+    } else {
+        await page.locator('#canvasAssetToggle').click();
+        await page.locator('#canvasAssetPanel.open').waitFor();
+    }
+    await page.getByRole('button',{name:'日志',exact:true}).click();
+    const modal=page.getByRole('dialog',{name:'生成日志',exact:true});
+    await modal.waitFor();
+    assert.equal(await page.locator('#smartShortcutModal.open,#shadoxaiSettingsMenu.open,#canvasAssetPanel.open').count(),0);
+    assert.equal(await modal.locator('.log-prompt-text').count(),0);
+    await modal.locator('footer [data-next]').click();
+    await modal.getByText('第 2/2 页 · 共 51 条').waitFor();
+    await modal.locator('footer [data-prev]').click();
+    await modal.getByText('第 1/2 页 · 共 51 条').waitFor();
+    const dateRequest=page.waitForRequest(req=>req.url().includes('from_ms='));
+    await modal.locator('[name=ledger-from]').fill('2026-10-01');
+    await dateRequest;
+    await modal.getByText('全部日期',{exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[name=ledger-from]').value==='');
+    await modal.getByText('日志恢复',{exact:true}).click();
+    const recovery=page.locator('.ledger-dialog:modal');
+    await recovery.waitFor();
+    assert.equal(await modal.isVisible(),false);
+    await recovery.getByText('关闭',{exact:true}).click();
+    await modal.waitFor();
+    assert.ok(pages.some(params=>params.get('page')==='2'));
+    assert.deepEqual(errors,[]);
+});

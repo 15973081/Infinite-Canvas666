@@ -65,6 +65,8 @@
     <script src="/static/js/shadoxai-reshoot-parameters.js"></script>
     <script src="/static/js/shadoxai-segment-reshoot.js"></script>
 <link rel="stylesheet" href="/static/css/studio-cyber.css?v=2026.10.26.1">
+    <link rel="stylesheet" href="/static/css/canvas-overlays.css">
+    <script src="/static/js/canvas-overlays.js"></script>
 </head>
 <body class="studio-skin studio-content studio-smart-canvas">
     <div id="shell" class="shell" aria-label="工作区画布">
@@ -151,7 +153,7 @@
   <path d="M3 3v5h5" />
   <path d="M12 7v5l4 2" /></svg></button>
             <hr>
-            <button type="button" onclick="document.getElementById('shadoxaiSettingsMenu').classList.toggle('open')" aria-label="更多工具" title="更多工具"><svg class="studio-icon" data-canvas-chrome-icon="command" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" /></svg></button>
+            <button type="button" onclick="CanvasOverlays.toggleMenu()" aria-label="更多工具" title="更多工具"><svg class="studio-icon" data-canvas-chrome-icon="command" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" /></svg></button>
         </div>
         <div id="shadoxaiSettingsMenu" class="smart-top-tools shadoxai-settings-menu"><button type="button" class="smart-shortcut-toggle" onclick="CanvasPreferences.show()" aria-label="偏好管理" title="偏好管理"><svg class="studio-icon" data-canvas-chrome-icon="sliders-horizontal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4" />
   <line x1="10" x2="3" y1="4" y2="4" />
@@ -233,7 +235,7 @@
   <path d="M5 18H3" /></svg></button>
             </div>
         </div>
-        <aside id="smartWorkflowTransferModal" class="workflow-transfer-panel">
+        <div class="workflow-backdrop"><aside id="smartWorkflowTransferModal" class="workflow-transfer-panel">
             <div class="workflow-transfer-head">
                 <div>
                     <div class="workflow-transfer-title">导入导出工作流</div>
@@ -262,7 +264,7 @@
                     <input id="smartWorkflowImportInput" type="file" accept=".json,.zip,application/json,application/zip" hidden>
                 </section>
             </div>
-        </aside>
+        </aside></div>
         <aside id="assetPanel" class="asset-panel">
             <div id="assetResizeHandle" class="asset-resize-handle" role="separator" aria-label="调整资产库宽度" aria-orientation="vertical" aria-valuemin="300" tabindex="0" title="拖动调整宽度，双击恢复默认宽度"></div>
             <div class="asset-head">

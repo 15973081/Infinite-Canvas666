@@ -3959,6 +3959,7 @@ function bindSmartWorkspaceGestures(){
         }
     });
     window.addEventListener('keydown', e => {
+        if(window.CanvasOverlays?.ownsKeyboard(e.target)) return;
         const key = String(e.key || '').toLowerCase();
         if(e.isComposing||smartStudioSession||document.querySelector('.shadoxai-storyboard-modal'))return;
         if((e.ctrlKey||e.metaKey)&&key==='v')shadoxaiPasteWithLinks=e.shiftKey;
