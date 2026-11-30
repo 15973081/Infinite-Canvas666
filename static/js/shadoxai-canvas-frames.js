@@ -16,9 +16,9 @@
         const x=Math.min(...boxes.map(box=>box.x))-20,y=Math.min(...boxes.map(box=>box.y))-(Number(node.framePaddingTop)||20);
         return {x,y,width:Math.max(...boxes.map(box=>box.x+box.width))+20-x,height:Math.max(...boxes.map(box=>box.y+box.height))+20-y};
     }
-    function create(ids,{label='分组',skipUndo=false,select=true,deferRender=false,paddingTop=20,allowGrouped=false}={}){
+    function create(ids,{label='分组',skipUndo=false,select=true,deferRender=false,paddingTop=20,allowGrouped=false,allowSingle=false}={}){
         if(isSmartCanvasLocked())return null;
-        const selectedFrames=new Set(ids.filter(id=>isFrame(nodes.find(node=>node.id===id)))),expanded=expand(ids),members=expanded.map(id=>nodes.find(node=>node.id===id)).filter(node=>node&&!isFrame(node)&&(allowGrouped||!node.frameId||selectedFrames.has(node.frameId)));if(members.length<2)return null;
+        const selectedFrames=new Set(ids.filter(id=>isFrame(nodes.find(node=>node.id===id)))),expanded=expand(ids),members=expanded.map(id=>nodes.find(node=>node.id===id)).filter(node=>node&&!isFrame(node)&&(allowGrouped||!node.frameId||selectedFrames.has(node.frameId)));if(members.length<(allowSingle?1:2))return null;
         if(!canvasTaskWriteGuard(...members).valid())return null;
         if(!skipUndo)pushUndo();
         const oldFrames=new Set(expanded.filter(id=>isFrame(nodes.find(node=>node.id===id)))),memberIds=new Set(members.map(node=>node.id)),frame={id:uid('frame'),type:'smart-frame',label:String(label||'分组'),x:0,y:0,w:240,h:160,framePaddingTop:paddingTop,images:[],created_at:Date.now()};

@@ -113,3 +113,41 @@ for(const change of ['lease','workspace','membership'])test(change+' changing af
     const message=await page.evaluate(async change=>{const snapshot=await ShadoxAIBatchExecution.preview(batchFrame);if(change==='lease')MemberCanvasEdit.setEditable(false);else if(change==='workspace')CanvasSession.context.workspace.id='other';else delete nodes.find(node=>node.id==='image').frameId;try{await ShadoxAIBatchExecution.submit(snapshot);return 'unexpected';}catch(error){return error.message;}},change);
     assert.match(message,/已变化/);assert.equal(submissions.length,0);assert.deepEqual(errors,[]);
 });
+test('agent runs the video only after the storyboard image is committed and bound as first frame',async t=>{
+    const {page,submissions}=await setup(t,{completed:true});
+    await page.route('**/batch-preview',route=>{
+        const body=route.request().postDataJSON();
+        return route.fulfill({json:{prepared:body.items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}});
+    });
+    await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
+    const states=await page.evaluate(async()=>{
+        const owner=nodes.find(n=>n.id==='text'),image=nodes.find(n=>n.id==='image'),video=nodes.find(n=>n.id==='video');
+        owner.agentFrame=batchFrame.id;
+        image.agentOwner=video.agentOwner=owner.id;
+        connectInputNode(image.id,video.id);video.runSettings.videoUseFrameRoles=true;
+        const quote=await CanvasDagRunner.quote(owner);
+        await CanvasDagRunner.run(owner,quote,()=>true,()=>{});
+        return [image,video].map(n=>[n.agentState,n.agentError]);
+    });
+    assert.deepEqual(states,[['succeeded',''],['succeeded','']]);assert.equal(submissions.length,2);
+    assert.deepEqual(submissions[1].images.map(i=>[i.url,i.role]),[['/output/generated-image.png','first_frame']]);
+});
+test('one rejected storyboard lane leaves its dependent video waiting while the other lane finishes',async t=>{
+    const {page,submissions}=await setup(t,{completed:true});
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/api/canvas-image-tasks',route=>route.request().postDataJSON().canvas_target.target_node_id==='bad'?route.fulfill({status:422,json:{detail:'生成参数无效'}}):route.fallback());
+    const states=await page.evaluate(async()=>{
+        const owner=nodes.find(n=>n.id==='text'),image=nodes.find(n=>n.id==='image'),video=nodes.find(n=>n.id==='video');
+        const bad={...structuredClone(image),id:'bad'},blocked={...structuredClone(video),id:'blocked'};
+        nodes.push(bad,blocked);
+        owner.agentFrame=batchFrame.id;
+        for(const n of [image,video,bad,blocked])n.agentOwner=owner.id;
+        connectInputNode(image.id,video.id);connectInputNode(bad.id,blocked.id);render();
+        const estimate={frame:batchFrame,prices:new Map([image,video,bad,blocked].map(n=>[n.id,10]))};
+        await CanvasDagRunner.run(owner,estimate,()=>true,()=>{});
+        return [image,video,bad,blocked].map(n=>[n.agentState,n.agentError]);
+    });
+    assert.deepEqual(states.map(s=>s[0]),['succeeded','succeeded','failed','waiting_upstream'],JSON.stringify(states));
+    assert.equal(submissions.length,2);
+});

@@ -204,6 +204,7 @@ class CanvasLLMRequest(BaseModel):
     provider: str = "comfly"
     images: List[str] = []   # 可以是 /output/*.png、/assets/*.png 本地路径 或 http(s) URL 或 data URL
     videos: List[str] = []   # 可以是 /output/*.mp4、/assets/*.mp4 本地路径 或 http(s) URL 或 data URL
+    agent_plan: bool = False
     video_sampling: Literal['head', 'uniform'] = 'head'
     video_frames: Literal[6, 12, 24] = 6
 
@@ -232,6 +233,7 @@ class CanvasLLMTaskRequest(BaseModel):
     messages: List[CanvasLLMTaskMessage] = Field(default_factory=list, max_length=100)
     images: List[str] = Field(default_factory=list, max_length=8)
     videos: List[str] = Field(default_factory=list, max_length=3)
+    agent_plan: bool = False
     video_sampling: Literal['head', 'uniform'] = 'head'
     video_frames: Literal[6, 12, 24] = 6
 

@@ -57,7 +57,7 @@
     }
     function members(frame){return nodes.filter(node=>node.frameId===frame.id).map(node=>node.id);}
     function stamp(frame){const ids=members(frame),selected=new Set(ids);return JSON.stringify([ids,(canvas.connections||[]).filter(edge=>selected.has(edge.from)&&selected.has(edge.to))]);}
-    async function preview(frame){
+    async function preview(frame,subset=null){
         if(isSmartCanvasLocked()||!window.CanvasSession?.enabled)throw new Error('请先开始编辑成员画布');
         const initialGuard=canvasTaskWriteGuard(frame);
         for(const node of nodes.filter(node=>node.frameId===frame.id&&(node.segmentReshoot?.schemaVersion===1||node.nativePrompt?.schemaVersion===1))){
@@ -65,7 +65,7 @@
         }
         initialGuard.check();
         savePromptDraftForCurrent();if(!await saveCanvas({force:true}))throw new Error('画布尚未保存，请稍后重试');
-        const guard=canvasTaskWriteGuard(frame),origin=canvas,selection=stamp(frame),result=plan(members(frame)),entries=[];
+        const guard=canvasTaskWriteGuard(frame),origin=canvas,selection=stamp(frame),result=plan(subset?members(frame).filter(id=>subset.includes(id)):members(frame)),entries=[];
         for(const item of result.candidates){
             const node=nodes.find(node=>node.id===item.nodeId);
             try{const binding=smartTaskInputBinding(node,node,canvasTaskWriteGuard(node)),request=await prepare(node,item.kind);binding.check();const input_sha256=await CanvasTaskBindings.graphFingerprint(smartTaskInputDocument(),node.id,node.id);binding.check();entries.push({...item,node,request,binding,input_sha256});}
@@ -94,9 +94,17 @@
                 }
                 throw Error('文本任务仍在后台处理');
             }
+            if(entry.progress){
+                try{await CanvasDagRunner.progress(id,entry.kind,entry.progress,guard);}
+                catch(error){guard.check();entry.progress({status:'reconnecting',detail:error.message});}
+            }
             const record=await pollSmartCanvasTask(id,entry.kind,{inputBinding:binding,returnRecord:true});guard.check();binding.check();
             await commitSmartStudioTaskResult(node,record,entry.kind,binding,{valid:guard.valid});
-        }catch(error){if(guard.valid()){const task=smartPendingTasks(node).find(task=>task.taskId===id);if(task){task.paused=true;node.pending=0;refreshSmartNodes([node.id]);scheduleSave();}if(error.inputChanged)pauseSmartTaskInput(node,binding,guard,error);}}
+            return true;
+         }catch(error){if(entry.progress)entry.failure=error;
+            if(entry.progress&&guard.valid()&&['failed','cancelled'].includes(error.canvasTaskRecord?.status)){
+                node.pendingTasks=smartPendingTasks(node).filter(item=>item.taskId!==id);node.pending=node.pendingTasks.length;refreshSmartNodes([node.id]);scheduleSave();
+            }else if(guard.valid()){const task=smartPendingTasks(node).find(task=>task.taskId===id);if(task){task.paused=true;node.pending=0;refreshSmartNodes([node.id]);scheduleSave();}if(error.inputChanged)pauseSmartTaskInput(node,binding,guard,error);}}
         finally{if(active.get(node)===id)active.delete(node);}
     }
     async function submit(snapshot){
@@ -128,8 +136,8 @@
                 if(active.get(node)===id)active.delete(node);failed.push({nodeId:entry.nodeId,message:error.message});
             }
         }
-        for(const entry of snapshot.entries)if(entry.submitted)void observe(entry,entry.submitted.id,entry.submitted.binding,entry.submitted.guard);
-        return {accepted,failed};
+        const observations=snapshot.entries.filter(entry=>entry.submitted).map(entry=>observe(entry,entry.submitted.id,entry.submitted.binding,entry.submitted.guard));
+        return {accepted,failed,completion:Promise.all(observations)};
         }finally{admissions--;snapshot.entries.forEach(entry=>reservations.delete(entry.node));}
     }
     async function open(frame){

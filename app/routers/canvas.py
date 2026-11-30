@@ -155,12 +155,31 @@ def _prepare_canvas_image_task(payload: OnlineImageRequest):
     return {"task_id": task_id, "status": stored.get("status") or "queued",
             **({"canvas_binding": stored["canvas_binding"]} if stored.get("canvas_binding") else {})}, True
 
+def task_progress_events(task_id, first, read):
+    async def events():
+        record = first
+        previous = None
+        while True:
+            event = {'status': record['status'], 'progress': record.get('progress')}
+            if event != previous:
+                yield 'data: ' + json.dumps(event) + '\n\n'
+                previous = event
+            if event['status'] in {'succeeded', 'failed', 'cancelled', 'needs_review'}:
+                return
+            await asyncio.sleep(2)
+            record = await run_in_threadpool(read, task_id)
+    return StreamingResponse(events(), media_type='text/event-stream',
+                             headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+
+
 @router.get("/api/canvas-image-tasks/{task_id}")
-def get_canvas_image_task(task_id: str):
+def get_canvas_image_task(task_id: str, events: bool = False):
     with CANVAS_TASK_LOCK:
         task = dict((load_durable_canvas_task(task_id) if postgres_enabled() else CANVAS_TASKS.get(task_id) or load_durable_canvas_task(task_id)) or {})
     if not task:
         raise HTTPException(status_code=404, detail="画布任务不存在，可能服务已重启或任务已过期")
+    if events:
+        return task_progress_events(task_id, task, get_canvas_image_task)
     return task
 
 @router.post("/api/canvas-video-tasks")
@@ -231,13 +250,15 @@ def _prepare_canvas_video_task(payload: CanvasVideoRequest):
             **({"canvas_binding": stored["canvas_binding"]} if stored.get("canvas_binding") else {})}, True
 
 @router.get("/api/canvas-video-tasks/{task_id}")
-def get_canvas_video_task(task_id: str):
+def get_canvas_video_task(task_id: str, events: bool = False):
     with CANVAS_TASK_LOCK:
         task = dict((load_durable_canvas_task(task_id) if postgres_enabled() else CANVAS_TASKS.get(task_id) or load_durable_canvas_task(task_id)) or {})
         if task:
             CANVAS_TASKS[task_id] = task
     if not task or task.get("type") != "video":
         raise HTTPException(status_code=404, detail="视频任务不存在，可能服务已重启或任务已过期")
+    if events:
+        return task_progress_events(task_id, task, get_canvas_video_task)
     return task
 
 async def run_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
@@ -1106,6 +1127,9 @@ async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
     try:
         async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
             req_body = {"model": model, "messages": upstream_messages}
+            if payload.agent_plan:
+                from app.services.canvas_agent import tools
+                req_body.update(tools=tools(), tool_choice='required')
             if _is_apimart:
                 req_body["stream"] = False   # APIMart 默认流式，强制关闭
             from app.storage.submission import paid_post
@@ -1131,6 +1155,13 @@ async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
         raise HTTPException(status_code=502, detail=f"解析上游响应失败：{exc}") from exc
     try:
         text = text_from_chat_response(raw).strip() if isinstance(raw, dict) else ""
+        if payload.agent_plan:
+            data = unwrap_apimart_response(raw)
+            calls = data['choices'][0]['message'].get('tool_calls') or []
+            if not calls:
+                raise ValueError('当前模型没有返回工具调用，请选择支持工具调用的对话模型')
+            text = json.dumps([{'tool': call['function']['name'], 'args': json.loads(call['function']['arguments'])}
+                               for call in calls], ensure_ascii=False)
         billing_outcome = 'succeeded' if text else 'uncertain'
         text = text or "接口返回了空回复。"
     except Exception as exc:

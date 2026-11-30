@@ -945,6 +945,16 @@ function toggleInputRefBlocked(node, img){
 
 function defaultReferenceImagesFor(node, consume=false, ctx=null,configuration=node?.runSettings){
     if(!node) return [];
+    if(node.agentOwner){
+        const edges=(canvas.connections||[]).filter(e=>e.to===node.id&&e.kind==='input');
+        const ordered=[...edges].sort((a,b)=>Number(a.target_port==='end_frame')-Number(b.target_port==='end_frame'));
+        return ordered.flatMap(edge=>{
+            const source=nodes.find(n=>n.id===edge.from),outputs=outputImagesForNode(source,consume,ctx);
+            if(edge.target_port==='prompt')return [];
+            if(edge.target_port==='start_frame'||edge.target_port==='end_frame')return outputs.filter(item=>mediaKindForItem(item)==='image').slice(-1);
+            return source?.agentOwner&&source.generationKind?outputs.slice(-1):outputs;
+        });
+    }
     const slots=configuration?.videoReferenceMode==='firstAndLastFrame';
     const storyboard=window.ShadoxAIStoryboardMedia?.referencesFor(node);
     if(storyboard)return uniqueReferenceImages(storyboard,slots);

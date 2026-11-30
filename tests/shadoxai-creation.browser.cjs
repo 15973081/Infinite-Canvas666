@@ -201,3 +201,20 @@ test('assistant refuses a delayed reply after a pinned reference changes',async 
     await page.waitForFunction(()=>!shadoxaiTextJobs.has(nodes[1]));
     assert.equal(await page.evaluate(()=>nodes[1].assistantMessages),undefined);assert.equal(await page.getByRole('button',{name:'插入文本节点',exact:true}).count(),0);assert.equal(service.calls.length,1);assert.deepEqual(errors,[]);
 });
+test('assistant plans connected storyboard lanes and keeps paid media behind the execution gate',async t=>{
+    const {page,errors}=await setup(t);
+    const calls=['text','image','video'].map((type,stage_col)=>({tool:'create_node',args:{temp_id:type,type,title:'镜一 '+type,prompt:'海岸日出',stage_col,lane_row:0}}));
+    calls.push({tool:'connect_nodes',args:{source_id:'text',source_port:'text_out',target_id:'image',target_port:'prompt'}},
+        {tool:'connect_nodes',args:{source_id:'image',source_port:'image_out',target_id:'video',target_port:'start_frame'}},
+        {tool:'batch_run_subgraph',args:{root_node_ids:['text'],target_node_ids:['video']}});
+    const service=await textService(page,[JSON.stringify(calls)]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    await page.getByRole('textbox',{name:'助手创作要求'}).fill('生成一个海岸日出分镜');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.waitForFunction(()=>nodes.filter(n=>n.agentOwner).length===3);
+    assert.equal(service.calls[0].agent_plan,true);
+    const graph=await page.evaluate(()=>({positions:nodes.filter(n=>n.agentOwner).map(n=>[n.x,n.y]),edges:canvas.connections.filter(e=>e.kind==='input').length}));
+    assert.equal(graph.edges,2);assert.equal(graph.positions[2][0]-graph.positions[0][0],760);
+    assert.deepEqual(errors,[]);
+});

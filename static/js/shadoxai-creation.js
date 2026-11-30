@@ -43,6 +43,7 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
         const binding=smartTaskInputBinding(node,node,guard);
         const payload={message:request.message,system_prompt:request.systemPrompt||'',model:request.model,provider_id:request.providerId,
             messages:(request.messages||[]).slice(-100).map(({role,content})=>({role,content})),images:request.images||[],videos:request.videos||[]};
+        if(request.agentPlan)payload.agent_plan=true;
         if(request.videoSampling)payload.video_sampling=request.videoSampling;
         if(request.videoFrames)payload.video_frames=request.videoFrames;
         let task;
@@ -115,6 +116,8 @@ function openShadoxAIAssistant(){
     const close=()=>{disposeSelects?.();panel.remove();};
     if(!window.CanvasOverlays.panel(panel,close))return;
     panel.innerHTML=`<header><strong>创作助手</strong><button type="button" data-assistant-close aria-label="关闭创作助手"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></header>
+        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式"><button type="button" data-chat-mode aria-pressed="true">对话模式</button><button type="button" data-agent-mode aria-pressed="false">Agent 出片模式</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label></div>
+        <section class="assistant-plan" data-agent-card hidden><div data-plan-list></div><output data-plan-cost></output><button type="button" data-estimate>预估积分</button><button type="button" data-run disabled>一键执行全流程</button><button type="button" data-pause hidden>暂停后续任务</button></section>
         <div class="assistant-config">${shadoxaiTextModelControls()}</div>
         <div class="shadoxai-assistant-messages" aria-live="polite"></div>
         <footer><div class="assistant-composer">
@@ -145,10 +148,73 @@ function openShadoxAIAssistant(){
     });
     bindShadoxAISidebarEvents(panel);
     let owner=selectedNode();
+    const storyboardOwner=()=>nodes.find(n=>n.id===owner?.agentOwner||n.agentFrame===owner?.id);
     const draw=()=>{
         const root=panel.querySelector('.shadoxai-assistant-messages');
         root.innerHTML=(owner?.assistantMessages||[]).map((item,index)=>`<article class="shadoxai-assistant-${item.role}"><strong>${item.role==='user'?'你':'创作助手'}</strong><p>${escapeHtml(item.content)}</p>${item.role==='assistant'?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`).join('')||`<div class="assistant-empty"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h7"/></svg></span><strong>创作助手</strong><p>引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p></div>`;root.scrollTop=root.scrollHeight;
     };
+    const mode=panel.querySelector('[data-agent-mode]'),card=panel.querySelector('[data-agent-card]');
+    const auto=panel.querySelector('[data-auto-run]'),run=card.querySelector('[data-run]'),pause=card.querySelector('[data-pause]'),estimate=card.querySelector('[data-estimate]'),cost=card.querySelector('output');
+    let quotation=null,paused=false,agentMode=false,pricing=false;
+    const liveStatus=new Map();
+    const states={ready:'就绪',running:'生成中',failed:'失败',succeeded:'已完成',waiting_upstream:'等待上游'};
+    function drawPlan(node,event){
+        if(node&&event)liveStatus.set(node.id,event);
+        card.hidden=!agentMode||!owner||!nodes.some(n=>n.agentOwner===owner.id);
+        if(agentMode)field.placeholder='描述分镜、画面与时长；画面分析请在对话模式选用多模态模型';
+        else field.placeholder='你想创作什么？';
+        if(card.hidden)return;
+        const list=card.querySelector('[data-plan-list]');list.replaceChildren();
+        const phases={queued:'排队中',submitting:'提交中',running:'生成中',polling:'生成中',finalizing:'写入结果',reconnecting:'重新查询原任务'};
+        const lanes=new Map();
+        for(const n of CanvasDagRunner.graph(owner).items){
+            if(!lanes.has(n.agentRow))lanes.set(n.agentRow,[]);
+            lanes.get(n.agentRow).push(n);
+        }
+        for(const [row,items] of lanes){
+            const group=document.createElement('div'),title=document.createElement('strong'),bar=document.createElement('progress');
+            title.textContent='镜头 '+(row+1);bar.max=items.length;bar.value=items.filter(n=>n.agentState==='succeeded').length;
+            bar.setAttribute('aria-label',title.textContent+' 完成进度');group.append(title,bar);
+            for(const n of items){
+                const line=document.createElement('p'),event=liveStatus.get(n.id);
+                line.textContent=n.label+' · '+(n.agentState==='running'&&phases[event?.status]||states[n.agentState]||'就绪')+(n.agentError?' · '+n.agentError:'');
+                group.append(line);
+                if(n.agentState==='failed'&&!smartPendingTasks(n).length){
+                    const retry=document.createElement('button');retry.type='button';retry.textContent='AI 改写并重试';
+                    retry.onclick=()=>{field.value='请针对节点 '+n.id+' 修正提示词或参数，保留原意并符合生成服务规范。调用 update_node，然后仅计划重跑该节点及其未完成的下游。错误信息：'+n.agentError;field.dispatchEvent(new Event('input'));send.click();};
+                    group.append(retry);
+                }
+            }
+            list.append(group);
+        }
+    }
+    const chatMode=panel.querySelector('[data-chat-mode]');
+    function changeMode(next){
+        if(busy)return;
+        if(next&&owner){owner=storyboardOwner()||owner;draw();}
+        agentMode=next;mode.setAttribute('aria-pressed',String(next));chatMode.setAttribute('aria-pressed',String(!next));
+        panel.querySelector('[data-auto-label]').hidden=!next;drawPlan();
+    }
+    mode.onclick=()=>changeMode(true);chatMode.onclick=()=>changeMode(false);
+    async function price(){
+        if(pricing)throw Error('正在更新报价');
+        pricing=true;estimate.disabled=true;quotation=null;run.disabled=true;cost.textContent='正在预估…';
+        try{
+            quotation=await CanvasDagRunner.quote(owner);
+            owner.agentObservations={...owner.agentObservations,batch:{batch_id:quotation.batch_id,queue_order:quotation.queue_order,estimated_credits:quotation.total}};
+            scheduleSave();cost.textContent='预计 '+quotation.total+' 积分';run.disabled=!quotation.prices.size;
+        }catch(e){cost.textContent=e.message;throw e;}
+        finally{pricing=false;estimate.disabled=false;}
+    }
+    estimate.onclick=async()=>{try{await price();}catch(e){cost.textContent=e.message;}};
+    async function execute(){
+        if(!quotation||!owner||CanvasDagRunner.busy(owner))return;
+        const current=quotation;quotation=null;paused=false;pause.hidden=false;estimate.disabled=true;run.disabled=true;
+        try{await CanvasDagRunner.run(owner,current,()=>panel.isConnected&&!paused&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch,drawPlan);}
+        finally{pause.hidden=true;estimate.disabled=false;drawPlan();}
+    }
+    run.onclick=()=>execute().catch(e=>cost.textContent=e.message);
+    pause.onclick=()=>{paused=true;cost.textContent='已暂停后续提交';};
     panel.querySelector('[data-assistant-send]').onclick=async event=>{
         const status=panel.querySelector('[role=status]');
         const valid=()=>panel.isConnected&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch;
@@ -164,13 +230,30 @@ function openShadoxAIAssistant(){
             const signature=()=>JSON.stringify(references().map(node=>({id:node.id,text:node.text||'',prompt:node.promptDraftText||'',images:(node.images||[]).map(mediaItemForStorage)})));
             const pinned=references(),snapshot=signature();
             const context=shadoxaiTextContext(owner),pinsText=pinned.map(node=>[node.label||node.title||'素材',node.text||node.promptDraftText||'',...(node.images||[]).map(media=>media.name||media.kind||'素材')].join('\n')).join('\n\n');
+            if(agentMode){
+                if(pricing||CanvasDagRunner.busy(owner))throw Error('请等待当前预估或出片任务完成');
+                busy=true;syncSend();mode.disabled=true;quotation=null;run.disabled=true;
+                const incoming=nodes.filter(n=>canvas.connections.some(e=>e.from===n.id&&e.to===owner.id));
+                const refs=[...new Set([...pinned,...incoming])],members=nodes.filter(n=>n.agentOwner===owner.id);
+                const planContext=()=>JSON.stringify([...refs,...members].map(CanvasAgentTools.describe));const originalContext=planContext();
+                const request={...model,agentPlan:true,systemPrompt:'你是分镜导演。仅根据文本和媒体元数据规划。如需分析画面，请通过对话模式选视觉模型。一次返回完整工具调用。按镜头编号从零分行，text/image/video 分别占第 0/1/2 列，每镜连接 text_out 到 prompt、image_out 到 start_frame。已有节点用真实 ID 修改。调用 batch_run_subgraph 指定执行范围。',
+                    messages:owner.assistantMessages||[],message:JSON.stringify({要求:input,上轮工具结果:owner.agentObservations,素材:refs.map(CanvasAgentTools.describe),已有分镜:members.map(CanvasAgentTools.describe),连线:canvas.connections.filter(e=>members.some(n=>n.id===e.to))})};
+                status.textContent='正在规划分镜…';
+                await runShadoxAITextTask(owner,request,(calls)=>{
+                    const summary=CanvasAgentTools.apply(owner,calls,refs);
+                    owner.assistantMessages=[...(owner.assistantMessages||[]),{role:'user',content:input},{role:'assistant',content:summary}];
+                },()=>valid()&&signature()===snapshot&&planContext()===originalContext,JSON.parse);
+                field.value='';status.textContent='';draw();drawPlan();
+                if(CanvasDagRunner.graph(owner).items.length){await price();if(auto.checked&&owner.agentRange)await execute();}
+                return;
+            }
             const request={...model,message:[input,context.text,pinsText].filter(Boolean).join('\n\n'),systemPrompt:'你是画布创作助手。依据用户要求和提供的素材上下文，给出可直接使用的创意、剧本或生成提示词。',messages:owner.assistantMessages||[],images:[...context.images,...pinned.flatMap(node=>(node.images||[]).filter(media=>mediaKindForItem(media)==='image').map(media=>media.url))].slice(0,8),videos:context.videos};
             pushUndo();owner.assistantRequest={input,...model};scheduleSave();
             busy=true;syncSend();status.textContent='创作助手正在思考…';
             await runShadoxAITextTask(owner,request,(text,task)=>{owner.assistantMessages=[...(owner.assistantMessages||[]),{role:'user',content:input},{role:'assistant',content:text,...(task.id?{taskId:task.id}:{})}];},()=>valid()&&shadoxaiTextModelUnchanged(panel,model)&&panel.querySelector('[data-assistant-input]').value.trim()===input&&signature()===snapshot);
             panel.querySelector('[data-assistant-input]').value='';status.textContent='';draw();
         }catch(error){status.textContent=error.message||'创作助手请求失败';}
-        finally{busy=false;syncSend();}
+        finally{mode.disabled=false;busy=false;syncSend();}
     };
     panel.addEventListener('click',event=>{
         const button=event.target.closest('[data-assistant-insert]');if(!button||canvas!==origin||isSmartCanvasLocked()||window.MemberCanvasEdit?.active?.lease?.epoch!==epoch)return;

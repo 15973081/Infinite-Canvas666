@@ -1,0 +1,115 @@
+const CanvasDagRunner=(()=>{
+    const active=new WeakSet();
+    function graph(owner){
+        const all=nodes.filter(n=>n.agentOwner===owner.id);
+        const ids=new Set(all.map(n=>n.id)),edges=canvas.connections.filter(e=>ids.has(e.from)&&ids.has(e.to));
+        function reachable(start,source,target){
+            if(!start?.length)return ids;
+            const seen=new Set(start),queue=[...start];
+            while(queue.length){const id=queue.pop();for(const e of edges)if(e[source]===id&&!seen.has(e[target])){seen.add(e[target]);queue.push(e[target]);}}
+            return seen;
+        }
+        const from=reachable(owner.agentRange?.roots,'from','to'),to=reachable(owner.agentRange?.targets,'to','from');
+        return {items:all.filter(n=>from.has(n.id)&&to.has(n.id)&&n.generationKind),edges,all};
+    }
+    async function progress(id,kind,notify,guard){
+        const response=await MemberCanvasEdit.send('/api/canvas-'+kind+'-tasks/'+encodeURIComponent(id)+'?events=true',{cache:'no-store'});
+        if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))return;
+        const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer='';
+        try{
+            while(guard.valid()){
+                const chunk=await reader.read();if(chunk.done)break;
+                buffer+=chunk.value;
+                let boundary;
+                while((boundary=buffer.indexOf('\n\n'))!==-1){
+                    const line=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);
+                    if(line.startsWith('data: '))notify(JSON.parse(line.slice(6)));
+                }
+            }
+        }finally{await reader.cancel();}
+    }
+    async function quote(owner){
+        const {items}=graph(owner),frame=nodes.find(n=>n.id===owner.agentFrame);
+        if(!frame)throw Error('需要包含生成节点的分镜分组');
+        const prices=new Map();
+        if(items.some(n=>smartPendingTasks(n).length))throw Error('分镜中有待核对的原任务，请先在生成结果中确认');
+        for(const n of items){
+            if(n.agentState==='succeeded')continue;
+            const upstreamPending=n.generationKind==='video'&&canvas.connections.some(edge=>edge.to===n.id&&items.some(src=>src.id===edge.from&&src.generationKind==='image'&&src.agentState!=='succeeded'));
+            if(upstreamPending){
+                const config={...smartSettingsForNode(n),videoReferenceMode:'auto'};
+                const request=await runApiVideoGeneration(n.promptDraftText||n.label,[],config,null,{preview:true});
+                const response=await MemberCanvasEdit.send('/api/canvases/'+encodeURIComponent(canvas.id)+'/generation-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'video',request})});
+                if(!response.ok)throw Error(await responseErrorMessage(response,n.label+' 无法报价'));
+                const {credit_estimate:cost}=await response.json();
+                if(cost.status!=='estimated')throw Error(n.label+' 暂无积分报价');
+                prices.set(n.id,Number(cost.credits));continue;
+            }
+            const snapshot=await ShadoxAIBatchExecution.preview(frame,[n.id]);
+            if(!snapshot.entries.length||snapshot.unknownCount)throw Error(n.label+' 无法报价：'+(snapshot.skipped[0]?.message||'请核对模型与生成参数'));
+            prices.set(n.id,Number(snapshot.estimated_credits));
+        }
+        const total=[...prices.values()].reduce((a,b)=>a+b,0);
+        const response=await fetch('/api/account/credits?page_size=1',{cache:'no-store',headers:{'X-Member-ID':CanvasSession.context.member.id}});
+        if(!response.ok)throw Error('无法读取可用积分');
+        const {wallet}=await response.json();
+        if(Number(wallet.availableBalance)<total)throw Error('预计 '+total+' 积分，可用 '+wallet.availableBalance+' 积分');
+        const order=[],remaining=new Set(prices.keys()),edges=canvas.connections||[];
+        while(remaining.size){
+            const ready=[...remaining].filter(id=>!edges.some(edge=>edge.to===id&&remaining.has(edge.from)));
+            if(!ready.length)throw Error('分镜连线形成循环，请修改后重新预估');
+            for(const id of ready){order.push(id);remaining.delete(id);}
+        }
+        return {frame,prices,total,batch_id:uid('batch'),queue_order:order};
+    }
+    async function run(owner,estimate,valid,changed){
+        if(active.has(owner))throw Error('分镜正在执行');
+        const {items,edges,all}=graph(owner),waiting=new Set(items.filter(n=>n.agentState!=='succeeded'));
+        const running=new Map();active.add(owner);
+        function state(n,value,message=''){n.agentState=value;n.agentError=message;scheduleSave();changed();}
+        let admission=Promise.resolve();
+        const editGuard=canvasTaskWriteGuard(owner,estimate.frame);
+        const dependencies=new Map(items.map(n=>[n,edges.filter(e=>e.to===n.id).map(e=>all.find(p=>p.id===e.from)).filter(p=>p?.generationKind)]));
+        async function admit(n){
+            if(!valid()||!editGuard.valid())return;
+            state(n,'running');
+            const snap=await ShadoxAIBatchExecution.preview(estimate.frame,[n.id]);
+            if(!valid()||!editGuard.valid()){if(editGuard.valid())state(n,'ready');return;}
+            if(snap.entries.length!==1||snap.unknownCount||Number(snap.estimated_credits)!==estimate.prices.get(n.id))throw Error(snap.skipped[0]?.message||'报价或输入已变化，请重新预估');
+            const entry=snap.entries[0];
+            entry.progress=event=>changed(n,event);
+            const receipt=await ShadoxAIBatchExecution.submit(snap);
+            if(!receipt.accepted.length)throw Error(receipt.failed[0]?.message||'提交失败');
+            return {entry,receipt};
+        }
+        async function execute(n){
+            try{
+                const pending=admission.then(()=>admit(n));
+                admission=pending.then(()=>undefined,()=>undefined);
+                const result=await pending;
+                if(!result)return;
+                const [ok]=await result.receipt.completion;
+                if(!ok)throw result.entry.failure||Error('生成未完成，请核对原任务');
+                if(editGuard.valid()&&nodes.includes(n))state(n,'succeeded');
+            }catch(e){if(editGuard.valid()&&nodes.includes(n))state(n,'failed',e.message);}
+        }
+        for(const n of waiting)if(dependencies.get(n).some(p=>p.agentState!=='succeeded'))state(n,'waiting_upstream');
+        try{
+            while(valid()&&(waiting.size||running.size)){
+                for(const n of [...waiting]){
+                    if(running.size>=3)break;
+                    const upstream=dependencies.get(n);
+                    if(upstream.some(p=>p.agentState!=='succeeded'))continue;
+                    waiting.delete(n);
+                    const promise=execute(n).finally(()=>running.delete(n));
+                    running.set(n,promise);
+                }
+                if(!running.size)break;
+                await Promise.race(running.values());
+            }
+            if(valid())for(const n of waiting)state(n,'waiting_upstream');
+        }finally{await Promise.all(running.values());active.delete(owner);}
+    }
+    return {quote,run,graph,progress,busy:owner=>active.has(owner)};
+})();

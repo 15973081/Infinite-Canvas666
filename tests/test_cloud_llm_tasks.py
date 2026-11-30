@@ -295,3 +295,26 @@ def test_canvas_chat_credit_lifecycle_and_reports(world, monkeypatch, outcome):
         assert hold['released_credits'] == (0 if outcome == 'succeeded' else 4)
         spends = conn.execute("SELECT amount FROM credit_transactions WHERE type='SPEND' AND hold_id=%s", (hold['id'],)).fetchall()
         assert [row['amount'] for row in spends] == ([4] if outcome == 'succeeded' else [])
+
+def test_canvas_agent_worker_sends_function_definitions_and_preserves_tool_arguments(world):
+    import json
+    _, _, lease, body = prepared(world, 'smart')
+    body['agent_plan'] = True
+    receipt = submit(world, body, lease)
+    assert receipt.status_code == 200, receipt.text
+
+    async def respond(client, url, **kwargs):
+        request = kwargs['json']
+        assert request['tool_choice'] == 'required'
+        assert {t['function']['name'] for t in request['tools']} == {
+            'create_node', 'connect_nodes', 'update_node', 'batch_run_subgraph', 'inspect_node_result'}
+        return httpx.Response(200, request=httpx.Request('POST', url), json={
+            'choices': [{'message': {'content': None, 'tool_calls': [
+                {'type': 'function', 'function': {'name': 'inspect_node_result', 'arguments': '{"node_id":"source"}'}}]}}],
+            'usage': USAGE})
+
+    with patch.object(httpx.AsyncClient, 'post', respond):
+        result = execute(world, receipt.json()['task_id'])
+    assert result['status'] == 'succeeded', result
+    assert json.loads(result['result']['text']) == [{'tool': 'inspect_node_result', 'args': {'node_id': 'source'}}]
+    assert result['result']['raw_usage'] == USAGE

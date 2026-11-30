@@ -85,3 +85,16 @@
 .shadoxai-assistant-panel [role=status]:empty {display:none}
 .shadoxai-creation-sidebar [role=status] {font-size:12px;line-height:1.6;}
 @media(max-width:700px){.shadoxai-story-source {padding:0 12px 12px;}.shadoxai-creation-sidebar {top:60px;bottom:74px;right:8px;max-width:calc(100vw - 16px);}.shadoxai-creation-models {gap:8px;}}
+.assistant-modes,.assistant-plan {padding:8px 16px;background:var(--surface-card,#121215);color:var(--text-secondary,#a1a1aa);font-size:12px}
+.assistant-modes {display:flex;align-items:center;gap:12px}
+.assistant-modes input {accent-color:#d4ff33}
+.assistant-plan {max-height:32%;overflow:auto}
+.assistant-plan [data-plan-list] {white-space:pre-line}
+.assistant-plan output {display:block;margin-block:6px}
+.assistant-plan button {margin-right:6px;padding:4px 8px;border-radius:6px;background:#27272a}
+.assistant-plan button:disabled {opacity:.5}
+.assistant-segments {display:flex;padding:3px;gap:2px;border:1px solid rgb(255 255 255 / .07);border-radius:8px}
+.assistant-segments button {padding:4px 8px;border-radius:5px}
+.assistant-segments [aria-pressed="true"] {background:#27272a;color:#f4f4f5}
+.assistant-plan progress {width:64px;height:4px;margin-inline-start:8px;accent-color:#a1a1aa}
+.assistant-plan [data-plan-list]>div {padding:6px 0}

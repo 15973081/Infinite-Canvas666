@@ -909,9 +909,14 @@ function centerViewportOnWorldPoint(point){
     applyViewport();
 }
 
-function fitAllNodesViewport(){
-    const bounds=smartViewportBounds();
-    const visible=nodes.filter(node=>!node.hidden);
+function fitAllNodesViewport(subset=null,pad=160){
+    const bounds={...smartViewportBounds()};
+    const assistant=subset&&document.getElementById('shadoxaiAssistantPanel');
+    if(assistant){
+        const available=assistant.getBoundingClientRect().left-shell.getBoundingClientRect().left-bounds.x;
+        if(available>160)bounds.width=Math.min(bounds.width,available);
+    }
+    const visible=(subset||nodes).filter(node=>!node.hidden);
     if(!visible.length){
         viewport.scale = 0.45;
         viewport.x = bounds.x+bounds.width / 2;
@@ -924,7 +929,7 @@ function fitAllNodesViewport(){
     const minY = Math.min(...rects.map(r => r.y));
     const maxX = Math.max(...rects.map(r => r.x + r.width));
     const maxY = Math.max(...rects.map(r => r.y + r.height));
-    const pad = 160;
+
     const width = Math.max(1, maxX - minX + pad * 2);
     const height = Math.max(1, maxY - minY + pad * 2);
     const nextScale = Math.max(0.06, Math.min(0.82, (bounds.width - 80) / width, (bounds.height - 80) / height));

@@ -23,6 +23,8 @@ def create(payload: CanvasLLMTaskRequest):
     provider = get_api_provider_exact(payload.provider_id)
     payload.provider_id = provider['id']
     request = payload.model_dump(mode='json')
+    if not payload.agent_plan:
+        request.pop('agent_plan')
     task = {'id': payload.client_task_id, 'type': 'llm', 'status': 'queued',
             'provider_id': payload.provider_id, 'model': payload.model,
             'created_at': time.time(), 'updated_at': time.time(), 'result': None,
@@ -45,7 +47,7 @@ async def run_task(task_id, request):
     task.update(status='submitting', error='', updated_at=time.time())
     await asyncio.to_thread(save_canvas_task, task)
     legacy = CanvasLLMRequest(**{k: v for k, v in payload.model_dump().items()
-                                if k in {'message', 'system_prompt', 'model', 'messages', 'images', 'videos', 'video_sampling', 'video_frames'}},
+                                if k in {'message', 'system_prompt', 'model', 'messages', 'images', 'videos', 'video_sampling', 'video_frames', 'agent_plan'}},
                               provider=payload.provider_id)
     from app.services.video_analysis import VideoAnalysisError
     try:
