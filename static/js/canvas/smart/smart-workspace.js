@@ -1555,7 +1555,8 @@ function renderComfySettingField(field){
 
 function updatePromptPlaceholder(){
     if(!promptInput) return;
-    promptInput.dataset.placeholder = '描述你想生成或编辑的图片...';
+    const node=activeComposerNode();
+    promptInput.dataset.placeholder=node?.segmentReshoot?'在此输入重拍提示词…':settings.apiKind==='video'?'在此输入视频提示词…':'描述你想生成或编辑的图片...';
 }
 
 function comfyRandomEnabledField(field){ return field?.type === 'number' && field.random_enabled === true; }

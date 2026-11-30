@@ -2,7 +2,9 @@
 (() => {
     'use strict';
     async function mount({node,api,valid,editable,raw,project,onRoot,mentionModel}){
-        const definitions=await ShadoxAIGenerationParameters.definitions();if(!valid())return;
+        const reshoot=node.segmentReshoot?.schemaVersion===1;
+        const parameters=reshoot?ShadoxAIReshootParameters:ShadoxAIGenerationParameters;
+        const definitions=await (reshoot?parameters.schema():parameters.definitions());if(!valid())return;
         const target=document.createElement('div');target.className='shadoxai-native-generation-form shadoxai-native-prompt';composer.append(target);onRoot(target,true);
         let closed=false,handle,signature,quoteStamp,quoteTimer,quoteVersion=0,generateLabel='生成',surface;
         const current=()=>!closed&&target.isConnected&&valid(),allowed=()=>current()&&editable();
@@ -12,24 +14,24 @@
             return {nodes:[{id:node.id,type:smartSettingsForNode(node).apiKind==='video'?'video-gen':'image-gen',position:{x:node.x,y:node.y},data:{params:values}},...refs],edges:refs.map(source=>({id:source.id+'->'+node.id,source:source.id,target:node.id}))};
         }
         function data(){
-            const base=ShadoxAIGenerationParameters.formData(node,definitions),refs=plan();base.value.prompt=raw();
+            const base=parameters.formData(node,definitions),refs=plan();base.value.prompt=raw();
             const [providerValue]=JSON.parse(base.value.model),available=base.modelOptions.filter(option=>!option.disabled);
             const providerOptions=apiProviders.filter(provider=>available.some(option=>JSON.parse(option.value)[0]===provider.id)).map(provider=>({value:provider.id,label:provider.name||provider.id}));
             base.providerValue=providerValue;base.providerOptions=providerOptions;
             base.modelOptions=available.filter(option=>JSON.parse(option.value)[0]===providerValue).map(option=>({...option,label:JSON.parse(option.value)[1],text:JSON.parse(option.value)[1]}));
-            let message;try{ShadoxAIGenerationParameters.validate(node);ShadoxAIReshootReferences.validate(node,refs);}catch(error){message=error.message;}
-            const issues=ShadoxAIGenerationParameters.inputIssues(node,undefined,refs),summary=[...(message?[{errMsg:message,support:''}]:[]),...issues];
+            let message;try{parameters.validate(node);ShadoxAIReshootReferences.validate(node,refs);}catch(error){message=error.message;}
+            const issues=reshoot?[]:ShadoxAIGenerationParameters.inputIssues(node,undefined,refs),summary=[...(message?[{errMsg:message,support:''}]:[]),...issues];
             const sourceDetails=Object.create(null);for(const issue of issues)for(const id of issue.sourceIds)(sourceDetails[id]||=[]).push(issue);
             const mode=ShadoxAIVideoModes.selected(smartSettingsForNode(node)),images=refs.resources.filter(entry=>entry.kind==='image');
             return {...base,graph:graphData(refs,base.value),referenceNames:Object.fromEntries(refs.resources.map(entry=>[entry.id,'引用 '+(entry.kind==='image'&&['imageToVideo','firstAndLastFrame'].includes(mode)?images.indexOf(entry)===0?'首帧':'尾帧':entry.alias)+' · '+entry.name])),validation:{invalid:summary.length>0,sourceDetails,summary,groups:summary.length?[{title:'生成设置',items:summary}]:[]},generateLabel};
         }
         function refresh(){
             if(!current())return;repairModelSelection();const quoteKey=JSON.stringify([ShadoxAIReshootReferences.signature(node),apiProviders]);
-            if(quoteKey!==quoteStamp){quoteStamp=quoteKey;generateLabel='生成';quoteVersion++;clearTimeout(quoteTimer);if(editable()&&window.CanvasSession?.enabled)quoteTimer=setTimeout(()=>void quote(quoteKey),300);}
+            if(quoteKey!==quoteStamp){quoteStamp=quoteKey;generateLabel='生成';quoteVersion++;clearTimeout(quoteTimer);if(!reshoot&&editable()&&window.CanvasSession?.enabled)quoteTimer=setTimeout(()=>void quote(quoteKey),300);}
             const next=data(),key=JSON.stringify(next);if(key!==signature){signature=key;handle?.setData(next);}handle?.setDisabled(!editable());
         }
         function repairModelSelection(){
-            if(!allowed())return;
+            if(reshoot||!allowed())return;
             const saved=smartSettingsForNode(node);
             if(saved.apiKind==='video'&&(saved.videoReferenceMode==='firstAndLastFrame'||saved.videoUseFrameRoles)){
                 const config={...saved,videoReferenceMode:'auto',videoTaskMode:'auto',videoUseFrameRoles:false};
@@ -49,7 +51,7 @@
                     persistActiveSmartSettings();scheduleSave();
                 }
             }
-            const base=ShadoxAIGenerationParameters.formData(node,definitions),options=base.modelOptions;
+            const base=parameters.formData(node,definitions),options=base.modelOptions;
             if(options.some(option=>option.value===base.value.model&&!option.disabled))return;
             const option=options.find(option=>!option.disabled&&option.subtitle.startsWith('空间默认'))||options.find(option=>!option.disabled);
             if(!option)return;
@@ -61,7 +63,7 @@
         }
         function selectProvider(providerId){
             if(!allowed())return;
-            const base=ShadoxAIGenerationParameters.formData(node,definitions),[,model]=JSON.parse(base.value.model);
+            const base=parameters.formData(node,definitions),[,model]=JSON.parse(base.value.model);
             const options=base.modelOptions.filter(option=>!option.disabled&&JSON.parse(option.value)[0]===providerId);
             const option=options.find(option=>JSON.parse(option.value)[1]===model)||options.find(option=>option.subtitle.startsWith('空间默认'))||options[0];
             if(!option)return;
@@ -82,12 +84,12 @@
         function changed(value){
             if(!allowed())return;
             try{
-                const before=ShadoxAIGenerationParameters.formData(node,definitions).value,prompt=value.prompt??'';
+                const before=parameters.formData(node,definitions).value,prompt=value.prompt??'';
                 const previous={...before};delete previous.prompt;const next={...value};delete next.prompt;
                 const settingsChanged=JSON.stringify(previous)!==JSON.stringify(next);
                 if(settingsChanged){
-                    const config=ShadoxAIGenerationParameters.applyForm(node,value);ShadoxAIGenerationParameters.validate(node,config);
-                    if(config.ratio==='source'){const ratio=reducedRatioForImage(sourceRatioImageForNode(node));if(!ratio)throw Error('原图尺寸尚未就绪');config.customRatio=ratio.w+':'+ratio.h;config.customRatioWidth=ratio.w;config.customRatioHeight=ratio.h;}
+                    const config=parameters.applyForm(node,value);parameters.validate(node,config);
+                    if(!reshoot&&config.ratio==='source'){const ratio=reducedRatioForImage(sourceRatioImageForNode(node));if(!ratio)throw Error('原图尺寸尚未就绪');config.customRatio=ratio.w+':'+ratio.h;config.customRatioWidth=ratio.w;config.customRatioHeight=ratio.h;}
                     pushUndo();node.runSettings=settingsForStorage(config);settings={...settings,...config};persistActiveSmartSettings();
                 }
                 if(prompt!==raw())project(prompt);
@@ -107,9 +109,9 @@
         const key=window.CanvasSession?.storageKey?.('shadoxai-camera-preferences-v1')||'shadoxai-camera-preferences-v1';
         try{
             repairModelSelection();
-            handle=await api.mountGenerationForm(target,{data:data(),nodeId:node.id,formVariant:smartSettingsForNode(node).apiKind==='video'?'video-gen':'default',showCameraParamsEntry:smartSettingsForNode(node).apiKind==='image',showCamerawork:false,showSubjects:false,viewport,disabled:!editable(),fieldLabelOverrides:{watermark:'水印',enhancePrompt:'提示词增强',enableUpsample:'超分辨率',cameraFixed:'固定镜头',quality:'画质',duration:'时长',customWidth:'宽度',customHeight:'高度',customRatioWidth:'比例宽',customRatioHeight:'比例高'},canPreview:source=>!String(source.data.url||'').startsWith('asset://'),subjectApi:ShadoxAISubjects.adapter(node,current),subjectMediaUrl:url=>displayMediaUrl({url}),atMentionPicker:{getModel:mentionModel,connect:id=>allowed()&&ShadoxAIReshootReferences.connect(node,id)},enabledProtocols:['at-mention','hash-rich','subject-reference'],graphActions,onProviderChange:selectProvider,onStageChange:stage=>changed({...data().value,draft:String(stage==='draft')}),onChange:changed,onSubmit:async()=>{if(allowed())await runGeneration();},onNotice:toast,onOpenAssets:assets,
+            handle=await api.mountGenerationForm(target,{data:data(),nodeId:node.id,formVariant:smartSettingsForNode(node).apiKind==='video'?'video-gen':'default',showCameraParamsEntry:smartSettingsForNode(node).apiKind==='image',showCamerawork:false,showSubjects:false,viewport,disabled:!editable(),textareaPlaceholder:reshoot?'在此输入重拍提示词…':smartSettingsForNode(node).apiKind==='video'?'在此输入视频提示词…':undefined,fieldLabelOverrides:{includeAudio:'生成声音',outputFormat:'输出格式',watermark:'水印',enhancePrompt:'提示词增强',enableUpsample:'超分辨率',cameraFixed:'固定镜头',quality:'画质',duration:'时长',customWidth:'宽度',customHeight:'高度',customRatioWidth:'比例宽',customRatioHeight:'比例高'},canPreview:source=>!String(source.data.url||'').startsWith('asset://'),subjectApi:ShadoxAISubjects.adapter(node,current),subjectMediaUrl:url=>displayMediaUrl({url}),atMentionPicker:{getModel:mentionModel,connect:id=>allowed()&&ShadoxAIReshootReferences.connect(node,id)},enabledProtocols:['at-mention','hash-rich','subject-reference'],graphActions,onProviderChange:selectProvider,onStageChange:stage=>changed({...data().value,draft:String(stage==='draft')}),onChange:changed,onSubmit:async()=>{if(allowed())await runGeneration();},onNotice:toast,onOpenAssets:assets,
                 readCameraPreferences:()=>{try{const value=JSON.parse(localStorage.getItem(key)||'null'),indices=value?.indices;if(!indices||Object.entries(ShadoxAIPromptCatalog).some(([name,items])=>!Number.isInteger(indices[name])||indices[name]<0||indices[name]>=items.length))return null;return {indices};}catch{return null;}},writeCameraPreferences:indices=>{if(allowed())localStorage.setItem(key,JSON.stringify({indices}));},
-                onFormRoot:(root,fullscreen)=>{surface=root;queueMicrotask(()=>{if(!current()||!root.isConnected)return;if(fullscreen){root.parentElement.classList.add('shadoxai-native-generation-fullscreen');onRoot(root.parentElement,true);}positionComposerForNode(node);})}});
+                onFormRoot:(root,fullscreen)=>{root.dataset.generationKind=smartSettingsForNode(node).apiKind;surface=root;queueMicrotask(()=>{if(!current()||!root.isConnected)return;if(fullscreen){root.parentElement.classList.add('shadoxai-native-generation-fullscreen');onRoot(root.parentElement,true);}positionComposerForNode(node);})}});
             if(!current()){destroy();return;}composer.classList.add('shadoxai-native-form-active');refresh();positionComposerForNode(node);return {refresh,destroy,flush:()=>{if(allowed()){const value=handle.instance.getSerializedPrompt();if(typeof value==='string'&&value!==raw())project(value);}},updateViewport:()=>{if(current())handle.setViewport(viewport);},surface:()=>surface};
         }catch(error){destroy();throw error;}
         function destroy(){if(closed)return;closed=true;quoteVersion++;clearTimeout(quoteTimer);handle?.destroy();target.remove();onRoot(target,false);composer.classList.remove('shadoxai-native-form-active');}

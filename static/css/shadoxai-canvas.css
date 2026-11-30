@@ -685,7 +685,7 @@ body.studio-smart-canvas .shadoxai-logo-bar .smart-title { max-width:200px; }
 .shadoxai-generation-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
 .shadoxai-native-references-active #inputThumbsRow,.shadoxai-native-references-active #inputPromptPreview{display:none!important}
 .shadoxai-native-generation-references{grid-area:thumbs;min-width:0;width:100%;max-height:min(240px,30vh);overflow-x:hidden;overflow-y:auto;margin-bottom:4px}
-.shadoxai-native-form-active>.composer-card{display:none!important}
+#composer.shadoxai-native-form-active>.composer-card{display:none}
 .composer.shadoxai-native-form-active{z-index:100}
 .shadoxai-native-generation-form{width:100%;min-width:0}
 .shadoxai-native-generation-form [data-native-generation-surface]{min-width:0;width:100%}
@@ -1817,6 +1817,25 @@ body.smart-node-drag .node-port {
 
 [data-native-camera] [role="presentation"]{min-width:0;flex:1}
 
+[data-native-generation-surface][data-generation-kind=video] {
+  padding:16px;border-radius:16px;background:rgb(18 18 21 / .95);border:1px solid rgb(255 255 255 / .08);
+  backdrop-filter:blur(24px);box-shadow:0 24px 48px rgb(0 0 0 / .45);
+}
+[data-generation-kind=video] [data-native-prompt-host] [role=textbox] {
+  padding:12px;border:1px solid rgb(255 255 255 / .07);border-radius:12px;background:#0c0c0e;
+  color:#f4f4f5;font-size:12px;overflow-x:hidden;overflow-wrap:anywhere;white-space:pre-wrap;resize:none;
+}
+[data-generation-kind=video] .shadoxai-native-generation-references [role=listitem],
+[data-generation-kind=video] .shadoxai-native-generation-references>div:has(>button) {width:56px;height:56px}
+[data-generation-kind=video] .shadoxai-native-generation-references button:is([aria-label^="引用"],[aria-label="从资产库添加参考图"]) {
+  width:56px;height:56px;border-radius:12px;overflow:hidden;
+}
+[data-generation-kind=video] [data-source-node-order-item]>.absolute:has(>[aria-label="断开参考连接"]) {top:2px;right:2px}
+[data-generation-kind=video] [data-native-generation-controls] {min-height:36px;gap:8px}
+[data-generation-kind=video] [data-native-generation-options] button {
+  height:32px;padding:0 10px;gap:6px;border-radius:8px;color:#e4e4e7;font-size:12px;white-space:nowrap;
+}
+[data-generation-kind=video] [data-native-generation-options] button:hover {background:rgb(255 255 255 / .06)}
 [data-native-generation-controls]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-width:0}
 [data-native-generation-options]{min-width:0;max-width:100%;height:auto;flex-wrap:nowrap;gap:4px}
 [data-native-generation-options]>:is(div,span){min-width:0}

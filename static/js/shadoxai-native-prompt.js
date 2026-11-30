@@ -6,10 +6,16 @@
     const runtime=()=>loading||=import('/static/vendor/shadoxai/editors.js').then(value=>value.canvasSegmentReshoot).catch(error=>{loading=null;throw error;});
     const readable=session=>!session.closed&&active===session&&canvas===session.canvas&&scope()===session.scope&&nodes.includes(session.node)&&activeComposerNode()===session.node&&composer.classList.contains('open');
     const editable=session=>readable(session)&&session.guard.valid()&&!isSmartCanvasLocked();
-    const supported=node=>window.ShadoxAIGenerationParameters?.supported(node);
+    const supported=node=>node?.segmentReshoot?.schemaVersion===1||window.ShadoxAIGenerationParameters?.supported(node);
+    function captureInput(node){
+        const draft=node.segmentReshoot?.schemaVersion===1
+            ? {...node,segmentReshoot:{...node.segmentReshoot}}
+            : {...node,nativePrompt:{schemaVersion:1,prompt:'',subjects:[]}};
+        ShadoxAIReshootReferences.captureComposer(draft);
+        return (draft.segmentReshoot||draft.nativePrompt).prompt;
+    }
     function raw(node){
-        if(node.nativePrompt?.schemaVersion===1)return node.nativePrompt.prompt;
-        const temporary={...node,nativePrompt:{schemaVersion:1,prompt:'',subjects:[]}};ShadoxAIReshootReferences.captureComposer(temporary);return temporary.nativePrompt.prompt;
+        return node.segmentReshoot?.prompt??node.nativePrompt?.prompt??captureInput(node);
     }
     function mentionModel(node){
         const current=ShadoxAIReshootReferences.plan(node),cited=new Set(current.resources.map(entry=>entry.nodeId)),categories=smartSettingsForNode(node).apiKind==='video'?['text','image','audio','video']:['text','image'];
@@ -21,20 +27,20 @@
     function project(session,value){
         if(!editable(session))return;
         if(!session.edited){pushUndo();session.edited=true;}
-        if(!session.node.nativePrompt)session.node.nativePrompt={schemaVersion:1,prompt:value,subjects:[]};ShadoxAIReshootReferences.setPrompt(session.node,value);session.value=value;session.fallbackHtml=promptInput.innerHTML;promptInput.dataset.preserveDraftOnce='1';scheduleSave();
+        if(!session.node.segmentReshoot&&!session.node.nativePrompt)session.node.nativePrompt={schemaVersion:1,prompt:value,subjects:[]};ShadoxAIReshootReferences.setPrompt(session.node,value);session.value=value;session.fallbackHtml=promptInput.innerHTML;promptInput.dataset.preserveDraftOnce='1';scheduleSave();
     }
     function value(session){
         if(!session.form&&editable(session)&&promptInput.innerHTML!==session.fallbackHtml){
-            session.value=raw({...session.node,nativePrompt:undefined});
+            session.value=captureInput(session.node);
             session.fallbackHtml=promptInput.innerHTML;
         }
-        return session.node.nativePrompt?.prompt??session.value;
+        return session.node.segmentReshoot?.prompt??session.node.nativePrompt?.prompt??session.value;
     }
     async function sync(){
         const node=activeComposerNode();if(!supported(node)||!composer.classList.contains('open')){dispose();return;}
         const epoch=MemberCanvasEdit.active?.lease?.epoch,kind=smartSettingsForNode(node).apiKind;
         if(active&&active.node===node&&active.canvas===canvas&&active.scope===scope()&&active.epoch===epoch&&active.kind===kind){if(readable(active))active.form?.refresh();return;}
-        dispose();const session={node,canvas,scope:scope(),epoch,kind,guard:canvasTaskWriteGuard(node),closed:false,value:raw(node),fallbackHtml:promptInput.innerHTML,edited:false,roots:new Set()};active=session;session.onFallbackInput=()=>{if(editable(session)&&!session.form)project(session,raw({...node,nativePrompt:undefined}));};promptInput.addEventListener('input',session.onFallbackInput);
+        dispose();const session={node,canvas,scope:scope(),epoch,kind,guard:canvasTaskWriteGuard(node),closed:false,value:raw(node),fallbackHtml:promptInput.innerHTML,edited:false,roots:new Set()};active=session;session.onFallbackInput=()=>{if(editable(session)&&!session.form)project(session,captureInput(node));};promptInput.addEventListener('input',session.onFallbackInput);
         try{
             const api=await runtime();if(!readable(session))return;
             const form=await ShadoxAIGenerationForm.mount({node,api,valid:()=>readable(session),editable:()=>editable(session),raw:()=>value(session),project:next=>project(session,next),onRoot:(root,added)=>added?session.roots.add(root):session.roots.delete(root),mentionModel:()=>mentionModel(node)});

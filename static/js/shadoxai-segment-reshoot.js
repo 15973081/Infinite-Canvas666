@@ -13,6 +13,7 @@
         if(session.video){session.video.pause();session.video.removeAttribute('src');session.video.load();}
         if(session.timeline)void session.timeline.destroy();
         if(activeSession===session)activeSession=null;
+        if(session.node===activeComposerNode())void window.ShadoxAINativePrompt?.sync();
     }
     function mountPlayer(api,session,media,height='220px'){
         const target=session.root.querySelector('[data-reshoot-player]');
@@ -141,6 +142,7 @@
     }
     async function open(node){
         if(!nodes.includes(node)||!node.segmentReshoot||isSmartCanvasLocked())return;
+        window.ShadoxAINativePrompt?.flush(node);
         const attempt=++openAttempt;
         let source,api;try{
             source=sourceFor(node);const accepted=owned(node);

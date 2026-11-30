@@ -18,8 +18,8 @@
                 subtitle:(provider.name||provider.id)+' · '+(allowed.map(value=>value||'自动').join(' / ')||'规格不可用'),tag:'Seedance 2.5',disabled:!!reason,tooltip:reason};
         }));
     }
-    function modelData(node){
-        const options=modelCatalog().map(({value,label,subtitle,tag,disabled,tooltip})=>({value,label,subtitle,tag,disabled,tooltip})),selected=JSON.stringify([node.runSettings.videoProvider,node.runSettings.videoModel]);
+    function modelData(node,catalog=modelCatalog()){
+        const options=catalog.map(({value,label,subtitle,tag,disabled,tooltip})=>({value,label,subtitle,tag,disabled,tooltip})),selected=JSON.stringify([node.runSettings.videoProvider,node.runSettings.videoModel]);
         return {value:options.some(option=>option.value===selected)?selected:'',options};
     }
     function settings(node,config=node.runSettings){
@@ -49,5 +49,31 @@
         const config={...node.runSettings,videoResolution:String(value.resolution||'').toLowerCase(),videoGenerateAudio:value.includeAudio==='true',videoOutputFormat:value.outputFormat};
         Object.assign(node.runSettings,validate(node,config));
     }
-    window.ShadoxAIReshootParameters=Object.freeze({schema,resolutions,settings,validate,data,modelChanged,apply,modelCatalog,modelData});
+    function formData(node,definition){
+        const modelOptions=modelCatalog(),config=node.runSettings;
+        const schema=modelOptions.map(option=>{
+            const draft={...node,runSettings:{...config,videoProvider:option.provider.id,videoModel:option.model}};
+            modelChanged(draft);
+            const params=data(draft,definition);
+            return {modelCode:option.value,modelName:option.model,filedConfig:[
+                {name:'prompt',type:'text',default:''},
+                ...params.fields.map(field=>({...field,type:field.name==='includeAudio'?'switch':field.type,default:params.value[field.name],
+                    ...(field.name==='aspectRatio'?{options:[{name:'自适应',value:'adaptive'}]}:{})}))
+            ]};
+        });
+        return {schema,modelOptions:modelData(node,modelOptions).options,disabledFieldNames:['aspectRatio','duration'],value:{
+            ...data(node,definition).value,model:JSON.stringify([config.videoProvider,config.videoModel]),prompt:node.segmentReshoot.prompt||''
+        }};
+    }
+    function applyForm(node,value){
+        const choice=modelCatalog().find(option=>option.value===value.model&&!option.disabled);
+        if(!choice)throw Error('请选择已配置的重拍模型');
+        const draft={...node,runSettings:{...node.runSettings,videoProvider:choice.provider.id,videoModel:choice.model,
+            engine:choice.provider.id==='volcengine'?'volcengine':'api'}};
+        modelChanged(draft);
+        const switched=node.runSettings.videoProvider!==choice.provider.id||node.runSettings.videoModel!==choice.model;
+        apply(draft,{...value,resolution:switched?draft.runSettings.videoResolution:value.resolution});
+        return draft.runSettings;
+    }
+    window.ShadoxAIReshootParameters=Object.freeze({schema,resolutions,settings,validate,data,modelChanged,apply,modelCatalog,modelData,formData,applyForm});
 })();
