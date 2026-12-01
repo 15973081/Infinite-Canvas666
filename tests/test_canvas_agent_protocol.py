@@ -22,3 +22,15 @@ def test_registry_documents_all_executable_inputs():
 def test_invalid_model_calls_do_not_reach_the_canvas(name, args):
     with pytest.raises((ValueError, ValidationError)):
         decode_calls([{'function': {'name': name, 'arguments': json.dumps(args)}}])
+
+
+def test_tool_transcript_preserves_vendor_ids_and_result_order():
+    from app.models import CanvasAgentObservation
+    from app.services.canvas_agent import conversation
+    calls = [{'id':ident,'function':{'name':name,'arguments':'{}'}} for ident,name in [('lookup-A','get_canvas'),('lookup-B','list_models')]]
+    actions = json.loads(decode_calls(calls))
+    events = [CanvasAgentObservation(**action,output=json.dumps({'step':i})) for i,action in enumerate(actions)]
+    assistant, first, second = conversation([events])
+    assert assistant['role'] == 'assistant'
+    assert [call['id'] for call in assistant['tool_calls']] == ['lookup-A','lookup-B']
+    assert [(m['role'],m['tool_call_id'],json.loads(m['content'])) for m in (first,second)] == [('tool','lookup-A',{'step':0}),('tool','lookup-B',{'step':1})]

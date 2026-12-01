@@ -319,3 +319,39 @@ def test_canvas_agent_worker_sends_function_definitions_and_preserves_tool_argum
     assert result['status'] == 'succeeded', result
     assert json.loads(result['result']['text']) == [{'tool': 'inspect_node_result', 'args': {'node_id': 'source'}}]
     assert result['result']['raw_usage'] == USAGE
+
+
+def test_assistant_stop_cancels_queued_task(world):
+    _, canvas, lease, body = prepared(world, 'smart')
+    assert submit(world, body, lease).status_code == 200
+    path = '/api/canvas-llm-tasks/' + body['client_task_id']
+    response = world['editor'].post(path + '/cancel', headers=proof(world, lease, canvas['revision']))
+    assert response.status_code == 200, response.text
+    assert response.json()['status'] == 'cancelled'
+    assert world['editor'].get(path, headers=headers(world['a'])).json()['status'] == 'cancelled'
+
+
+def test_assistant_stop_interrupts_running_inference(world):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    _, canvas, lease, body = prepared(world, 'smart')
+    assert submit(world, body, lease).status_code == 200
+    started, interrupted = threading.Event(), threading.Event()
+
+    async def infer(*args, **kwargs):
+        started.set()
+        try:
+            await asyncio.sleep(15)
+        except asyncio.CancelledError:
+            interrupted.set()
+            raise
+
+    tid = body['client_task_id']
+    with patch('app.routers.canvas.execute_canvas_llm', infer), ThreadPoolExecutor(1) as pool:
+        worker = pool.submit(execute, world, tid)
+        assert started.wait(5)
+        response = world['editor'].post('/api/canvas-llm-tasks/' + tid + '/cancel',
+                                        headers=proof(world, lease, canvas['revision']))
+        assert response.status_code == 200, response.text
+        assert worker.result(timeout=5)['status'] == 'cancelled'
+        assert interrupted.is_set()

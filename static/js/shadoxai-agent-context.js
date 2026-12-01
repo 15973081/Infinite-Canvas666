@@ -40,7 +40,7 @@ const CanvasAgentContext=(()=>{
     }
     function message(owner,goal){
         const context=read(owner);
-        const envelope={goal,context,observations:owner.agentDraft?.queries?.length?{queries:owner.agentDraft.queries}:owner.agentObservations};
+        const envelope={goal,context};if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
         let text=JSON.stringify(envelope);
         if(text.length<=48000)return text;
         context.totals={nodes:context.index.length,details:context.nodes.length,edges:context.edges.length};

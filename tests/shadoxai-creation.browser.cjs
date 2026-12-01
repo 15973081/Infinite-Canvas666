@@ -129,7 +129,7 @@ test('pin summary locates saved nodes and assistant uses pinned context then ins
     assert.match(service.calls[0].message,/写一段画面提示词/);assert.match(service.calls[0].message,/雨夜的街景/);
     await page.getByRole('button',{name:'插入文本节点',exact:true}).click();
     assert.equal(await page.evaluate(()=>nodes[1].text),'以雨夜为主题的创作提示词');
-    await page.evaluate(()=>saveCanvas({force:true}));assert.equal(record.nodes[0].pinned,true);assert.equal(record.nodes[0].assistantMessages.length,2);assert.deepEqual(errors,[]);
+    await page.evaluate(()=>saveCanvas({force:true}));assert.equal(record.nodes[0].pinned,true);assert.deepEqual(record.nodes[0].assistantMessages.map(m=>m.role),['user','assistant','status']);assert.deepEqual(errors,[]);
 });
 
 test('image canvas defers the native runtime until a video player is needed',async t=>{
@@ -199,7 +199,7 @@ test('assistant refuses a delayed reply after a pinned reference changes',async 
     await page.getByRole('textbox',{name:'助手创作要求'}).fill('依据参考写一个故事');await page.getByRole('button',{name:'发送',exact:true}).click();await service.polling;
     await page.evaluate(()=>nodes[0].text='已修改参考');service.release();
     await page.waitForFunction(()=>!shadoxaiTextJobs.has(nodes[1]));
-    assert.equal(await page.evaluate(()=>nodes[1].assistantMessages),undefined);assert.equal(await page.getByRole('button',{name:'插入文本节点',exact:true}).count(),0);assert.equal(service.calls.length,1);assert.deepEqual(errors,[]);
+    assert.deepEqual(await page.evaluate(()=>nodes[1].assistantMessages.map(m=>m.role)),['user','status']);assert.equal(await page.getByRole('button',{name:'插入文本节点',exact:true}).count(),0);assert.equal(service.calls.length,1);assert.deepEqual(errors,[]);
 });
 test('assistant plans connected storyboard lanes and keeps paid media behind the execution gate',async t=>{
     const {page,errors}=await setup(t);
@@ -302,7 +302,8 @@ test('video request continues from scene lookup to a video plan using the existi
     await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
     await page.locator('[data-assistant-input]').fill('总统办公室吃汉堡那一段，用seedancemini制作一段视频');
     await page.locator('[data-assistant-send]').click();await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
-    assert.equal(service.calls.length,2);assert.match(service.calls[1].message,/scene2.png/);
+    assert.equal(service.calls.length,2);assert.match(service.calls[1].agent_rounds[0][0].output,/scene2.png/);
+    assert.equal(await page.locator('.assistant-tool-trace[open]').count(),0);
     assert.equal(await page.locator('[data-assistant-insert]').count(),0);
     await page.locator('[data-agent-apply]').click();
     await page.waitForFunction(()=>canvas.connections.some(e=>e.target_port==='image_ref'));
@@ -326,4 +327,51 @@ test('missing second planning round resumes its original ID after saved asset me
     await page.getByRole('button',{name:'继续原规划',exact:true}).click();
     await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='COMPLETED'));
     assert.deepEqual(service.calls.map(c=>c.client_task_id),[id]);
+});
+
+for(const agent of [false,true])test('assistant locks Enter and stops an active '+(agent?'plan':'chat'),async t=>{
+    const {page,errors}=await setup(t);
+    const service=await textService(page,[agent?JSON.stringify([{tool:'answer_user',args:{text:'晚到回复'}}]):'晚到回复'],{held:true});
+    let cancellations=0;
+    await page.route('**/api/canvas-llm-tasks/*/cancel',route=>{cancellations++;return route.fulfill({json:{status:'cancelled'}});});
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    if(agent)await page.locator('[data-agent-mode]').click();
+    const field=page.locator('[data-assistant-input]');
+    await field.fill('检查参考素材');await field.press('Enter');await field.press('Enter');
+    await service.polling;
+    const runtime=page.locator('.assistant-runtime').last();
+    assert.equal(await runtime.locator('.icon-running').count(),1);
+    await page.waitForFunction(()=>parseFloat(document.querySelector('.assistant-runtime time').textContent)>0);
+    await page.getByRole('button',{name:'停止',exact:true}).click();service.release();
+    await page.getByText('已手动停止',{exact:true}).waitFor();
+    await page.waitForFunction(()=>!shadoxaiTextJobs.has(nodes.find(n=>n.assistantMessages)));
+    assert.equal(cancellations,1);assert.equal(service.calls.length,1);
+    assert.equal(await page.locator('.shadoxai-assistant-user').count(),1);
+    assert.equal(await page.getByText('晚到回复',{exact:true}).count(),0);
+    assert.deepEqual(errors,[]);
+});
+
+test('tool traces show running, allow retry on error and focus the recovered node inline',async t=>{
+    const {page,errors}=await setup(t);
+    const id=await page.evaluate(()=>{
+        const node=createPromptNode(100,120);node.label='参考人物';return node.id;
+    });
+    const read=node_id=>JSON.stringify([{tool:'get_node_detail',args:{node_id}}]);
+    await textService(page,[read('missing-node'),read(id),JSON.stringify([{tool:'answer_user',args:{text:'已找到参考人物'}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    await page.evaluate(()=>{
+        window.traceStates=[];
+        new MutationObserver(()=>{
+            for(const el of document.querySelectorAll('.assistant-tool-trace'))traceStates.push(el.className);
+        }).observe(document.querySelector('.shadoxai-assistant-messages'),{childList:true,subtree:true});
+    });
+    await page.locator('[data-assistant-input]').fill('读取参考人物');
+    await page.locator('[data-assistant-input]').press('Enter');
+    await page.locator('.assistant-tool-trace.is-error [data-trace-retry]').click();
+    await page.getByText('已找到参考人物',{exact:true}).waitFor();
+    const focus=page.locator('.assistant-tool-trace.is-done summary [data-agent-focus]').last();
+    await focus.click();assert.equal(await focus.getAttribute('data-agent-focus'),id);
+    assert.deepEqual(await page.evaluate(()=>['is-running','is-error','is-done'].map(state=>traceStates.some(name=>name.includes(state)))),[true,true,true]);
+    assert.deepEqual(errors,[]);
 });

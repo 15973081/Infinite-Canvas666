@@ -519,7 +519,7 @@
     }
 
     function canvasLLM(payload, options={}){
-        return json('/api/canvas-llm', jsonBodyInit('POST', payload), {checkOk:true, ...options});
+        return json('/api/canvas-llm', {...jsonBodyInit('POST', payload),signal:options.signal}, {checkOk:true, ...options});
     }
 
     function canvasLLMRequest(payload, options={}){

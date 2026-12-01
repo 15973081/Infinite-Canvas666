@@ -1056,6 +1056,12 @@ def get_canvas_audio_task(task_id: str):
     return get(task_id)
 
 
+@router.post("/api/canvas-llm-tasks/{task_id}/cancel")
+def cancel_canvas_llm_task(task_id: str):
+    from app.services.canvas_llm_tasks import cancel
+    return cancel(task_id)
+
+
 @router.get("/api/canvas-llm-tasks/{task_id}")
 def get_canvas_llm_task(task_id: str):
     from app.services.canvas_llm_tasks import get
@@ -1063,8 +1069,17 @@ def get_canvas_llm_task(task_id: str):
 
 
 @router.post("/api/canvas-llm")
-async def canvas_llm(payload: CanvasLLMRequest):
-    return await execute_canvas_llm(payload)
+async def canvas_llm(payload: CanvasLLMRequest, request: Request):
+    inference = asyncio.create_task(execute_canvas_llm(payload))
+    try:
+        while not (await asyncio.wait({inference}, timeout=0.5))[0]:
+            if await request.is_disconnected():
+                raise HTTPException(499, "客户端已停止请求")
+        return inference.result()
+    finally:
+        if not inference.done():
+            inference.cancel()
+            await asyncio.gather(inference, return_exceptions=True)
 
 
 async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
@@ -1128,7 +1143,8 @@ async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
         async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
             req_body = {"model": model, "messages": upstream_messages}
             if payload.agent_plan:
-                from app.services.canvas_agent import tools
+                from app.services.canvas_agent import conversation, tools
+                upstream_messages.extend(conversation(payload.agent_rounds))
                 req_body.update(tools=tools(), tool_choice='required')
             if _is_apimart:
                 req_body["stream"] = False   # APIMart 默认流式，强制关闭

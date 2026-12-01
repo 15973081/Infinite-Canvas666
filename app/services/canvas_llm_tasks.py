@@ -23,6 +23,8 @@ def create(payload: CanvasLLMTaskRequest):
     provider = get_api_provider_exact(payload.provider_id)
     payload.provider_id = provider['id']
     request = payload.model_dump(mode='json')
+    if not payload.agent_rounds:
+        request.pop('agent_rounds')
     if not payload.agent_plan:
         request.pop('agent_plan')
     task = {'id': payload.client_task_id, 'type': 'llm', 'status': 'queued',
@@ -40,6 +42,26 @@ def get(task_id):
     return task
 
 
+def cancel(task_id):
+    from app.storage.database import connection
+    from app.storage.workspace import current_workspace
+    from app.services.canvas_leases import request_write
+    from app.services.canvas_ledger import record_task
+    task = get(task_id)
+    with connection() as conn:
+        request_write(conn, task['canvas_id'], operation='write')
+        row = conn.execute(
+            """UPDATE tasks SET status='cancelled', completed_at=now(), updated_at=now(),
+               lease_token=NULL, lease_owner=NULL, lease_until=NULL
+               WHERE workspace_id=%s AND id=%s AND kind='llm'
+               AND status IN ('queued','running','submitting') RETURNING *""",
+            (current_workspace(), task_id)).fetchone()
+        if row:
+            from app.services.media_credits import settle
+            record_task(tasks.decode(settle(conn, row)))
+        return {'status': 'cancelled' if row else get(task_id)['status']}
+
+
 async def run_task(task_id, request):
     from app.routers.canvas import execute_canvas_llm
     payload = CanvasLLMTaskRequest(**{k: v for k, v in request.items() if k != '_canvas_binding'})
@@ -47,11 +69,20 @@ async def run_task(task_id, request):
     task.update(status='submitting', error='', updated_at=time.time())
     await asyncio.to_thread(save_canvas_task, task)
     legacy = CanvasLLMRequest(**{k: v for k, v in payload.model_dump().items()
-                                if k in {'message', 'system_prompt', 'model', 'messages', 'images', 'videos', 'video_sampling', 'video_frames', 'agent_plan'}},
+                                if k in {'message', 'system_prompt', 'model', 'messages', 'images', 'videos', 'video_sampling', 'video_frames', 'agent_plan', 'agent_rounds'}},
                               provider=payload.provider_id)
     from app.services.video_analysis import VideoAnalysisError
     try:
-        result = await execute_canvas_llm(legacy, durable=True)
+        inference = asyncio.create_task(execute_canvas_llm(legacy, durable=True))
+        try:
+            while not (await asyncio.wait({inference}, timeout=1))[0]:
+                if (await asyncio.to_thread(tasks.get, task_id)).get('status') == 'cancelled':
+                    return
+            result = inference.result()
+        finally:
+            if not inference.done():
+                inference.cancel()
+                await asyncio.gather(inference, return_exceptions=True)
     except VideoAnalysisError as error:
         task = tasks.get(task_id)
         task.update(status='failed', error=str(error.detail), submission_unknown=False, updated_at=time.time())

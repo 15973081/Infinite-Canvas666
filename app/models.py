@@ -196,6 +196,14 @@ class ChatRequest(BaseModel):
 
 # ── Canvas LLM ──
 
+class CanvasAgentObservation(BaseModel):
+    model_config = {'extra':'forbid'}
+    tool_call_id: str = Field(min_length=1,max_length=200)
+    tool: str = Field(min_length=1,max_length=64)
+    args: Dict[str, Any]
+    output: str = Field(max_length=16000)
+
+
 class CanvasLLMRequest(BaseModel):
     message: str = Field(min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
     system_prompt: str = ""
@@ -205,6 +213,7 @@ class CanvasLLMRequest(BaseModel):
     images: List[str] = []   # 可以是 /output/*.png、/assets/*.png 本地路径 或 http(s) URL 或 data URL
     videos: List[str] = []   # 可以是 /output/*.mp4、/assets/*.mp4 本地路径 或 http(s) URL 或 data URL
     agent_plan: bool = False
+    agent_rounds: list[list[CanvasAgentObservation]] = Field(default_factory=list, max_length=8)
     video_sampling: Literal['head', 'uniform'] = 'head'
     video_frames: Literal[6, 12, 24] = 6
 
@@ -234,6 +243,7 @@ class CanvasLLMTaskRequest(BaseModel):
     images: List[str] = Field(default_factory=list, max_length=8)
     videos: List[str] = Field(default_factory=list, max_length=3)
     agent_plan: bool = False
+    agent_rounds: list[list[CanvasAgentObservation]] = Field(default_factory=list, max_length=8)
     video_sampling: Literal['head', 'uniform'] = 'head'
     video_frames: Literal[6, 12, 24] = 6
 

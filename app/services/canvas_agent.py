@@ -75,5 +75,20 @@ def decode_calls(calls):
         if name not in REGISTRY:
             raise ValueError('模型请求了未开放的画布工具')
         args = REGISTRY[name][1].model_validate_json(call['function']['arguments'])
-        actions.append({'tool': name, 'args': args.model_dump(exclude_none=True)})
+        actions.append({'tool': name, 'args': args.model_dump(exclude_none=True), **({'tool_call_id':call['id']} if call.get('id') else {})})
     return json.dumps(actions, ensure_ascii=False)
+
+def conversation(rounds):
+    messages = []
+    for group in rounds:
+        calls = []
+        results = []
+        for event in group:
+            args = REGISTRY[event.tool][1].model_validate(event.args)
+            calls.append({'id':event.tool_call_id,'type':'function','function':{
+                'name':event.tool,'arguments':args.model_dump_json(exclude_none=True)}})
+            results.append({'role':'tool','tool_call_id':event.tool_call_id,'content':event.output})
+        if calls:
+            messages.append({'role':'assistant','content':None,'tool_calls':calls})
+            messages.extend(results)
+    return messages

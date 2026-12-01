@@ -105,7 +105,7 @@ const CanvasAgentTools=(()=>{
         }
         if(previewOnly)return;
         if(queries.length===calls.length){
-            owner.agentObservations={queries};return queries.map(q=>JSON.stringify(q.value)).join('\n');
+            owner.agentObservations={queries};return;
         }
         for(const edge of canvas.connections)if(removed.has(edge.from)&&!removed.has(edge.to))detachedTargets.add(edge.to);
         if(removed.size)deleteSmartNodes([...removed],{skipUndo:true});
