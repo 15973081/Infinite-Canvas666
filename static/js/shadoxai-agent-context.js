@@ -78,6 +78,17 @@ const CanvasAgentContext=(()=>{
         const fields=keys(left);
         return fields.length===keys(right).length&&fields.every(key=>same(left[key],right[key]));
     }
+    function matchesBaseline(saved,owner,calls=[]){
+        if(!saved)return false;
+        const current=baseline(owner);
+        const moved=new Set(calls.filter(c=>c.tool==='move_node').map(c=>c.args.node_id));
+        const inputs=context=>({...context,nodes:context.nodes.map(node=>{
+            if(moved.has(node.id))return node;
+            const {position,size,...input}=node;
+            return input;
+        })});
+        return same(inputs(saved),inputs(current));
+    }
     const readers={
         get_canvas(owner){const {canvas_id,revision,workspace_id,index}=read(owner);return {canvas_id,revision,workspace_id,index};},
         get_node_detail(owner,args){
@@ -112,5 +123,5 @@ const CanvasAgentContext=(()=>{
                 status:'WAITING_APPROVAL',retry_policy:'inspect_before_retry'};
         });
     }
-    return {loadModels,modelSchema,references,read,message,baseline,same,steps,readers};
+    return {loadModels,modelSchema,references,read,message,baseline,matchesBaseline,same,steps,readers};
 })();

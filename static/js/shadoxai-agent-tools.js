@@ -55,6 +55,7 @@ const CanvasAgentTools=(()=>{
                     if(asset)sources.set(asset.id,asset);
                 }
                 const from=sources.get(a.source_id),to=objects.get(a.target_id);
+                if(!to&&nodes.some(n=>n.id===a.target_id&&n.agentOwner&&n.agentOwner!==owner.id))throw Error('目标节点属于另一个分镜，请选中该镜头后打开创作助手');
                 const text=from?.type==='smart-prompt',image=from?.generationKind==='image'||from?.images?.some(m=>mediaKindForItem(m)==='image');
                 if(!from||!to||from===to||!(text&&a.source_port==='text_out'&&a.target_port==='prompt'||
                     image&&a.source_port==='image_out'&&(to.generationKind==='image'&&a.target_port==='image_ref'||to.generationKind==='video'&&['image_ref','start_frame','end_frame'].includes(a.target_port))))throw Error('分镜连线端口不兼容');

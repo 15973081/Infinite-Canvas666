@@ -507,3 +507,47 @@ for(const outcome of ['text','empty','unavailable'])test('completed batch summar
     assert.deepEqual(saved,{ids:before,state:'COMPLETED'});
     assert.equal(await page.locator('[data-assistant-insert]').count(),0);assert.deepEqual(errors,[]);
 });
+
+test('a duplicate wiring plan returns to the shot edit on its owning assistant',async t=>{
+    const {page}=await setup(t);
+    const ids=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false}),other=createPromptNode(0,300,{select:false});
+        owner.label=other.label='创作助手';other.agentDraft={state:'PLANNING',goal:'旧计划'};
+        const text=createPromptNode(420,0,{select:false}),image=createNode(840,0,[],{generationKind:'image',select:false});
+        for(const n of [text,image])n.agentOwner=owner.id;
+        connectInputNode(text.id,image.id);
+        Object.assign(canvas.connections.find(e=>e.from===text.id&&e.to===image.id),{source_port:'text_out',target_port:'prompt'});
+        owner.agentFrame=ShadoxAICanvasFrames.create([text.id,image.id],{select:false}).id;
+        clearSelection();return {owner:owner.id,text:text.id,image:image.id};
+    });
+    const service=await textService(page,[
+        JSON.stringify([{tool:'connect_nodes',args:{source_id:ids.text,target_id:ids.image,source_port:'text_out',target_port:'prompt'}}]),
+        JSON.stringify([{tool:'update_node',args:{node_id:ids.image,prompt:'海岸出现怪兽'}}])
+    ]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('海岸出现怪兽');await page.locator('[data-assistant-send]').click();
+    await page.waitForFunction(id=>nodes.find(n=>n.id===id).agentDraft?.state==='WAITING_APPROVAL',ids.owner);
+    assert.match(service.calls[1].agent_rounds[0][0].output,/already_connected/);
+    assert.deepEqual(await page.evaluate(id=>nodes.find(n=>n.id===id).agentDraft.calls.map(c=>c.tool),ids.owner),['update_node']);
+});
+
+test('moving the sibling video during planning preserves the image-only approval',async t=>{
+    const {page}=await setup(t);
+    const imageId=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0),image=createNode(400,0,[],{select:false,generationKind:'image'}),video=createNode(800,0,[],{select:false,generationKind:'video'});
+        owner.label='创作助手';image.agentOwner=video.agentOwner=owner.id;
+        clearSelection();return image.id;
+    });
+    const service=await textService(page,[JSON.stringify([{tool:'batch_run_subgraph',args:{root_node_ids:[imageId],target_node_ids:[imageId]}}])],{held:true});
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('先实现图片分镜');await page.locator('[data-assistant-send]').click();
+    await service.polling;
+    const moveMatches=await page.evaluate(()=>{
+        const owner=nodes.find(n=>n.agentDraft),video=nodes.find(n=>n.generationKind==='video');
+        video.x+=8;video.y-=31;
+        return CanvasAgentContext.matchesBaseline(owner.agentDraft.baseline,owner,[{tool:'move_node',args:{node_id:video.id}}]);
+    });
+    assert.equal(moveMatches,false);service.release();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    assert.equal(service.calls.length,1);
+});
