@@ -40,7 +40,7 @@ const CanvasAgentContext=(()=>{
     }
     function message(owner,goal){
         const context=read(owner);
-        const envelope={goal,context};if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
+        const envelope={goal,context,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
         let text=JSON.stringify(envelope);
         if(text.length<=48000)return text;
         context.totals={nodes:context.index.length,details:context.nodes.length,edges:context.edges.length};
@@ -62,9 +62,14 @@ const CanvasAgentContext=(()=>{
     }
     function baseline(owner){
         const {revision,index,...context}=read(owner);
-        context.inputs=references(owner).map(n=>({id:n.id,prompt:n.text||n.promptDraftText||'',settings:n.runSettings,
-            media:(n.images||[]).map(m=>m.url)}));
+        context.leaseEpoch=window.MemberCanvasEdit?.active?.lease?.epoch;
+        context.edges=context.edges.map(e=>({...e}));
+        context.inputs=references(owner).map(n=>({id:n.id,prompt:n.text||n.promptDraftText||'',settings:structuredClone(n.runSettings),
+            media:(n.images||[]).map(m=>m.media_asset_id||assetIdentity(m.url))}));
         return context;
+    }
+    function assetIdentity(url){
+        return typeof url==='string'?(url.match(/^\/(?:assets\/cloud|api\/media)\/(ast_[a-zA-Z0-9_-]+)(?:\/|$)/)?.[1]||url):url;
     }
     function same(left,right){
         if(left===right)return true;
@@ -78,17 +83,34 @@ const CanvasAgentContext=(()=>{
         const fields=keys(left);
         return fields.length===keys(right).length&&fields.every(key=>same(left[key],right[key]));
     }
-    function matchesBaseline(saved,owner,calls=[]){
-        if(!saved)return false;
-        const current=baseline(owner);
-        const moved=new Set(calls.filter(c=>c.tool==='move_node').map(c=>c.args.node_id));
-        const inputs=context=>({...context,nodes:context.nodes.map(node=>{
-            if(moved.has(node.id))return node;
-            const {position,size,...input}=node;
-            return input;
-        })});
-        return same(inputs(saved),inputs(current));
+    function baselineChange(saved,owner,calls=[]){
+        if(!saved)return '规划上下文已变化';
+        const current=baseline(owner),ids=new Set(),moved=new Set();
+        if(saved.leaseEpoch!==undefined&&saved.leaseEpoch!==current.leaseEpoch)return '编辑权已变化';
+        for(const {tool,args} of calls){
+            for(const id of [args.node_id,args.source_id,args.target_id,...(args.root_node_ids||[]),...(args.target_node_ids||[])])if(saved.inputs.some(n=>n.id===id))ids.add(id);
+            if(tool==='move_node')moved.add(args.node_id);
+        }
+        if(owner.agentDraft?.targetId)ids.add(owner.agentDraft.targetId);
+        if(!ids.size)for(const n of saved.inputs)ids.add(n.id);
+        const relevant=e=>ids.has(e.to);
+        const topology=context=>context.edges.filter(relevant).map(({from,to,kind,source_port,target_port})=>({from,to,kind,source_port,target_port}));
+        const before=topology(saved),after=topology(current);
+        if(!same(before,after))return '目标镜头的参考连线已更换';
+        for(const edge of before)ids.add(edge.from);
+        for(const id of ids){
+            const old=saved.inputs.find(n=>n.id===id),now=current.inputs.find(n=>n.id===id);
+            const node=current.nodes.find(n=>n.id===id),label=node?.title||id;
+            if(!old||!now)return label+' 已移除或不在当前分镜';
+            if(!same(old.media.map(assetIdentity),now.media))return label+' 参考素材已更换';
+            if(old.prompt!==now.prompt)return label+' 提示词已修改';
+            if(!same(old.settings,now.settings))return label+' 模型或参数已修改';
+            const original=saved.nodes.find(n=>n.id===id);
+            if(moved.has(id)&&(!same(original?.position,node?.position)||!same(original?.size,node?.size)))return label+' 布局已改变';
+        }
+        return '';
     }
+    const matchesBaseline=(saved,owner,calls)=>!baselineChange(saved,owner,calls);
     const readers={
         get_canvas(owner){const {canvas_id,revision,workspace_id,index}=read(owner);return {canvas_id,revision,workspace_id,index};},
         get_node_detail(owner,args){
@@ -123,5 +145,5 @@ const CanvasAgentContext=(()=>{
                 status:'WAITING_APPROVAL',retry_policy:'inspect_before_retry'};
         });
     }
-    return {loadModels,modelSchema,references,read,message,baseline,matchesBaseline,same,steps,readers};
+    return {loadModels,modelSchema,references,read,message,baseline,baselineChange,matchesBaseline,same,steps,readers};
 })();

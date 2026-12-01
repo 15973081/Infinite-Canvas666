@@ -13,8 +13,38 @@
         if(seen.has(node.id))return {x:Number(node.x)||0,y:Number(node.y)||0,width:Number(node.w)||240,height:Number(node.h)||160};
         graph||=index();const children=graph.children.get(node.id)||[];if(!children.length)return {x:Number(node.x)||0,y:Number(node.y)||0,width:Number(node.w)||240,height:Number(node.h)||160};
         seen.add(node.id);const boxes=children.map(child=>isFrame(child)?rect(child,seen,graph,unfrozen):nodeRect(child));seen.delete(node.id);
-        const x=Math.min(...boxes.map(box=>box.x))-20,y=Math.min(...boxes.map(box=>box.y))-(Number(node.framePaddingTop)||20);
-        return {x,y,width:Math.max(...boxes.map(box=>box.x+box.width))+20-x,height:Math.max(...boxes.map(box=>box.y+box.height))+20-y};
+        const padding=node.framePadding||20,x=Math.min(...boxes.map(box=>box.x))-padding,y=Math.min(...boxes.map(box=>box.y))-(node.framePadding||Number(node.framePaddingTop)||20);
+        return {x,y,width:Math.max(...boxes.map(box=>box.x+box.width))+padding-x,height:Math.max(...boxes.map(box=>box.y+box.height))+padding-y};
+    }
+    function place(box,obstacles){
+        for(const other of obstacles.map(nodeRect).sort((a,b)=>a.y-b.y)){
+            if(box.x<other.x+other.width+40&&box.x+box.width+40>other.x&&box.y<other.y+other.height+40&&box.y+box.height+40>other.y)box.y=other.y+other.height+48;
+        }
+        return box;
+    }
+    function versions(source){return nodes.filter(n=>n.segmentReshoot?.source?.nodeId===source.id||n.agentVersionOf===source.id);}
+    function arrangeVersions(source,expanded=false,active=null){
+        const group=versions(source),origin=nodeRect(source);
+        const folded=group.length>1&&!expanded;
+        const heights=group.map(n=>folded?38:imageLayout(n.images||[],nodeScale(n),n).height);
+        const gap=folded?0:24;
+        const below=group.every(n=>n.agentVersionOf===source.id);
+        const box=place({x:below?origin.x:origin.x+origin.width+140,y:below?origin.y+origin.height+48:origin.y,width:Math.max(...group.map(n=>nodeRect(n).width)),height:heights.reduce((a,b)=>a+b,0)+gap*(group.length-1)},
+            nodes.filter(n=>!isFrame(n)&&!group.includes(n)));
+        let y=box.y;
+        group.forEach((n,i)=>{n.x=box.x;n.y=y;n.drawerFolded=folded;n.drawerVersion=group.length>1;n.drawerActive=expanded&&n===active;n.frameId=source.frameId;y+=heights[i]+gap;});
+        if(active)smartSelection.createdNode(active.id);
+        const frame=nodes.find(n=>n.id===source.frameId);if(frame)fitStoryboard(frame);
+    }
+    document.addEventListener('click',event=>{
+        const button=event.target.closest?.('[data-reshoot-version]');if(!button||isSmartCanvasLocked())return;
+        const node=nodes.find(n=>n.id===button.dataset.reshootVersion),source=nodes.find(n=>n.id===(node?.agentVersionOf||node?.segmentReshoot?.source?.nodeId));
+        if(source){event.stopPropagation();pushUndo();arrangeVersions(source,node.drawerFolded||!node.drawerActive,node);render();scheduleSave();}
+    },true);
+    function fitStoryboard(frame){
+        frame.framePadding=32;
+        const bounds=rect(frame,new Set(),null,true);
+        Object.assign(frame,{x:bounds.x,y:bounds.y,w:bounds.width,h:bounds.height});
     }
     function create(ids,{label='分组',skipUndo=false,select=true,deferRender=false,paddingTop=20,allowGrouped=false,allowSingle=false}={}){
         if(isSmartCanvasLocked())return null;
@@ -106,5 +136,5 @@
         discardPendingUndo();clearDropHighlight();document.body.classList.remove('smart-node-drag');if(canvas===previous.originCanvas)render();
     }
     window.addEventListener('mousemove',()=>cancelFrameGesture(),true);window.addEventListener('mouseup',()=>cancelFrameGesture(),true);window.addEventListener('pagehide',()=>cancelFrameGesture(true));
-    window.ShadoxAICanvasFrames=Object.freeze({isFrame,rect,expand,create,ungroup,deletionIds,remapReferences,render:renderFrame,bind,ancestors,updateElements,layoutAndGroup,prepareDrag,previewDrag,reconcileDrag});
+    window.ShadoxAICanvasFrames=Object.freeze({isFrame,rect,place,fitStoryboard,arrangeVersions,expand,create,ungroup,deletionIds,remapReferences,render:renderFrame,bind,ancestors,updateElements,layoutAndGroup,prepareDrag,previewDrag,reconcileDrag});
 })();

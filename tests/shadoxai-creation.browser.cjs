@@ -217,8 +217,8 @@ test('assistant plans connected storyboard lanes and keeps paid media behind the
     await page.locator('[data-agent-apply]').click();
     await page.waitForFunction(()=>nodes.filter(n=>n.agentOwner).length===3);
     assert.equal(service.calls[0].agent_plan,true);
-    const graph=await page.evaluate(()=>({positions:nodes.filter(n=>n.agentOwner).map(n=>[n.x,n.y]),edges:canvas.connections.filter(e=>e.kind==='input').length}));
-    assert.equal(graph.edges,2);assert.equal(graph.positions[2][0]-graph.positions[0][0],760);
+    const graph=await page.evaluate(()=>({positions:nodes.filter(n=>n.agentOwner).map(n=>[n.x,n.y,nodeRect(n).width]),edges:canvas.connections.filter(e=>e.kind==='input').length}));
+    assert.equal(graph.edges,2);for(const i of [1,2])assert.equal(graph.positions[i][0]-graph.positions[i-1][0]-graph.positions[i-1][2],140);
     assert.deepEqual(errors,[]);
 });
 test('Agent reads the active catalog and topology, validates model settings and permits image-to-image before fan-out',async t=>{
@@ -322,7 +322,7 @@ test('missing second planning round resumes its original ID after saved asset me
         owner.agentDraft.baseline.nodes.find(n=>n.id===img.id).media[0].media_asset_id=asset;
     },id);
     await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
-    await page.getByRole('button',{name:'查询规划任务',exact:true}).click();
+    await page.getByRole('button',{name:'恢复原计划',exact:true}).click();
     await page.getByRole('button',{name:'继续原规划',exact:true}).waitFor();assert.equal(service.calls.length,0);
     await page.getByRole('button',{name:'继续原规划',exact:true}).click();
     await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='COMPLETED'));
@@ -531,6 +531,26 @@ test('a duplicate wiring plan returns to the shot edit on its owning assistant',
     assert.deepEqual(await page.evaluate(id=>nodes.find(n=>n.id===id).agentDraft.calls.map(c=>c.tool),ids.owner),['update_node']);
 });
 
+test('two consecutive duplicate wiring rounds finish with a clarification',async t=>{
+    const {page}=await setup(t);
+    const args=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false}),script=createPromptNode(420,0,{select:false});
+        owner.label='创作助手';
+        const image=createNode(840,0,[],{generationKind:'image',select:false});
+        script.agentOwner=image.agentOwner=owner.id;
+        connectInputNode(script.id,image.id);
+        Object.assign(canvas.connections.find(e=>e.from===script.id&&e.to===image.id),{source_port:'text_out',target_port:'prompt'});
+        clearSelection();
+        return {source_id:script.id,source_port:'text_out',target_id:image.id,target_port:'prompt'};
+    });
+    const reply=JSON.stringify([{tool:'connect_nodes',args}]);
+    const service=await textService(page,[reply,reply]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('连接画面');await page.locator('[data-assistant-send]').click();
+    await page.getByText('这些连线已经存在。请指定要修改的镜头和画面内容。',{exact:true}).waitFor();
+    assert.equal(service.calls.length,2);
+});
+
 test('moving the sibling video during planning preserves the image-only approval',async t=>{
     const {page}=await setup(t);
     const imageId=await page.evaluate(()=>{
@@ -550,4 +570,51 @@ test('moving the sibling video during planning preserves the image-only approval
     assert.equal(moveMatches,false);service.release();
     await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
     assert.equal(service.calls.length,1);
+});
+
+test('reshoot drawer reserves a clear column and fits all versions inside the shot frame',async t=>{
+    const {page}=await setup(t);
+    const metrics=await page.evaluate(()=>{
+        const source=createNode(800,300,[],{select:false,generationKind:'video'}),still=createNode(400,300,[],{select:false,generationKind:'image'}),script=createPromptNode(0,300,{select:false});
+        const frame=ShadoxAICanvasFrames.create([script.id,still.id,source.id],{select:false});
+        const origin=nodeRect(source),x=source.x+origin.width+140;
+        const blocker=createPromptNode(x,300,{select:false});
+        const group=[1,2,3].map(i=>{const n=createNode(x,300,[],{select:false,generationKind:'video'});n.segmentReshoot={schemaVersion:1,source:{nodeId:source.id}};return n;});
+        ShadoxAICanvasFrames.arrangeVersions(source);const folded=group.map(n=>({...nodeRect(n)}));
+        ShadoxAICanvasFrames.arrangeVersions(source,true,group[1]);
+        const expanded=group.map(n=>({...nodeRect(n)})),bounds=ShadoxAICanvasFrames.rect(frame);
+        return {x,folded,expanded,bottom:blocker.y+nodeRect(blocker).height,bounds};
+    });
+    assert.ok(metrics.folded[0].y>=metrics.bottom+48);
+    for(const [i,r] of metrics.folded.entries()){assert.equal(r.x,metrics.x);assert.equal(r.height,38);if(i)assert.equal(r.y-metrics.folded[i-1].y,38);}
+    for(const [i,r] of metrics.expanded.entries()){
+        if(i)assert.equal(r.y-metrics.expanded[i-1].y-metrics.expanded[i-1].height,24);
+        assert.ok(r.x+r.width<=metrics.bounds.x+metrics.bounds.width-32&&r.y+r.height<=metrics.bounds.y+metrics.bounds.height-32);
+    }
+});
+
+test('image-only clarification retains the sea monster and names changed reference inputs',async t=>{
+    const {page}=await setup(t);
+    const id=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false}),other=createPromptNode(0,300,{select:false});owner.label=other.label='创作助手';
+        for(let row=0;row<3;row++){
+            const name=['雨巷','日出','海岸'][row],text=createPromptNode(100,row*500,{select:false});
+            const img=createNode(500,row*500,[],{select:false,generationKind:'image'}),vid=createNode(900,row*500,[],{select:false,generationKind:'video'});
+            for(const [i,n] of [text,img,vid].entries())Object.assign(n,{agentOwner:owner.id,agentRow:row,agentCol:i,label:'镜头'+(row+1)+'·'+name+' '+['文本','画面','视频'][i]});
+            connectInputNode(text.id,img.id);connectInputNode(img.id,vid.id);
+            if(row===2){window.targetImage=img;window.targetVideo=vid;window.targetInput=text;}
+        }
+        clearSelection();return targetImage.id;
+    });
+    const text='潮水退去，一只怪兽出现在海岸。';
+    await textService(page,[JSON.stringify([{tool:'answer_user',args:{text:'先做图片还是视频？'}}]),JSON.stringify([{tool:'update_node',args:{node_id:id,prompt:text}},{tool:'batch_run_subgraph',args:{root_node_ids:[id],target_node_ids:[id]}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    const input=page.locator('[data-assistant-input]');await input.fill('海岸出现怪兽');await input.press('Enter');await page.getByText('先做图片还是视频？',{exact:true}).waitFor();
+    await input.fill('我想说先实现图片分镜');await input.press('Enter');
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    assert.match(await page.locator('[data-agent-preview]').innerText(),/怪兽/);
+    assert.match(await page.locator('#shadoxaiAssistantPanel header').innerText(),/海岸.*图片/);
+    await page.evaluate(()=>{targetVideo.x+=30;const o=nodes.find(n=>n.agentDraft);if(!CanvasAgentContext.matchesBaseline(o.agentDraft.baseline,o,o.agentDraft.calls))throw Error('视频移动作废了图片计划');targetInput.images=[{kind:'image',url:'/test-image.svg'}];});
+    await page.locator('[data-agent-apply]').click();await page.getByRole('button',{name:'按新输入重新规划'}).waitFor();
+    assert.match(await page.locator('[data-agent-preview]').innerText(),/参考素材已更换/);
 });

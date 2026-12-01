@@ -136,3 +136,6 @@
 
 .assistant-runtime .assistant-icon,.assistant-actions .icon-send {width:14px;height:14px}
 .assistant-actions .icon-stop {width:12px;height:12px}
+
+.reshoot-version-toggle {position:absolute;right:6px;top:6px;z-index:2;max-width:95%;border:1px solid #ffffff12;border-radius:6px;background:#16161a;color:#e4e4e7;cursor:pointer}
+.reshoot-version-slot .reshoot-version-toggle {inset:0;width:100%;max-width:100%;text-align:left;padding-inline:12px}

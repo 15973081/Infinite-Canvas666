@@ -86,6 +86,7 @@
             node.runSettings={...node.runSettings,engine:selected.provider.id==='volcengine'?'volcengine':'api',apiKind:'video',videoProvider:selected.provider.id,videoModel:selected.model,videoTaskMode:'edit',videoDuration:4,videoAspect:'adaptive',videoGenerateAudio:true,videoOutputFormat:'mp4',count:1};
             const resolutions=smartVideoResolutions(node.runSettings);node.runSettings.videoResolution=resolutions.includes('720p')?'720p':resolutions[0]||'';
             node.segmentReshoot={schemaVersion:1,source:{nodeId:id,url:media.url,media:{...media},identity:key,duration:seconds},startSec:0,endSec:4,prompt:''};
+            ShadoxAICanvasFrames.arrangeVersions(source);
             canvas.connections.push({from:id,to:node.id,kind:'input'});render();scheduleSave();await open(node);
         }catch(error){toast(error.message||'创建片段重拍节点失败');}finally{creating.delete(creationKey);}
     }

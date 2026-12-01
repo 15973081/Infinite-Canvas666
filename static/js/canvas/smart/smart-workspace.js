@@ -690,7 +690,10 @@ function renderSmartNodeHtml(node){
     const isPending = ((pendingCount || isQueued) && imgs.length === 0);
     const singleMediaKind = imgs.length === 1 ? mediaKindForItem(imgs[0]) : isSmartVideoAssetNode(node)?'video':'';
     const body = nodeBodyHtml(node, layout);
+    const versionButton=node.drawerVersion?`<button type="button" class="reshoot-version-toggle" data-reshoot-version="${escapeAttr(node.id)}" aria-expanded="${!node.drawerFolded}">${escapeHtml(node.label)} · ${node.drawerFolded?'展开':node.drawerActive?'收起':'选中'}</button>`:'';
+    if(node.drawerFolded)return `<div class="image-node reshoot-version-slot" data-id="${escapeAttr(node.id)}" style="left:${node.x}px;top:${node.y}px;width:${layout.width}px;height:38px">${versionButton}</div>`;
     return `<div class="image-node ${isEmpty ? 'empty-node' : ''} ${generationKind ? 'generation-node' : ''} ${recoveryOnly ? 'task-recovery-node' : ''} ${isGroup ? 'group-node' : ''} ${isHistory ? 'history-group-node' : ''} ${isPrompt ? 'prompt-smart-node' : ''} ${faceVerified ? 'face-verified' : ''} ${faceVerifying ? 'face-verifying' : ''} ${isNodeSelected(node.id) ? 'selected' : ''} ${smartSelection.nodeId===node.id?'active-node':''} ${(dragState?.groupIds?.includes(node.id) || dragState?.id === node.id) ? 'dragging' : ''} ${node.running || node.agentState==='running' ? 'node-running' : ''} ${isPending ? 'node-pending' : ''}" data-id="${escapeHtml(node.id)}" style="--node-layer:${smartSelection.layer(node.id)};left:${node.x || 0}px;top:${node.y || 0}px;width:${layout.width}px;height:${layout.height}px">
+        ${versionButton}
         ${!isPrompt ? shadoxaiNodeCaption(node,singleMediaKind==='audio'?'audio':generationKind==='video'||singleMediaKind==='video'?'video':'image',node.localDepth?'视频生成节点-深度':generationKind?generationTitle:singleMediaKind==='video'?'视频节点':singleMediaKind==='audio'?'音频节点':'图像节点') : ''}
         ${isPrompt ? shadoxaiNodeCaption(node,'text','文本生成节点') : ''}
         ${smartNodeToolbarHtml(node)}
@@ -4624,7 +4627,7 @@ function createSmartWorkspaceView(){
         if(cached) return cached;
         if(window.ShadoxAICanvasFrames?.isFrame(node)){const rect=window.ShadoxAICanvasFrames.rect(node);smartComputationContext?.rects.set(node,rect);return rect;}
         const layout = imageLayout(node.images || [], nodeScale(node), node);
-        const rect = {x:node.x || 0, y:node.y || 0, width:layout.width, height:layout.height};
+        const rect = {x:node.x || 0, y:node.y || 0, width:layout.width, height:node.drawerFolded?38:layout.height};
         smartComputationContext?.rects.set(node, rect);
         return rect;
     }

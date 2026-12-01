@@ -25,13 +25,14 @@ const CanvasAgentTools=(()=>{
         }
         const moves=[],queries=[],creates=[],edges=[],updates=[],inspections=[],slots=new Set(members.filter(n=>!removed.has(n.id)).map(n=>n.agentRow+':'+n.agentCol));
         const rootsToInclude=new Map();
+        const edgeResults=new Map();
         let selection=null;
         for(const {tool,args:a} of calls){
             if(tool!=='create_node')continue;
             if(!Object.hasOwn(columns,a.type)||typeof a.temp_id!=='string'||!a.temp_id||sources.has(a.temp_id)||typeof a.prompt!=='string'||!a.prompt.trim()||
                typeof a.title!=='string'||!Number.isSafeInteger(a.lane_row)||a.lane_row<0||!Number.isSafeInteger(a.stage_col)||a.stage_col<0)throw Error('分镜节点类型、位置或编号无效');
             const slot=a.lane_row+':'+a.stage_col;
-            if(slots.has(slot))throw Error('分镜位置已使用，请修改已有节点');
+            if(slots.has(slot)&&!members.some(n=>n.agentRow===a.lane_row&&n.agentCol===a.stage_col&&n.generationKind===a.type))throw Error('分镜位置已使用，请修改已有节点');
             slots.add(slot);creates.push(a);
             const item={id:a.temp_id,type:a.type==='text'?'smart-prompt':'smart-image',generationKind:a.type,agentCol:a.stage_col};
             objects.set(a.temp_id,item);sources.set(a.temp_id,item);
@@ -49,6 +50,8 @@ const CanvasAgentTools=(()=>{
                 if(!objects.has(a.node_id)||!Number.isFinite(a.x)||!Number.isFinite(a.y))throw Error('移动目标或坐标无效');
                 moves.push(a);
             }else if(tool==='connect_nodes'){
+                const existing=canvas.connections.find(e=>e.kind==='input'&&e.from===a.source_id&&e.to===a.target_id&&e.source_port===a.source_port&&e.target_port===a.target_port);
+                if(existing&&!detached.includes(existing)){edgeResults.set(a,{edge_id:a.source_id+'->'+a.target_id,status:'already_connected'});continue;}
                 // Asset discovery covers every image on the active canvas.
                 if(!sources.has(a.source_id)){
                     const asset=nodes.find(n=>n.id===a.source_id&&n.images?.some(m=>mediaKindForItem(m)==='image'));
@@ -114,6 +117,11 @@ const CanvasAgentTools=(()=>{
                 if(params.aspect_ratio&&schema.aspect_ratio?.length&&!schema.aspect_ratio.includes(params.aspect_ratio))throw Error('所选模型不支持此画幅');
             }
         }
+        if(edgeResults.size===calls.length){
+            const duplicateEdges=[...edgeResults.values()];
+            if(!previewOnly)owner.agentObservations={edges:duplicateEdges};
+            return duplicateEdges;
+        }
         if(previewOnly)return;
         if(queries.length===calls.length){
             owner.agentObservations={queries};return;
@@ -160,6 +168,8 @@ const CanvasAgentTools=(()=>{
             const opts={select:false,skipUndo:true,deferRender:true};
             const n=a.type==='text'?createPromptNode(x,y,opts):createNode(x,y,[],{...opts,generationKind:a.type});
             Object.assign(n,{label:a.title,agentOwner:owner.id,agentRow:a.lane_row,agentCol:a.stage_col});
+            const primary=members.find(m=>!m.agentVersionOf&&m.agentRow===a.lane_row&&m.agentCol===a.stage_col&&m.generationKind===a.type);
+            if(primary)n.agentVersionOf=primary.id;
             configure(n,a);created.push(n);objects.set(a.temp_id,n);sources.set(a.temp_id,n);
         }
         if(created.length){
@@ -171,15 +181,20 @@ const CanvasAgentTools=(()=>{
                 bottom=Math.max(...lane.map(n=>{const rect=nodeRect(n);return rect.y+rect.height+40;}));
             }
         }
-        // Extend an existing shot from its actual frame, including manually positioned artwork.
-        for(const edge of edges.filter(e=>e.target_port==='start_frame'||(e.target_port==='image_ref'&&objects.get(e.target_id)?.generationKind==='video'))){
-            const source=sources.get(edge.source_id),target=objects.get(edge.target_id);
-            if(!created.includes(source)&&created.includes(target)){
-                const rect=nodeRect(source);
-                target.x=rect.x+rect.width+140;target.y=rect.y;
+        for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
+        const pending=new Set(created),occupied=nodes.filter(n=>!pending.has(n)&&!ShadoxAICanvasFrames.isFrame(n));
+        while(pending.size){
+            for(const target of pending){
+                const upstream=edges.filter(e=>objects.get(e.target_id)===target).map(e=>sources.get(e.source_id));
+                if(upstream.some(n=>pending.has(n)))continue;
+                if(upstream.length){
+                    target.x=Math.max(...upstream.map(n=>n.x+nodeRect(n).width+140));
+                    target.y=Math.max(target.y,...upstream.map(n=>n.y));
+                }
+                const box=ShadoxAICanvasFrames.place({...nodeRect(target),x:target.x,y:target.y},occupied);
+                target.y=box.y;occupied.push(target);pending.delete(target);
             }
         }
-        for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
         for(const a of updates)configure(objects.get(a.node_id),a);
         for(const a of edges.sort((a,b)=>Number(a.target_port==='end_frame')-Number(b.target_port==='end_frame'))){
             const from=sources.get(a.source_id),to=objects.get(a.target_id);
@@ -212,6 +227,17 @@ const CanvasAgentTools=(()=>{
                 frame=ShadoxAICanvasFrames.create(group.map(n=>n.id),{label:'分镜出片',skipUndo:true,select:false,allowSingle:true});
                 if(frame)owner.agentFrame=frame.id;
             }
+            for(const target of created){
+                const parent=edges.filter(e=>objects.get(e.target_id)===target).map(e=>sources.get(e.source_id))
+                    .find(n=>n.agentOwner===owner.id&&n.frameId&&n.frameId!==frame?.id);
+                if(parent)target.frameId=parent.frameId;
+            }
+            for(const id of new Set(created.map(n=>n.agentVersionOf).filter(Boolean)))ShadoxAICanvasFrames.arrangeVersions(objects.get(id));
+            for(const id of new Set(created.map(n=>n.frameId))){
+                const parent=nodes.find(n=>n.id===id);
+                if(parent&&parent!==frame)ShadoxAICanvasFrames.fitStoryboard(parent);
+            }
+            if(frame)ShadoxAICanvasFrames.fitStoryboard(frame);
             render();
             const before=world.style.transform;
             fitAllNodesViewport(created,80);
@@ -222,7 +248,7 @@ const CanvasAgentTools=(()=>{
         if(moves.length)render();
         const mapIds=ids=>ids.map(id=>objects.get(id).id);
         owner.agentRange=selection?{roots:mapIds(selection.root_node_ids),targets:mapIds(selection.target_node_ids)}:null;
-        owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:edges.map(e=>({edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'})),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
+        owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
         return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
     return {apply,describe};
