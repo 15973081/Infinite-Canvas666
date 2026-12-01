@@ -50,11 +50,38 @@
         const incomingNodes=resources.map(entry=>({id:entry.id,type:entry.kind,data:{label:entry.name,text:entry.text,duration:entry.media?.duration,url:entry.media?.url,thumbnailUrl:entry.kind==='image'?smartMediaPreviewUrl(entry.media,256):undefined,poster:entry.kind==='video'?shadoxaiMediaPoster(entry.media):undefined}}));
         return {entries,resources,byId,mentions,incomingNodes};
     }
+    function imageReferenceMode(node,config=smartSettingsForNode(node)){
+        const mode=ShadoxAIVideoModes.selected(config);
+        return node.generationKind==='video'&&!node.segmentReshoot&&(mode==='referToVideo'||mode==='auto'&&!config.videoUseFrameRoles);
+    }
+    function referencePrompt(value,mentions,{defaultReferences=false,format=m=>`%%@[${m.tokenTitle}][image][${m.index}](${m.id})%%`}={}){
+        const images=mentions.filter(m=>m.type==='image');
+        if(!images.length)return value;
+        const prefix=/^\s*(?:以|将|把)?(?:这张|该)?(?:参考图(?:片)?|输入图(?:片)?|图片)(?:作为|用作|为|作)首帧\s*[:：，,。]?\s*/;
+        const legacy=prefix.test(value);
+        const inline=/%%@\[([^\]]*)\]\[(text|image|audio|video)\]\[(\d+)\]\(([^)]+)\)%%|@图片(\d+)/g;
+        const bound=match=>match[5]?images.find(m=>m.index===Number(match[5])-1):match[2]==='image'&&images.find(m=>m.id===match[4]);
+        let body=value.replace(prefix,'');
+        const split=body.lastIndexOf('\n');
+        if(split>=0){
+            const line=body.slice(split+1).trim(),content=body.slice(0,split);
+            const tail=[...line.matchAll(inline)].map(bound),used=[...content.matchAll(inline)].map(bound);
+            if(tail.length&&!line.replace(inline,'').trim()&&tail.every(m=>m&&(legacy||defaultReferences&&!used.length||used.includes(m))))body=content.trimEnd();
+        }
+        const prefixReferences=legacy||(defaultReferences&&body.trim()&&![...body.matchAll(inline)].some(bound));
+        body=body.replace(inline,(raw,...args)=>{
+            const image=bound([raw,...args]);
+            return image?format(image):raw;
+        });
+        return prefixReferences?'参考'+images.map(format).join('、')+'，'+body:body;
+    }
     function validate(node,current=plan(node)){
         const invalid=[];
-        let prompt=ShadoxAIPromptTokens.compile(window.ShadoxAISubjects?ShadoxAISubjects.compile(node,current):String(data(node).prompt||'')).replace(token,(_value,_title,kind,_index,id)=>{
+        const referenceMode=imageReferenceMode(node);
+        const raw=window.ShadoxAISubjects?ShadoxAISubjects.compile(node,current):String(data(node).prompt||'');
+        let prompt=ShadoxAIPromptTokens.compile(referenceMode?referencePrompt(raw,current.mentions,{defaultReferences:!!node.agentOwner&&!node.nativePrompt}):raw).replace(token,(_value,_title,kind,_index,id)=>{
             const entry=current.byId.get(id);if(!entry||entry.kind!==kind){invalid.push(id);return '';}
-            return entry.alias;
+            return referenceMode&&kind==='image'?'@'+entry.alias:entry.alias;
         });
         if(invalid.length||/%%@\[/.test(prompt))throw new Error('提示词中存在失效参考，请重新选择或移除引用');
         return [...current.entries.filter(entry=>entry.kind==='text').map(entry=>entry.alias+'：'+entry.text),prompt.trim()||(node.segmentReshoot?'保留原画面、人物、声音及镜头运动，不改变内容。':'')].filter(Boolean).join('\n\n');
@@ -145,5 +172,5 @@
         return [...selected];
     }
     function project(documentNodes){for(const node of documentNodes)if(node.segmentReshoot?.schemaVersion===1||node.nativePrompt?.schemaVersion===1)setPrompt(node,data(node).prompt||'');}
-    window.ShadoxAIReshootReferences=Object.freeze({data,plan,validate,request,signature,setPrompt,captureComposer,remap,connect,addAsset,remove,expandHidden,project});
+    window.ShadoxAIReshootReferences=Object.freeze({data,plan,imageReferenceMode,referencePrompt,validate,request,signature,setPrompt,captureComposer,remap,connect,addAsset,remove,expandHidden,project});
 })();

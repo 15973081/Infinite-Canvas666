@@ -117,7 +117,7 @@ test('native at picker connects a canvas image and a removed connection blocks t
     await page.waitForFunction(()=>promptNode.nativePrompt?.prompt.includes('[image]'));
     assert.equal(await page.locator('.shadoxai-native-prompt [data-editor-node-type=at-mention]').count(),1);
     const request=await page.evaluate(()=>buildPromptRequest(promptNode));assert.equal(request.refs.length,1);assert.match(request.prompt,/图片1/);assert.ok(!request.prompt.includes('%%@['));
-    await page.evaluate(()=>{canvas.connections=canvas.connections.filter(edge=>edge.to!==promptNode.id);render();});await page.evaluate(()=>runGeneration());assert.equal(calls.length,0);assert.ok(await page.locator('.toast').filter({hasText:'失效参考'}).count());assert.deepEqual(errors,[]);
+    await page.evaluate(()=>{canvas.connections=canvas.connections.filter(edge=>edge.to!==promptNode.id);render();});await page.evaluate(()=>runGeneration());assert.equal(calls.length,0);await page.locator('.canvas-toast').filter({hasText:'失效参考'}).waitFor();assert.deepEqual(errors,[]);
 });
 
 test('video at picker connects a video and its mention compiles to the submitted reference',async t=>{
@@ -196,4 +196,33 @@ test('native image camera stays in a narrow viewport and Escape preserves its pr
     await page.screenshot({path:'.local/shadoxai-native-prompt-mobile.png'});
     await page.getByRole('button',{name:'相机',exact:true}).click();const panel=page.getByRole('dialog');await panel.waitFor();const bounds=await panel.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=390);
     await panel.screenshot({path:'.local/shadoxai-native-camera-mobile.png'});await page.keyboard.press('Escape');await panel.waitFor({state:'detached'});assert.equal(await page.getByRole('textbox',{name:'生成提示词',exact:true}).innerText(),'移动屏幕草稿');assert.deepEqual(errors,[]);
+});
+
+test('video reference prose binds inline image chips and sends their ordered aliases',async t=>{
+    const {page}=await setup(t,'video');
+    const result=await page.evaluate(async()=>{
+        const source=createNode(0,0,[{kind:'image',url:'/test-image.svg',name:'浪花.png'}],{select:false});
+        connectInputNode(source.id,promptNode.id);promptNode.runSettings.videoReferenceMode='referToVideo';
+        const refs=ShadoxAIReshootReferences,current=refs.plan(promptNode),m=current.mentions.find(x=>x.type==='image');
+        const chip=`%%@[${m.tokenTitle}][image][${m.index}](${m.id})%%`;
+        promptNode.nativePrompt={schemaVersion:1,prompt:'以参考图为首帧：海浪从远处推进。\n'+chip,subjects:[]};
+        await ShadoxAINativePrompt.sync();
+        const body=buildPromptRequest(promptNode);
+        const preview=await runApiVideoGeneration(body.prompt,body.refs,promptNode.runSettings,null,{preview:true});
+        const multi=[m,{...m,id:'second',index:1}];
+        const legacy={...promptNode,nativePrompt:undefined,agentOwner:'director',promptDraftText:'海浪从远处推进。',promptDraftHtml:'海浪从远处推进。'};
+        const batchPrompt=buildPromptRequestForNode(legacy,null).prompt;
+        return {batchPrompt,prompt:preview.prompt,role:preview.images[0].role,url:preview.images[0].url,
+            multi:refs.referencePrompt('参考@图片2的光线，保留@图片1的构图。',multi),
+            explicit:refs.imageReferenceMode(promptNode,{videoReferenceMode:'imageToVideo'})};
+    });
+    assert.equal(result.prompt,'参考@图片1，海浪从远处推进。');
+    assert.equal(result.batchPrompt,result.prompt);
+    assert.equal(result.role,'reference_image');assert.equal(result.url,'/test-image.svg');
+    assert.match(result.multi,/^参考%%@.*\(second\)%%的光线，保留%%@/);
+    assert.equal(result.explicit,false);
+    const editor=page.locator('.shadoxai-native-prompt [role=textbox]');
+    assert.match(await editor.innerText(),/参考.*图片1.*海浪从远处推进。/s);
+    assert.doesNotMatch(await editor.innerText(),/首帧/);
+    assert.equal(await editor.locator('[data-editor-node-type=at-mention]').count(),1);
 });

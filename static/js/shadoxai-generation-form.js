@@ -14,7 +14,7 @@
             return {nodes:[{id:node.id,type:smartSettingsForNode(node).apiKind==='video'?'video-gen':'image-gen',position:{x:node.x,y:node.y},data:{params:values}},...refs],edges:refs.map(source=>({id:source.id+'->'+node.id,source:source.id,target:node.id}))};
         }
         function data(){
-            const base=parameters.formData(node,definitions),refs=plan();base.value.prompt=raw();
+            const base=parameters.formData(node,definitions),refs=plan();base.value.prompt=ShadoxAIReshootReferences.imageReferenceMode(node)?ShadoxAIReshootReferences.referencePrompt(raw(),refs.mentions,{defaultReferences:!!node.agentOwner&&!node.nativePrompt}):raw();
             const [providerValue]=JSON.parse(base.value.model),available=base.modelOptions.filter(option=>!option.disabled);
             const providerOptions=apiProviders.filter(provider=>available.some(option=>JSON.parse(option.value)[0]===provider.id)).map(provider=>({value:provider.id,label:provider.name||provider.id}));
             base.providerValue=providerValue;base.providerOptions=providerOptions;

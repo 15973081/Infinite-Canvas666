@@ -1069,7 +1069,16 @@ function buildPromptRequest(node, overrideDefaultImages=null, consumeDefault=fal
         const base = Array.isArray(overrideDefaultImages) ? overrideDefaultImages : defaultReferenceImagesFor(node, consumeDefault, ctx);
         const plan = smartMediaReferencePlan(node, base, parts);
         if(plan.invalid.length) throw new Error('存在失效的素材引用，请重新选择：' + plan.invalid.map(ref => ref.name || '素材').join('、'));
-        const body = parts.map(part => part.type === 'text' ? part.text : plan.aliases.get(smartMediaRefKey(part)) || '').join('');
+        const referenceMode=window.ShadoxAIReshootReferences?.imageReferenceMode(node,settings);
+        let body=parts.map(part=>{
+            if(part.type==='text')return part.text;
+            const alias=plan.aliases.get(smartMediaRefKey(part))||'';
+            return referenceMode&&alias.startsWith('图片')?'@'+alias:alias;
+        }).join('');
+        if(referenceMode){
+            const mentions=plan.refs.filter(ref=>ref.kind==='image').map((ref,index)=>({type:'image',index,alias:ref.referenceLabel}));
+            body=ShadoxAIReshootReferences.referencePrompt(body,mentions,{defaultReferences:!!node.agentOwner&&!node.nativePrompt,format:m=>'@'+m.alias});
+        }
         return {prompt:[inputPromptTextFor(node, ctx).trim(), body.trim()].filter(Boolean).join('\n\n'), displayPrompt:originalPromptTextFromParts(parts), refs:plan.refs, mentioned:parts.some(part => part.type === 'image')};
     }
     const originalPrompt = originalPromptTextFromParts(parts);
