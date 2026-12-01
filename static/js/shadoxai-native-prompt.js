@@ -4,7 +4,7 @@
     let active,loading;
     const scope=()=>window.CanvasSession?.enabled?CanvasSession.context?.member?.id+':'+CanvasSession.context?.workspace?.id:'local';
     const runtime=()=>loading||=import('/static/vendor/shadoxai/editors.js').then(value=>value.canvasSegmentReshoot).catch(error=>{loading=null;throw error;});
-    const readable=session=>!session.closed&&active===session&&canvas===session.canvas&&scope()===session.scope&&nodes.includes(session.node)&&activeComposerNode()===session.node&&composer.classList.contains('open');
+    const readable=session=>!session.closed&&!window.ShadoxAISegmentReshoot?.editingPrompt(session.node)&&active===session&&canvas===session.canvas&&scope()===session.scope&&nodes.includes(session.node)&&activeComposerNode()===session.node&&composer.classList.contains('open');
     const editable=session=>readable(session)&&session.guard.valid()&&!isSmartCanvasLocked();
     const supported=node=>node?.segmentReshoot?.schemaVersion===1||window.ShadoxAIGenerationParameters?.supported(node);
     function captureInput(node){
@@ -37,7 +37,7 @@
         return session.node.segmentReshoot?.prompt??session.node.nativePrompt?.prompt??session.value;
     }
     async function sync(){
-        const node=activeComposerNode();if(!supported(node)||!composer.classList.contains('open')){dispose();return;}
+        const node=activeComposerNode();if(!supported(node)||window.ShadoxAISegmentReshoot?.editingPrompt(node)||!composer.classList.contains('open')){dispose();return;}
         const epoch=MemberCanvasEdit.active?.lease?.epoch,kind=smartSettingsForNode(node).apiKind;
         if(active&&active.node===node&&active.canvas===canvas&&active.scope===scope()&&active.epoch===epoch&&active.kind===kind){if(readable(active))active.form?.refresh();return;}
         dispose();const session={node,canvas,scope:scope(),epoch,kind,guard:canvasTaskWriteGuard(node),closed:false,value:raw(node),fallbackHtml:promptInput.innerHTML,edited:false,roots:new Set()};active=session;session.onFallbackInput=()=>{if(editable(session)&&!session.form)project(session,captureInput(node));};promptInput.addEventListener('input',session.onFallbackInput);

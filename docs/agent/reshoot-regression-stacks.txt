@@ -1,0 +1,240 @@
+扩展回归原始失败堆栈（127 项运行，17 项失败）
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:55:1
+✖ subject native cards insert one real chip with four hidden inputs and submit typed resources (16374.1555ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:57:60) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:67:1
+✖ subject labels survive ordinary composer capture copying and reopening the native prompt (16426.1206ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:68:84) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:77:1
+✖ subject token removal prunes its hidden resources and keeps unrelated manual references (16324.9731ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:78:84) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:85:1
+✖ subject catalog changes refresh canonical names and text before task creation (16264.35ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:86:140) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:93:1
+✖ subject changes during crop block submission and a retry reuses all three prepared files (16192.9281ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:94:152) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:100:1
+✖ subject deleted or moved to another owner scope cannot upload or create a task (16222.1954ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:101:140) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:107:1
+✖ subject batch preview refreshes the catalog and rejects changes during the review window (16245.6214ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:108:140) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:115:1
+✖ subject expired reference chip is marked invalid after a failed catalog check (16368.4075ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:116:130) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:119:47
+✖ subject input integrity rejects blocked and explicit reselection repairs it (16324.9374ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:120:138) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:119:47
+✖ subject input integrity rejects extra-media and explicit reselection repairs it (16273.8322ms)
+  locator.waitFor: Timeout 15000ms exceeded.
+  Call log:
+  [2m  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible[22m
+
+      at selectSubject (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:44:109)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:120:138) {
+    name: 'TimeoutError',
+    log: [ `  - waiting for locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="subject-reference"]').first() to be visible` ]
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:138:1
+✖ prepared reshoot submits one bound edit task with the cropped source and saves the playable result (16575.1157ms)
+  page.waitForFunction: Timeout 15000ms exceeded.
+      at TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:139:253) {
+    name: 'TimeoutError',
+    log: []
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:146:56
+✖ late segment preparation cannot write after lease (855.9645ms)
+  AssertionError [ERR_ASSERTION]: page boots without declaration/order errors
+  + actual - expected
+
+  + [
+  +   'missing ) after argument list',
+  +   'Unexpected end of input'
+  + ]
+  - []
+
+      at fixture (C:\project\Infinite-Canvas666\tests\helpers\canvas-browser.cjs:111:12)
+      at async setup (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:17:51)
+      at async TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:147:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'missing ) after argument list', 'Unexpected end of input' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:323:1
+✖ connected image audio and text references reach direct and batch payloads with the crop as video one (1689.0063ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /%%@\[/. Input:
+
+  ''
+
+      at TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:326:62)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /%%@\[/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:337:1
+✖ asset picker creates a hidden input that is saved, referenced and carried through standalone copies (1922.5058ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+    assert.ok(copy.prompt.includes('('+copy.source+')'))
+
+      at TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:341:593)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processImmediate (node:internal/timers:472:9)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:344:1
+✖ group references serialize individual native mention resources without leaking resource IDs into the request (3197.4768ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /::1\)%%/. Input:
+
+  ''
+
+      at TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:345:602)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /::1\)%%/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:371:1
+✖ composer text edits preserve native image and text mentions after reopening the reshoot dialog (1751.5322ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /补充逆光/. Input:
+
+  '%%@[人物参考][image][0](smart_43n5aer2hl06)%%%%@[剧情参考][text][0](text_ref_393xw7yzhl0l)%%'
+
+      at TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:373:488)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '%%@[人物参考][image][0](smart_43n5aer2hl06)%%%%@[剧情参考][text][0](text_ref_393xw7yzhl0l)%%',
+    expected: /补充逆光/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\shadoxai-segment-reshoot.browser.cjs:437:1
+✖ native camera selectors load local artwork and expand saved hash chips into the actual request (2470.1224ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  0 !== 2
+
+      at TestContext.<anonymous> (C:\project\Infinite-Canvas666\tests\shadoxai-segment-reshoot.browser.cjs:439:214)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -4328,7 +4328,7 @@ function createSmartComposer(){
     function savePromptDraftForCurrent(){
         if(promptInput?.dataset?.promptLocked === '1') return;
         const subject = activeComposerNode();
-        if(!subject) return;
+        if(!subject||window.ShadoxAISegmentReshoot?.editingPrompt(subject)) return;
         window.ShadoxAINativePrompt?.flush(subject);
         if(subject.nativePrompt?.schemaVersion===1){
             ShadoxAIReshootReferences.setPrompt(subject,subject.nativePrompt.prompt);

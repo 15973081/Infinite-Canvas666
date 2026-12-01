@@ -370,7 +370,9 @@ test('adding a removed asset reference restores its existing hidden node',async 
 
 test('composer text edits preserve native image and text mentions after reopening the reshoot dialog',async t=>{
     const {page,errors}=await setup(t);await open(page);await connectedReferences(page);for(const alias of ['图片1','文本1'])await page.locator('[data-reshoot-mention]').filter({hasText:alias}).click();await page.getByRole('button',{name:'关闭片段重拍',exact:true}).click();
-    await page.evaluate(()=>{smartSelection.insertedNodes([nodes[1].id]);updateComposer();promptInput.appendChild(document.createTextNode(' 补充逆光'));savePromptDraftForCurrent();});await page.evaluate(()=>ShadoxAISegmentReshoot.open(nodes[1]));await page.getByRole('textbox',{name:'重拍要求'}).waitFor();assert.equal(await page.locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="at-mention"]').count(),2);const prompt=await page.evaluate(()=>nodes[1].segmentReshoot.prompt);assert.match(prompt,/补充逆光/);assert.match(prompt,/\[text\]/);assert.match(prompt,/\[image\]/);assert.deepEqual(errors,[]);
+    await page.evaluate(()=>{smartSelection.insertedNodes([nodes[1].id]);updateComposer();});
+    const editor=page.getByRole('textbox',{name:'生成提示词',exact:true});await editor.click();await editor.press('Control+End');await page.keyboard.insertText(' 补充逆光');
+    await page.evaluate(()=>ShadoxAISegmentReshoot.open(nodes[1]));await page.getByRole('textbox',{name:'重拍要求'}).waitFor();assert.equal(await page.locator('.shadoxai-reshoot-rich-prompt [data-editor-node-type="at-mention"]').count(),2);const prompt=await page.evaluate(()=>nodes[1].segmentReshoot.prompt);assert.match(prompt,/补充逆光/);assert.match(prompt,/\[text\]/);assert.match(prompt,/\[image\]/);assert.deepEqual(errors,[]);
 });
 
 test('typing at opens the native picker and connects a searched canvas reference',async t=>{

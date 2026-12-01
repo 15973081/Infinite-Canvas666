@@ -160,7 +160,7 @@
         root.classList.add('shadoxai-segment-reshoot-modal');
         body.innerHTML=`<div class="shadoxai-reshoot-preview-player" data-reshoot-player></div><p class="shadoxai-creation-hint">选择 4–30 秒片段，描述需要修改的内容。</p><div class="shadoxai-reshoot-range"><div class="shadoxai-reshoot-native-timeline" data-reshoot-timeline aria-label="重拍视频选段"></div><div class="shadoxai-reshoot-time-fields"><label>开始时间<input type="number" data-reshoot-start min="0" max="${state.source.duration}" step="0.1" aria-label="重拍开始时间"></label><label>结束时间<input type="number" data-reshoot-end min="0" max="${state.source.duration}" step="0.1" aria-label="重拍结束时间"></label></div><output data-reshoot-summary></output></div><label>重拍要求<textarea data-reshoot-prompt maxlength="10000" aria-label="重拍要求" placeholder="也可以写要改什么，例如：把头发换成红色">${escapeHtml(state.prompt)}</textarea></label><div class="shadoxai-reshoot-model"><span>生成模型</span><div data-reshoot-model></div></div><button type="button" data-reshoot-prepare>准备片段</button><button type="button" data-reshoot-run class="shadoxai-creation-primary">${state.taskId&&state.completedTaskId!==state.taskId?'查询原重拍任务':'生成重拍视频'}</button>`;
         let edited=false,busy=false;
-        const target=body.querySelector('[data-reshoot-timeline]'),session={root,video:null,canvasId:canvas.id,scope:scope(),node,valid,closed:false,timeline:null,scrubbing:false,seekTimer:null,lastSeek:0,pendingSeek:null};activeSession=session;
+        const target=body.querySelector('[data-reshoot-timeline]'),session={root,video:null,canvasId:canvas.id,scope:scope(),node,valid,closed:false,editsPrompt:true,timeline:null,scrubbing:false,seekTimer:null,lastSeek:0,pendingSeek:null};activeSession=session;
         const oldPrompt=body.querySelector('[data-reshoot-prompt]'),promptTarget=document.createElement('div');promptTarget.dataset.reshootPrompt='';promptTarget.className='shadoxai-reshoot-rich-prompt';oldPrompt.replaceWith(promptTarget);
         const modelTarget=body.querySelector('[data-reshoot-model]');
         const parameterTarget=document.createElement('div');parameterTarget.dataset.reshootParameters='';modelTarget.parentElement.after(parameterTarget);
@@ -294,6 +294,9 @@
         const keep=preservePrepared&&originalIdentity===state.source.identity&&cache?.reshootSourceAssetUuid===state.source.identity&&Number(cache.reshootStartSec)===state.startSec&&Number(cache.reshootEndSec)===state.endSec&&Array.isArray(prepared)&&prepared.length===3&&[cache.clipAssetUuid,cache.headFrameAssetUuid,cache.tailFrameAssetUuid].every((url,index)=>typeof url==='string'&&/^(https?:\/\/|\/[^/])/.test(url)&&prepared[index]?.url===url&&mediaKindForItem(prepared[index])===(index?'image':'video'));
         if(!keep){delete state.cache;delete state.preparedMedia;if(node.runSettings)node.runSettings.videoTempShLinks=[];}
     }
-    window.ShadoxAISegmentReshoot=Object.freeze({create,open,preview,previewMedia,previewBody,captureSource,documentChanged,configurationChanged,executionSettings,remapReferences,available:()=>Boolean(window.CanvasSession?.enabled&&models().length)});
+    function editingPrompt(node){
+        return Boolean(activeSession?.editsPrompt&&activeSession.node===node&&activeSession.root.isConnected);
+    }
+    window.ShadoxAISegmentReshoot=Object.freeze({editingPrompt,create,open,preview,previewMedia,previewBody,captureSource,documentChanged,configurationChanged,executionSettings,remapReferences,available:()=>Boolean(window.CanvasSession?.enabled&&models().length)});
     window.addEventListener('pagehide',event=>{if(!event.persisted)dispose(activeSession);else activeSession?.video.pause();});
 })();
