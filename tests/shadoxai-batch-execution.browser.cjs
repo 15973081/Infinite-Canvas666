@@ -1,55 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {fixture}=require('./helpers/canvas-browser.cjs');
-const results=require('../static/js/canvas-task-results.js'),clone=value=>JSON.parse(JSON.stringify(value));
-async function setup(t,{reject,uncertain,completed=false}={}){
-    const tasks=new Map(),submissions=[],deliveries=[];let document,version=0;
-    const result=await fixture(t,'smart',true,{secureOrigin:true,apiHandler:request=>{
-        const path=new URL(request.url()).pathname;
-        if(completed&&path==='/api/canvases/canvas-test'&&request.method()==='PUT'&&document){
-            const body=request.postDataJSON(),revision=document.revision;Object.assign(document,clone(body),{revision:revision+1});document.updated_at++;
-            results.mergeDeliveries(document,{canvas_id:document.id,result_version:version,deliveries:clone(deliveries.filter(item=>item.version>(body.task_result_version||0)))});
-            return {status:200,body:{canvas:document}};
-        }
-        if(completed&&path.endsWith('/task-results'))return {status:200,body:{canvas_id:document.id,result_version:version,deliveries:clone(deliveries.filter(item=>item.version>Number(new URL(request.url()).searchParams.get('delivered_after')||0)))}};
-        if(path.endsWith('/batch-preview')){
-            const body=request.postDataJSON();return {status:200,body:{prepared:body.items.map(item=>({nodeId:item.node_id,kind:item.kind,credit_estimate:{status:'unknown'}})),skipped:[],estimated_credits:'20',unknownCount:2}};
-        }
-        if(/^\/api\/canvas-(image|video|llm|audio|model)-tasks$/.test(path)&&request.method()==='POST'){
-            const body=request.postDataJSON();submissions.push(body);
-            if(path.includes(reject+'-tasks'))return {status:422,body:{detail:'Invalid fixture parameters'}};
-            const binding={version:3,canvas_id:body.canvas_id,canvas_kind:'smart',source_node_id:body.canvas_target.source_node_id,target_node_id:body.canvas_target.target_node_id,
-                submitted_revision:body.canvas_target.base_revision,graph_sha256:body.canvas_target.input_sha256,request_sha256:'b'.repeat(64)};
-            tasks.set(body.client_task_id,{id:body.client_task_id,status:'queued',canvas_binding:binding});
-            if(path.includes(uncertain+'-tasks'))return {status:503,body:{detail:'Uncertain fixture response'}};
-            return {status:200,body:{task_id:body.client_task_id,status:'queued',canvas_binding:binding}};
-        }
-        if(/^\/api\/canvas-(image|video|llm|audio|model)-tasks\//.test(path)){
-            const task=tasks.get(path.split('/').pop());
-            if(completed&&task.status==='queued'){
-                const kind=path.match(/canvas-(\w+)-tasks/)[1],url='/output/generated-'+kind+'.'+({image:'png',video:'mp4',audio:'mp3',model:'glb'}[kind]||'txt');
-                task.status='succeeded';task.canvas_edit_generation=1;task.result=kind==='llm'?{text:'新生成的文本'}:{[{image:'images',video:'videos',audio:'audios',model:'models'}[kind]]:[url]};
-                const node=kind==='llm'?{id:'result_'+task.id,type:'smart-prompt',text:task.result.text}:{id:'result_'+task.id,type:kind==='image'||kind==='video'?'smart-image':'smart-'+kind,images:[{url,kind}]};
-                deliveries.push({task_id:task.id,version:++version,target_id:task.canvas_binding.target_node_id,node});
-                results.mergeDeliveries(document,{canvas_id:document.id,result_version:version,deliveries:clone(deliveries)});
-            }
-            return {status:200,body:task};
-        }
-    }});
-    document=result.record;
-    await result.page.addScriptTag({url:'/static/js/canvas-task-bindings.js'});
-    await result.page.evaluate(()=>{
-        Object.defineProperty(MemberCanvasEdit,'canSave',{get(){return this.canEdit;}});Object.defineProperty(MemberCanvasEdit.active.lease,'revision',{get(){return canvas.revision;}});
-        apiProviders=[{id:'p',name:'测试供应商',has_key:true,image_models:['test'],video_models:['test-video'],chat_models:['test'],audio_models:['speech-2.8-hd'],model_models:['3.0'],model_policies:{'video:test-video':{resolutions:['720p'],duration_min:1,duration_max:15}}}];
-        nodes=[{id:'text',type:'smart-prompt',text:'旧文本',textGeneration:{providerId:'p',model:'test',input:'写故事'}},
-            {id:'image',type:'smart-image',generationKind:'image',promptDraftText:'雨夜',runSettings:{engine:'api',apiKind:'image',provider_id:'p',model:'test',resolution:'1k',ratio:'square',count:1}},
-            {id:'video',type:'smart-image',generationKind:'video',promptDraftText:'雨夜镜头',runSettings:{engine:'api',apiKind:'video',videoProvider:'p',videoModel:'test-video',videoResolution:'720p',videoDuration:5,videoAspect:'16:9'}},
-            {id:'audio',type:'smart-audio',audioGeneration:{provider_id:'p',model:'speech-2.8-hd',mode:'speech',prompt:'你好',timbre_id:'male-qn-qingse'}},
-            {id:'model',type:'smart-model',modelGeneration:{provider_id:'p',model:'3.0',mode:'text',prompt:'陶瓷猫',generate_type:'Normal',face_count:300000}}];
-        nodes.forEach((node,index)=>Object.assign(node,{x:260+(index%3)*260,y:200+Math.floor(index/3)*280,images:[]}));canvas.connections=[];
-        window.batchFrame=ShadoxAICanvasFrames.create(nodes.map(node=>node.id));
-    });
-    return {...result,tasks,submissions};
-}
+const {setup}=require('./helpers/shadoxai-batch.cjs');
 test('native planner excludes downstream generators through selected non-generator nodes, cycles and busy nodes',async t=>{
     const {page,errors}=await setup(t);
     const plan=await page.evaluate(()=>{
@@ -137,6 +87,8 @@ test('one rejected storyboard lane leaves its dependent video waiting while the 
     const {page,submissions}=await setup(t,{completed:true});
     await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
     await page.route('**/api/canvas-image-tasks',route=>route.request().postDataJSON().canvas_target.target_node_id==='bad'?route.fulfill({status:422,json:{detail:'生成参数无效'}}):route.fallback());
+    await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
     const states=await page.evaluate(async()=>{
         const owner=nodes.find(n=>n.id==='text'),image=nodes.find(n=>n.id==='image'),video=nodes.find(n=>n.id==='video');
         const bad={...structuredClone(image),id:'bad'},blocked={...structuredClone(video),id:'blocked'};
@@ -144,7 +96,7 @@ test('one rejected storyboard lane leaves its dependent video waiting while the 
         owner.agentFrame=batchFrame.id;
         for(const n of [image,video,bad,blocked])n.agentOwner=owner.id;
         connectInputNode(image.id,video.id);connectInputNode(bad.id,blocked.id);render();
-        const estimate={frame:batchFrame,prices:new Map([image,video,bad,blocked].map(n=>[n.id,10]))};
+        const estimate=await CanvasDagRunner.quote(owner);
         await CanvasDagRunner.run(owner,estimate,()=>true,()=>{});
         return [image,video,bad,blocked].map(n=>[n.agentState,n.agentError]);
     });
@@ -174,4 +126,18 @@ test('one approved visual feeds three paid video tasks exactly once and recovere
         return [image.agentState,quote.total,Object.keys(batchFrame.agentReceipts).length];
     },submissions[0].client_task_id);
     assert.deepEqual(recovered,['succeeded',0,0]);assert.equal(submissions.length,4);
+});
+test('a video-only run uses an existing frame from a ready image node without submitting the image again',async t=>{
+    const {page,submissions}=await setup(t,{completed:true});
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'70',unknownCount:0}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
+    await page.evaluate(async()=>{
+        const owner=nodes.find(n=>n.id==='text'),img=nodes.find(n=>n.id==='image'),vid=nodes.find(n=>n.id==='video');
+        owner.agentFrame=batchFrame.id;owner.agentRange={roots:[vid.id],targets:[vid.id]};
+        img.agentOwner=vid.agentOwner=owner.id;img.agentState='ready';img.images=[{kind:'image',url:'/output/scene2.png'}];
+        connectInputNode(img.id,vid.id);vid.runSettings.videoUseFrameRoles=true;vid.runSettings.videoOutputFormat='mp4';render();
+        await CanvasDagRunner.run(owner,await CanvasDagRunner.quote(owner),()=>true,()=>{});
+    });
+    assert.equal(submissions.length,1);assert.equal(submissions[0].canvas_target.target_node_id,'video');
+    assert.equal(submissions[0].images[0].role,'first_frame');assert.equal(submissions[0].output_format,undefined);
 });

@@ -196,6 +196,37 @@ def get_canvas_task(task_id: str) -> Dict[str, Any]:
     return _row_task(row)
 
 
+def cancel_canvas_task(task_id, kind):
+    from fastapi import HTTPException
+    from app.storage import tasks
+    from app.storage.database import connection
+    from app.storage.workspace import current_workspace
+    from app.services.canvas_leases import request_write
+    from app.services import image_credits, media_credits
+    from app.services.canvas_ledger import record_task
+    if not postgres_enabled():
+        raise HTTPException(409, {'code': 'member_durable_tasks_required'})
+    with connection() as conn:
+        task = tasks.get(task_id)
+        if not task or task['type'] != kind or not task.get('canvas_id'):
+            raise HTTPException(404, {'code': 'canvas_task_not_found'})
+        request_write(conn, task['canvas_id'], operation='write')
+        row = conn.execute('SELECT * FROM tasks WHERE workspace_id=%s AND id=%s FOR UPDATE',
+                           (current_workspace(), task_id)).fetchone()
+        if row['status'] in tasks.TERMINAL:
+            return {'status': row['status']}
+        # A submitted media job can incur supplier charges until its provider confirms cancellation.
+        if kind != 'llm' and (row['upstream_task_id'] or row['status'] not in ('queued', 'running')):
+            raise HTTPException(409, {'code': 'media_task_already_submitted'})
+        row = conn.execute(
+            """UPDATE tasks SET status='cancelled', completed_at=now(), updated_at=now(),
+               lease_token=NULL, lease_owner=NULL, lease_until=NULL
+               WHERE workspace_id=%s AND id=%s RETURNING *""", (current_workspace(), task_id)).fetchone()
+        image_credits.settle(conn, row)
+        record_task(tasks.decode(media_credits.settle(conn, row)))
+        return {'status': 'cancelled'}
+
+
 def get_canvas_task_request(task_id: str) -> Dict[str, Any]:
     if postgres_enabled():
         from app.storage.tasks import request

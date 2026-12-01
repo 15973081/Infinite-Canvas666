@@ -42,30 +42,12 @@ def get(task_id):
     return task
 
 
-def cancel(task_id):
-    from app.storage.database import connection
-    from app.storage.workspace import current_workspace
-    from app.services.canvas_leases import request_write
-    from app.services.canvas_ledger import record_task
-    task = get(task_id)
-    with connection() as conn:
-        request_write(conn, task['canvas_id'], operation='write')
-        row = conn.execute(
-            """UPDATE tasks SET status='cancelled', completed_at=now(), updated_at=now(),
-               lease_token=NULL, lease_owner=NULL, lease_until=NULL
-               WHERE workspace_id=%s AND id=%s AND kind='llm'
-               AND status IN ('queued','running','submitting') RETURNING *""",
-            (current_workspace(), task_id)).fetchone()
-        if row:
-            from app.services.media_credits import settle
-            record_task(tasks.decode(settle(conn, row)))
-        return {'status': 'cancelled' if row else get(task_id)['status']}
-
-
 async def run_task(task_id, request):
     from app.routers.canvas import execute_canvas_llm
     payload = CanvasLLMTaskRequest(**{k: v for k, v in request.items() if k != '_canvas_binding'})
     task = tasks.get(task_id)
+    if task['status'] == 'cancelled':
+        return
     task.update(status='submitting', error='', updated_at=time.time())
     await asyncio.to_thread(save_canvas_task, task)
     legacy = CanvasLLMRequest(**{k: v for k, v in payload.model_dump().items()
@@ -90,7 +72,11 @@ async def run_task(task_id, request):
         return
     # The supplier reply and usage survive a failed task/ledger transaction.
     # A worker restart finishes this checkpoint without another paid call.
+    if (await asyncio.to_thread(tasks.get, task_id))['status'] == 'cancelled':
+        return
     result = await finalization.publish_result(result, [result['text']], 'text', payload.provider_id)
     task = tasks.get(task_id)
+    if task['status'] == 'cancelled':
+        return
     task.update(status='succeeded', result=result, error='', submission_unknown=False, updated_at=time.time())
     await asyncio.to_thread(save_canvas_task, task)

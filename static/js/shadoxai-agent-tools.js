@@ -24,6 +24,7 @@ const CanvasAgentTools=(()=>{
             if(!node||node.running||smartPendingTasks(node).length)throw Error('无法删除运行中或不属于当前分镜的节点');
         }
         const moves=[],queries=[],creates=[],edges=[],updates=[],inspections=[],slots=new Set(members.filter(n=>!removed.has(n.id)).map(n=>n.agentRow+':'+n.agentCol));
+        const rootsToInclude=new Map();
         let selection=null;
         for(const {tool,args:a} of calls){
             if(tool!=='create_node')continue;
@@ -64,7 +65,12 @@ const CanvasAgentTools=(()=>{
             }else if(tool==='inspect_node_result'){
                 if(!sources.has(a.node_id))throw Error('找不到待检查节点');inspections.push(a.node_id);
             }else if(tool==='batch_run_subgraph'){
-                if(!Array.isArray(a.root_node_ids)||!Array.isArray(a.target_node_ids)||[...a.root_node_ids,...a.target_node_ids].some(id=>!objects.has(id)))throw Error('执行范围包含未知节点');
+                for(const id of a.root_node_ids||[]){
+                    const source=sources.get(id);
+                    if(!objects.has(id)&&source?.generationKind==='image'&&!source.agentOwner&&!source.frameId&&!source.images?.some(m=>m.url)
+                        &&calls.some(c=>c.tool==='connect_nodes'&&c.args.source_id===id&&a.target_node_ids.includes(c.args.target_id)))rootsToInclude.set(id,source);
+                }
+                if(!Array.isArray(a.root_node_ids)||!Array.isArray(a.target_node_ids)||a.root_node_ids.some(id=>!objects.has(id)&&!rootsToInclude.has(id))||a.target_node_ids.some(id=>!objects.has(id)))throw Error('执行范围包含未知节点');
                 selection=a;
             }else if(tool!=='create_node')throw Error('无法识别的画布操作');
         }
@@ -117,6 +123,12 @@ const CanvasAgentTools=(()=>{
             canvas.connections=canvas.connections.filter(e=>e!==edge);
             const target=objects.get(edge.to);
             target.inputNodeIds=(target.inputNodeIds||[]).filter(id=>id!==edge.from);
+        }
+        for(const [id,source] of rootsToInclude){
+            const edge=edges.find(e=>e.source_id===id);
+            const next=creates.find(c=>c.temp_id===edge.target_id)||objects.get(edge.target_id);
+            Object.assign(source,{agentOwner:owner.id,agentState:'ready',agentRow:next.lane_row??next.agentRow??0,agentCol:1});
+            members.push(source);objects.set(id,source);
         }
         const box=nodeRect(owner),created=[];
         function configure(node,a){
@@ -193,7 +205,7 @@ const CanvasAgentTools=(()=>{
         for(const n of members)if(dirty.has(n.id))n.agentState='ready';
         if(created.length){
             let frame=nodes.find(n=>n.id===owner.agentFrame);
-            if(frame)created.forEach(n=>n.frameId=frame.id);
+            if(frame)[...created,...rootsToInclude.values()].forEach(n=>n.frameId=frame.id);
             else{
                 const group=[...members,...created];
                 frame=ShadoxAICanvasFrames.create(group.map(n=>n.id),{label:'分镜出片',skipUndo:true,select:false,allowSingle:true});

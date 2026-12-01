@@ -236,3 +236,13 @@ def test_image_credits_intermediate_states_zero_outputs_and_manual_failure(image
     response,body=submit(images);assert response.status_code==200,response.text
     finish_again(images,body['client_task_id'],status='succeeded',result={'images':[]})
     assert hold(body['client_task_id'])['status']=='RELEASED'
+
+
+def test_cancel_queued_canvas_image_releases_hold(images):
+    fund(images)
+    response, body = submit(images, count=1)
+    assert response.status_code == 200, response.text
+    path = '/api/canvas-image-tasks/' + body['client_task_id'] + '/cancel'
+    assert images['outsider'].post(path, headers=headers(images['b'])).status_code in (403, 404)
+    assert images['editor'].post(path, headers=proof(images, images['lease'])).json() == {'status': 'cancelled'}
+    assert hold(body['client_task_id'])['status'] == 'RELEASED'

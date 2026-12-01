@@ -35,7 +35,7 @@ const CanvasAgentContext=(()=>{
                 tasks:smartPendingTasks(n).map(t=>({id:t.taskId,kind:t.kind,paused:t.paused}))};
         });
         return {canvas_id:canvas.id,revision:canvas.revision,workspace_id:window.CanvasSession?.context?.workspace?.id,
-            index:nodes.map(n=>[n.id,n.type,n.label||n.title]),nodes:detail,
+            index:nodes.map(n=>[n.id,n.type,n.label||n.title,(n.text||n.promptDraftText||'').slice(0,100)]),nodes:detail,
             edges:(canvas.connections||[]).filter(e=>ids.has(e.to)&&ids.has(e.from)),models};
     }
     function message(owner,goal){

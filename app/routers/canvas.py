@@ -1058,8 +1058,20 @@ def get_canvas_audio_task(task_id: str):
 
 @router.post("/api/canvas-llm-tasks/{task_id}/cancel")
 def cancel_canvas_llm_task(task_id: str):
-    from app.services.canvas_llm_tasks import cancel
-    return cancel(task_id)
+    from app.services.canvas_tasks import cancel_canvas_task
+    return cancel_canvas_task(task_id, 'llm')
+
+
+@router.post("/api/canvas-image-tasks/{task_id}/cancel")
+def cancel_canvas_image_task(task_id: str):
+    from app.services.canvas_tasks import cancel_canvas_task
+    return cancel_canvas_task(task_id, 'online-image')
+
+
+@router.post("/api/canvas-video-tasks/{task_id}/cancel")
+def cancel_canvas_video_task(task_id: str):
+    from app.services.canvas_tasks import cancel_canvas_task
+    return cancel_canvas_task(task_id, 'video')
 
 
 @router.get("/api/canvas-llm-tasks/{task_id}")

@@ -154,7 +154,7 @@ def permissions(path, method):
         return ('canvas.read', 'canvas.edit', 'generation.submit', 'provider.use')
     if re.fullmatch(r'/api/canvases/[^/]+/generation-preview', path) and method == 'POST':
         return ('canvas.read', 'provider.use', 'generation.submit')
-    if method == 'POST' and re.fullmatch(r'/api/canvas-llm-tasks/[^/]+/cancel', path):
+    if method == 'POST' and re.fullmatch(r'/api/canvas-(?:llm|image|video)-tasks/[^/]+/cancel', path):
         return ('canvas.edit', 'generation.submit')
     if re.fullmatch(r'/api/canvas-(?:image|video|llm|audio|model|mediakit)-tasks(?:/[^/]+)?', path):
         return ('task.read',) if method == 'GET' else ('generation.submit', 'provider.use') if method == 'POST' else None

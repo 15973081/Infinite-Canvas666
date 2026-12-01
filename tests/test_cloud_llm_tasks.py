@@ -335,6 +335,7 @@ def test_assistant_stop_interrupts_running_inference(world):
     import threading
     from concurrent.futures import ThreadPoolExecutor
     _, canvas, lease, body = prepared(world, 'smart')
+    body['agent_plan'] = True
     assert submit(world, body, lease).status_code == 200
     started, interrupted = threading.Event(), threading.Event()
 

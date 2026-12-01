@@ -417,3 +417,46 @@ test('video plans accept adaptive aspect only when the selected model advertises
     });
     assert.match(validation,/画幅/);
 });
+
+test('a delivered image receipt dispatches all three video references on the original quote',async t=>{
+    const {page,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
+    const states=await page.evaluate(async()=>{
+        const [owner,image,video]=nodes;owner.agentFrame=batchFrame.id;image.agentOwner=owner.id;
+        const clips=[video,...['pan','tilt'].map(id=>({...structuredClone(video),id}))];nodes.push(...clips.slice(1));
+        for(const n of clips){n.agentOwner=owner.id;connectInputNode(image.id,n.id);}
+        render();
+        CanvasDagRunner.progress=async(id,kind)=>{
+            if(kind!=='image')return;
+            const record=await (await CanvasApi.getCanvasImageTaskRequest(id)).json();
+            image.images=record.result.images.map(url=>({url,kind:'image'}));
+        };
+        const quote=await CanvasDagRunner.quote(owner);
+        await CanvasDagRunner.run(owner,quote,()=>true,()=>{});
+        return [image,...clips].map(n=>[n.agentState,n.agentError]);
+    });
+    assert.ok(states.every(([state])=>state==='succeeded'),JSON.stringify(states));
+    assert.equal(submissions.length,4);
+    assert.ok(submissions.slice(1).every(v=>v.images[0].url==='/output/generated-image.png'));
+});
+
+test('a referenced empty image joins the approved video batch and canvas index includes text previews',async t=>{
+    const {page}=await setup(t);
+    const value=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false}),up=createNode(0,300,[],{generationKind:'image',select:false});
+        up.promptDraftText='雨夜'.repeat(80);
+        const index=CanvasAgentContext.readers.get_canvas(owner).index.find(row=>row[0]===up.id);
+        const calls=[
+            {tool:'create_node',args:{type:'video',temp_id:'v',title:'视频',prompt:'雨夜',lane_row:0,stage_col:2}},
+            {tool:'connect_nodes',args:{source_id:up.id,target_id:'v',source_port:'image_out',target_port:'image_ref'}},
+            {tool:'batch_run_subgraph',args:{root_node_ids:[up.id],target_node_ids:['v']}}
+        ];
+        CanvasAgentTools.apply(owner,calls,[up],true);
+        const previewOwner=up.agentOwner;
+        CanvasAgentTools.apply(owner,calls,[up]);
+        return [index[3],Boolean(previewOwner),up.frameId===owner.agentFrame,CanvasDagRunner.graph(owner).items.map(n=>n.generationKind).sort()];
+    });
+    assert.deepEqual(value,['雨夜'.repeat(50),false,true,['image','video']]);
+});
