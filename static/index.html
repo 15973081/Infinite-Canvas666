@@ -651,7 +651,9 @@
         async function restoreActivePage() {
             if (window.CanvasSession) await window.CanvasSession.ready;
             const savedId = localStorage.getItem(ACTIVE_PAGE_KEY);
-            const id = /^\/workspaces\/[^/]+$/.test(location.pathname) ? 'canvas' : PAGE_IDS.includes(savedId) && !LOCAL_PAGE_IDS.includes(savedId) ? savedId : DEFAULT_PAGE_ID;
+            const params = new URLSearchParams(location.search);
+            const directoryRoute = /^\/workspaces\/[^/]+$/.test(location.pathname) || params.has('group') || params.has('space');
+            const id = directoryRoute ? 'canvas' : PAGE_IDS.includes(savedId) && !LOCAL_PAGE_IDS.includes(savedId) ? savedId : DEFAULT_PAGE_ID;
             restoreLocalNav(id);
             restoreSidebarSettings(id);
             const trigger = document.querySelector(`[onclick*="'${id}'"],[onclick*='"${id}"']`);

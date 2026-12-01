@@ -133,6 +133,13 @@
         try { sessionStorage.removeItem('canvas:workspace:' + context.member.id); } catch (_) {}
         location.assign('/login');
     }
+    function workspaceTarget(id){
+        const target=new URL(location.href);
+        target.pathname='/workspaces/'+encodeURIComponent(id);
+        for(const key of ['group','workspace','id','canvas_id','create']) target.searchParams.delete(key);
+        target.searchParams.set('space',id);
+        return target;
+    }
     async function choose(member, spaces, initial=false) {
         const card = await showPanel(initial ? '选择工作空间' : '切换工作空间', `${member.display_name}，请选择管理员分配给你的空间。`);
         if(initial) panel.classList.add('member-space-onboarding');
@@ -150,9 +157,7 @@
                         try { sessionStorage.setItem('canvas:workspace:' + member.id, space.id); } catch (_) {}
                         if (initial) { panel.remove(); panel = null; resolve(space); }
                         else {
-                            const target = new URL('/workspaces/'+encodeURIComponent(space.id),location.origin);
-                            // A canvas identifier from the old space must not follow the switch.
-                            target.searchParams.delete('id'); target.searchParams.delete('canvas_id');
+                            const target = workspaceTarget(space.id);
                             location.assign(target.pathname + target.search);
                         }
                     } catch (error) { message.textContent = error.message; item.disabled = false; }
@@ -270,8 +275,7 @@
                         let veil=null;
                         try {
                             if(!await flushPages()) throw new Error('当前画布保存尚未完成，请处理后再切换空间。');
-                            const target=new URL('/workspaces/'+encodeURIComponent(workspace.id),location.origin);
-                            target.searchParams.delete('id');target.searchParams.delete('canvas_id');
+                            const target=workspaceTarget(workspace.id);
                             try {sessionStorage.setItem('canvas:workspace:'+context.member.id,workspace.id);} catch(_) {}
                             veil=element('div','正在切换到 '+workspace.name+'…','member-space-transition');
                             veil.setAttribute('role','status');document.body.append(veil);
@@ -396,7 +400,8 @@
             const routeWorkspace=location.pathname.match(/^\/workspaces\/([\w-]+)(?:\/|$)/)?.[1];
             const queryWorkspace=new URL(location.href).searchParams.get('workspace');
             if(routeWorkspace && queryWorkspace && routeWorkspace!==queryWorkspace)throw new Error('链接中的空间信息不一致。');
-            const requested = routeWorkspace || queryWorkspace;
+            const spaceParam=new URL(location.href).searchParams.get('space');
+            const requested = routeWorkspace || queryWorkspace || (spaceParam !== 'personal' && spaceParam);
             if (inherited && requested && requested !== inherited.workspace.id) throw new Error('嵌入页面的空间与工作台不一致。');
             let saved = '';
             try { saved = sessionStorage.getItem('canvas:workspace:' + status.member.id) || ''; } catch (_) {}

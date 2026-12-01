@@ -212,6 +212,46 @@ function renderFolderTree(model=canvasGateModel()){
     refreshIcons();
 }
 
+const routeWindow = window.frameElement?.id === 'frame-canvas' ? window.parent : window;
+let foldersLoaded = false;
+
+function readWorkspaceRoute(){
+    const params = new URL(routeWindow.location.href).searchParams;
+    const space = params.get('space') || 'personal';
+    const workspace = window.CanvasSession?.context?.workspace.id;
+    if(workspace && space !== 'personal' && space !== workspace) return {space:workspace, group:null};
+    return {space, group:params.get('group')};
+}
+
+function syncWorkspaceRoute(group, replace=false){
+    const url = new URL(routeWindow.location.href);
+    const {space} = readWorkspaceRoute();
+    url.searchParams.set('space', space);
+    if(group && group !== 'all') url.searchParams.set('group', group);
+    else url.searchParams.delete('group');
+    const history = routeWindow.history;
+    const unfiled = group === '';
+    if(url.href === routeWindow.location.href && Boolean(history.state?.unfiled) === unfiled) return;
+    history[replace ? 'replaceState' : 'pushState']({...history.state, unfiled}, '', url);
+}
+
+function routeFolder(){
+    const {group} = readWorkspaceRoute();
+    if(group && canvasFolders.some(folder => folder.id === group)) return group;
+    return !group && routeWindow.history.state?.unfiled ? '' : 'all';
+}
+
+function restoreWorkspaceRoute(){
+    if(!foldersLoaded) return;
+    setActiveFolder(routeFolder(), {replace:true});
+    if(trashMode) void setTrashMode(false);
+}
+
+routeWindow.addEventListener('popstate', restoreWorkspaceRoute);
+window.addEventListener('pagehide', event => {
+    if(!event.persisted) routeWindow.removeEventListener('popstate', restoreWorkspaceRoute);
+});
+
 function setActiveFolder(folderId,options={}){
     const previous=activeFolderId;
     const next=folderId==='all'?'all':normalizeCanvasFolderId(folderId);
@@ -219,6 +259,7 @@ function setActiveFolder(folderId,options={}){
         folderLocations.set(previous,{query:canvasSearchQuery,scroll:canvasGate.scrollTop});
         canvasSearchQuery=folderLocations.get(next)?.query||'';
     }
+    syncWorkspaceRoute(next, options.replace);
     activeFolderId = next;
     closeCanvasMetaPopover();
     const model = canvasGateModel();
@@ -266,7 +307,7 @@ async function deleteCanvasFolder(folderId){
         canvases.forEach(item => {
             if(normalizeCanvasFolderId(item.folder_id) === folderId) item.folder_id = parentId;
         });
-        if(activeFolderId === folderId) activeFolderId = parentId || 'all';
+        if(activeFolderId === folderId) return setActiveFolder(parentId || 'all', {replace:true});
         renderFolderTree();
         renderCanvasList();
         refreshGateViewControls();
@@ -322,6 +363,7 @@ async function moveCanvasToFolder(id, folderId){
 
 function refreshGateViewControls(model=canvasGateModel()){
     canvasGate.classList.toggle('trash-mode', trashMode);
+    canvasGate.classList.toggle('inside-folder', activeFolderId !== 'all');
     if(gateTitleText) gateTitleText.textContent = trashMode ? '回收站' : canvasFolderLabel(activeFolderId);
     renderFolderPath();
     if(gateSubtitle) gateSubtitle.textContent = trashMode ? '已删除画布可恢复，30 天后自动清理。' : '打开已有画布，或新建一个开始创作。';
@@ -379,10 +421,18 @@ async function loadDirectory(trash,refreshFolders=false){
             refreshFolders?window.CanvasDirectoryApi.listCanvasFolders():null
         ]);
         if(sequence!==readSequence)return;
-        if(epoch!==window.CanvasDirectoryApi.epoch){await window.CanvasDirectoryApi.flush();return loadDirectory(trashMode,refreshFolders);}
+        if(epoch!==window.CanvasDirectoryApi.epoch){
+            await window.CanvasDirectoryApi.flush();
+            if(sequence!==readSequence)return;
+            return loadDirectory(trashMode,refreshFolders);
+        }
         if(folders){
             canvasFolders=folders.folders||[];
-            if(activeFolderId!=='all'&&activeFolderId&&!canvasFolders.some(folder=>folder.id===activeFolderId))activeFolderId='all';
+            foldersLoaded=true;
+            const next=routeFolder();
+            if(next!==activeFolderId) canvasSearchQuery=folderLocations.get(next)?.query||'';
+            activeFolderId=next;
+            syncWorkspaceRoute(activeFolderId, true);
         }
         if(trash)deletedCanvases=data.canvases||[];
         else{canvases=data.canvases||[];sortCanvasListByUpdated();}
@@ -996,10 +1046,11 @@ async function openCanvasCoverStyle(item){
      const [id,value]=entry;
      if((id==='all'||id===''||canvasFolders.some(folder=>folder.id===id))&&value&&typeof value.query==='string')folderLocations.set(id,{query:value.query,scroll:Math.max(0,Number(value.scroll)||0)});
     }
-    activeFolderId=saved.folder==='all'||saved.folder===''||canvasFolders.some(folder=>folder.id===saved.folder)?saved.folder:'all';
-    canvasSearchQuery=typeof saved.query==='string'?saved.query:'';canvasSortMode=saved.sort==='name'?'name':'recent';
+    const location=folderLocations.get(activeFolderId);
+    canvasSearchQuery=location?.query||'';canvasSortMode=saved.sort==='name'?'name':'recent';
     sortCanvasListByUpdated();renderCanvasList();refreshGateViewControls();
-    requestAnimationFrame(()=>{byId('canvasGate').scrollTop=Number(saved.scroll)||0;});
+    const folder=activeFolderId;
+    requestAnimationFrame(()=>{if(activeFolderId===folder)byId('canvasGate').scrollTop=location?.scroll||0;});
    }catch(_){}
   },
   syncControls(){const folder=byId('gateFolderTree')?.querySelector('.active .gate-folder-name');if(byId('studioFolderLabel'))byId('studioFolderLabel').textContent=folder?.textContent==='全部画布'?'全部文件夹':folder?.textContent||'全部文件夹';if(byId('studioSortLabel'))byId('studioSortLabel').textContent=byId('gateSortSwitch')?.querySelector('.active')?.textContent||'最近编辑';},
@@ -1025,7 +1076,7 @@ async function openCanvasCoverStyle(item){
 gateCreateBtn.addEventListener('click', () => window.CanvasHome.beginCreate());
 document.getElementById('gateCreateFolderBtn')?.addEventListener('click', () => createCanvasFolder(folderTargetForCreate()));
 gateNewFolderBtn?.addEventListener('click', () => createCanvasFolder(''));
-gateBackBtn.addEventListener('click', () => setTrashMode(false));
+gateBackBtn.addEventListener('click', () => trashMode ? setTrashMode(false) : setActiveFolder('all',{focus:true}));
 gateTrashBtn.addEventListener('click', () => setTrashMode(true));
 gateRefreshBtn.addEventListener('click', () => trashMode ? loadTrashList() : loadCanvasList(false, {refreshFolders:true}));
 document.getElementById('gateSortSwitch')?.addEventListener('click', e => {

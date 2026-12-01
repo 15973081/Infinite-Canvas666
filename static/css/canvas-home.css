@@ -48,7 +48,7 @@
 #canvasGate .gate-search-clear{color:var(--studio-text-muted)}
 #canvasGate .gate-icon-btn,#canvasGate .studio-pick-trigger,#canvasGate .gate-back-link{display:flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:8px 12px;border:1px solid var(--studio-border);border-radius:var(--studio-radius-control);background:var(--studio-panel);color:var(--studio-text);font-size:12px;font-weight:400;cursor:pointer}
 #canvasGate .gate-icon-btn:hover,#canvasGate .studio-pick-trigger:hover{background:var(--studio-surface-muted);border-color:var(--studio-text-muted)}
-#canvasGate .gate-back-link{display:none}#canvasGate.trash-mode .gate-back-link{display:flex;margin-bottom:12px;width:fit-content}
+#canvasGate .gate-back-link{display:none}#canvasGate.trash-mode .gate-back-link,#canvasGate.inside-folder .gate-back-link{display:flex;margin-bottom:12px;width:fit-content}
 .studio-pick{position:relative}.studio-pick-trigger svg{width:13px;height:13px;transition:transform .16s}.studio-pick-trigger[aria-expanded=true] svg{transform:rotate(180deg)}
 #canvasGate .studio-pick-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:290px;max-width:calc(100vw - 48px);max-height:min(420px,60vh);overflow:auto;padding:6px;background:var(--studio-panel);border:1px solid var(--studio-border);border-top-color:var(--studio-accent-label);border-radius:var(--studio-radius-control);box-shadow:0 12px 32px #0003;animation:studio-menu-in .14s ease-out}
 #canvasGate .studio-sort-menu{width:160px}
