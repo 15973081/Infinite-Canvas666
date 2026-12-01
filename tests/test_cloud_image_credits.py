@@ -143,7 +143,7 @@ def test_image_credits_batch_end_to_end_and_duplicate_callbacks(images,succeeded
     row=next(r for r in images['editor'].get('/api/account/tasks').json()['entries'] if r['id']==tid)
     assert row['credit_status']==result['status'] and row['credit_settled']==str(9*succeeded)
     bills=images['editor'].get('/api/account/billing').json()['entries']
-    bill=next(b for b in bills if b['task_id']==tid)
+    bill=next(b for b in bills if b['source_type']=='canvas_task' and b['id']==tid)
     assert bill['credit_hold_id']==result['id'] and bill['credit_released']==str(36-9*succeeded)
     spending=images['editor'].get('/api/account/credits',params={'transaction_type':'SPEND'}).json()
     assert spending['records']==bool(succeeded)

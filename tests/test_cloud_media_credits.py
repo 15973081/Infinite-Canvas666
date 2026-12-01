@@ -261,3 +261,16 @@ def test_media_credits_chat_rejects_mediakit_before_billing_or_upstream(world,ro
         response=world['editor'].post(route,headers=headers(world['a']),json={'provider':provider,'model':model,'message':'hello'})
     assert response.status_code==400,response.text
     assert 'MediaKit' in response.json()['detail']
+
+
+def test_queued_video_cancellation_releases_only_its_own_credit_hold(env):
+    response, body = submit(env)
+    assert response.status_code == 200, response.text
+    task_id = body['client_task_id']
+    endpoint = '/api/canvas-video-tasks/' + task_id + '/cancel'
+    for _ in range(2):
+        response = env['editor'].post(endpoint, headers=proof(env, env['lease']))
+        assert response.status_code == 200 and response.json()['status'] == 'cancelled'
+    reservation = hold(task_id)
+    assert reservation['status'] == 'RELEASED'
+    assert reservation['released_credits'] == reservation['frozen_credits']
