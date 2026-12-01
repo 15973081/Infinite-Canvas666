@@ -355,3 +355,24 @@ def test_assistant_stop_interrupts_running_inference(world):
         assert response.status_code == 200, response.text
         assert worker.result(timeout=5)['status'] == 'cancelled'
         assert interrupted.is_set()
+
+
+def test_agent_plan_completion_preserves_approval_without_delivering_text_node(world):
+    path, canvas, lease, body = prepared(world, 'smart')
+    source = canvas['nodes'][0]
+    source['agentDraft'] = {'state': 'WAITING_APPROVAL'}
+    source['assistantMessages'] = [{'role': 'tool', 'trace': []}]
+    saved = world['editor'].put(path, headers=proof(world, lease, canvas['revision']), json={
+        'title': canvas['title'], 'nodes': [source], 'connections': [], 'base_revision': canvas['revision']})
+    assert saved.status_code == 200, saved.text
+    body['canvas_target']['base_revision'] = saved.json()['canvas']['revision']
+    body['agent_plan'] = True
+    admitted = submit(world, body, lease)
+    assert admitted.status_code == 200, admitted.text
+    reply = '[{"tool":"get_canvas","args":{}}]'
+    with patch('app.routers.canvas.execute_canvas_llm', return_value={'text': reply}):
+        task = execute(world, admitted.json()['task_id'])
+    assert task['status'] == 'succeeded' and task['result']['text'] == reply
+    document = world['editor'].get(path, headers=headers(world['a'])).json()['canvas']
+    assert document['nodes'] == [source]
+    assert not document.get('task_result_version')

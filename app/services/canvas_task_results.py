@@ -87,6 +87,11 @@ def deliver_completed(conn, task_id, *, only_pending=False):
     task = conn.execute('SELECT * FROM tasks WHERE workspace_id=%s AND id=%s', (workspace, task_id)).fetchone()
     if not task or task['status'] != 'succeeded' or not task['canvas_id'] or task['kind'] not in {'online-image', 'video', 'llm', 'audio', 'model'}:
         return False
+    if task['kind'] == 'llm':
+        for record in (task, task.get('request') or {}, task.get('legacy_metadata') or {}):
+            if any(isinstance(part, dict) and part.get('agent_plan') is True
+                   for part in (record, record.get('meta'), record.get('payload'))):
+                return False
     if task['kind'] == 'audio' and (task.get('request') or {}).get('mode') in {'design','clone'}:
         return False  # A voice audition belongs to registration, not the node's media output.
     from app.storage.canvas_directory import lock
