@@ -264,6 +264,16 @@ function openShadoxAIAssistant(){
                 ...calls.filter(c=>c.tool==='create_node'&&c.args.type==='image').map(({args})=>({id:args.temp_id,row:args.lane_row}))
             ];
             const batch=calls.find(c=>c.tool==='batch_run_subgraph')?.args;
+            if(batch){
+                const targets=new Set(batch.target_node_ids);
+                for(const {tool,args:edge} of calls){
+                    if(tool!=='connect_nodes'||edge.source_port!=='image_out'||!targets.has(edge.target_id))continue;
+                    const upstream=nodes.find(n=>n.id===edge.source_id);
+                    if(upstream?.generationKind==='image'&&!upstream.images?.some(m=>m.url)&&!batch.root_node_ids.includes(upstream.id)){
+                        batch.root_node_ids=[...batch.root_node_ids,upstream.id];
+                    }
+                }
+            }
             const sharedRoot=batch?.root_node_ids?.length===1?stills.find(s=>s.id===batch.root_node_ids[0]):null;
             for(const {args:v} of videos){
                 const matches=stills.filter(s=>s.row===v.lane_row&&!calls.some(c=>c.tool==='delete_node'&&c.args.node_id===s.id));

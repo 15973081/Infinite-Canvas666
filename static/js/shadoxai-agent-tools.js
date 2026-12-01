@@ -67,7 +67,7 @@ const CanvasAgentTools=(()=>{
             }else if(tool==='batch_run_subgraph'){
                 for(const id of a.root_node_ids||[]){
                     const source=sources.get(id);
-                    if(!objects.has(id)&&source?.generationKind==='image'&&!source.agentOwner&&!source.frameId&&!source.images?.some(m=>m.url)
+                    if(!objects.has(id)&&source?.generationKind==='image'&&!source.agentOwner&&!source.frameId&&!source.running&&!smartPendingTasks(source).length&&!source.images?.some(m=>m.url)
                         &&calls.some(c=>c.tool==='connect_nodes'&&c.args.source_id===id&&a.target_node_ids.includes(c.args.target_id)))rootsToInclude.set(id,source);
                 }
                 if(!Array.isArray(a.root_node_ids)||!Array.isArray(a.target_node_ids)||a.root_node_ids.some(id=>!objects.has(id)&&!rootsToInclude.has(id))||a.target_node_ids.some(id=>!objects.has(id)))throw Error('执行范围包含未知节点');

@@ -460,3 +460,17 @@ test('a referenced empty image joins the approved video batch and canvas index i
     });
     assert.deepEqual(value,['雨夜'.repeat(50),false,true,['image','video']]);
 });
+
+test('a same-price prompt edit after DAG approval cannot dispatch a video',async t=>{
+    const {page,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
+    const error=await page.evaluate(async()=>{
+        const [owner,,video]=nodes;owner.agentFrame=batchFrame.id;video.agentOwner=owner.id;
+        const quote=await CanvasDagRunner.quote(owner);
+        video.promptDraftText='手动改动后的提示词';
+        await CanvasDagRunner.run(owner,quote,()=>true,()=>{});
+        return video.agentError;
+    });
+    assert.match(error,/重新预估/);assert.equal(submissions.length,0);
+});
