@@ -44,6 +44,7 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
         const payload={message:request.message,system_prompt:request.systemPrompt||'',model:request.model,provider_id:request.providerId,
             messages:(request.messages||[]).filter(m=>['user','assistant'].includes(m.role)&&m.content&&!(m.role==='assistant'&&CanvasAgentTrace.legacy(m.content))).slice(-100).map(({role,content})=>({role,content})),images:request.images||[],videos:request.videos||[]};
         if(request.agentPlan){payload.agent_plan=true;payload.agent_rounds=request.rounds||[];}
+        if(request.completedSummary)payload.completed_summary=request.completedSummary;
         if(request.videoSampling)payload.video_sampling=request.videoSampling;
         if(request.videoFrames)payload.video_frames=request.videoFrames;
         let task;
@@ -386,7 +387,10 @@ function openShadoxAIAssistant(){
             if(active!==r||!canWrite()||owner.agentDraft!==draft)return;
             if(draft.calls.some(c=>c.tool==='batch_run_subgraph')&&CanvasDagRunner.graph(owner).items.length){
                 await price();if(active===r&&canWrite()&&auto.checked&&!draft.calls.some(c=>['delete_node','disconnect_nodes'].includes(c.tool)))await execute();
-            }else if(draft.state==='COMPLETED')await finalReply(draft);
+            }else if(draft.state==='COMPLETED'){
+                const names=(obs.nodes||[]).map(entry=>nodes.find(n=>n.id===entry.node_id)?.label).filter(Boolean);
+                await finalReply(draft,completionSummary(names,0,r.start));
+            }
         }catch(e){if(active!==r)return;finish(r,'执行失败','error');if(canWrite()&&owner.agentDraft===draft&&draft.state!=='PLANNING'){draft.error={phase:'apply',message:e.message};scheduleSave();}notice.textContent=e.message;}
         finally{finish(r,'完成','done');apply.disabled=false;}
     };
@@ -447,29 +451,61 @@ function openShadoxAIAssistant(){
     async function execute(){
         if(!quotation||!owner||CanvasDagRunner.busy(owner))return;
         phase('正在执行生成任务…');
+        const started=performance.now();
         const runState=active,draft=owner.agentDraft,current=quotation;quotation=null;paused=false;pause.hidden=false;estimate.disabled=true;run.disabled=true;
+        const previousOutputs=new Map(CanvasDagRunner.graph(owner).items.filter(n=>current.prices.has(n.id))
+            .map(n=>[n.id,new Set((n.images||[]).map(m=>m.url))]));
+        let summary;
         try{if(owner.agentDraft)owner.agentDraft.state='RUNNING';await CanvasDagRunner.run(owner,current,()=>active===runState&&owner.agentDraft===draft&&panel.isConnected&&!paused&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch,drawPlan);}
         finally{
             if(active===runState&&canWrite()&&owner.agentDraft===draft&&draft){
                 const items=CanvasDagRunner.graph(owner).items,done=items.filter(n=>n.agentState==='succeeded').length;
                 if(owner.agentDraft.state!=='CANCELLED')owner.agentDraft.state=done===items.length?'COMPLETED':items.some(n=>n.agentState==='failed')?'FAILED':'PAUSED';
                 (owner.agentDraft.events||=[]).push({state:owner.agentDraft.state,at:Date.now()});
+                if(draft.state==='COMPLETED'){
+                    const completed=items.filter(n=>previousOutputs.has(n.id));
+                    const count=completed.reduce((sum,n)=>{
+                        const taskId=current.frame.agentExecution?.[n.id]?.task_id;
+                        return sum+(n.images||[]).filter(m=>m.url&&((taskId&&m.run?.canvasTaskId===taskId)||!previousOutputs.get(n.id).has(m.url))).length;
+                    },0);
+                    summary=completionSummary(completed.map(n=>n.label||n.id),count,started);
+                }
                 const results=items.map(n=>({node_id:n.id,state:n.agentState,error:n.agentError,outputs:(n.images||[]).map(m=>m.url)}));
                 owner.agentObservations={...owner.agentObservations,results};
                 scheduleSave();draw();
             }
             pause.hidden=true;estimate.disabled=false;drawPlan();
         }
-        if(active===runState&&canWrite()&&owner.agentDraft===draft&&['COMPLETED','FAILED'].includes(draft?.state))await finalReply(draft);
+        if(active===runState&&canWrite()&&owner.agentDraft===draft&&['COMPLETED','FAILED'].includes(draft?.state))await finalReply(draft,summary);
     }
-    async function finalReply(draft){
-        if(!draft.rounds?.length||!draft.model||active?.controller.signal.aborted)return;
+    function completionSummary(names,count,started){
+        const elapsed=((performance.now()-started)/1000).toFixed(1);
+        return (names.length?'已完成 '+names.join('、')+'。':'操作已完成。')+'本次新增 '+count+' 个产物，耗时 '+elapsed+' 秒。';
+    }
+    async function finalReply(draft,summary){
+        if(active?.controller.signal.aborted)return;
+        if(!summary&&(!draft.rounds?.length||!draft.model))return;
         phase('正在生成回复…');
-        const request={...draft.model,agentPlan:true,rounds:draft.rounds,message:JSON.stringify({goal:draft.goal,state:draft.state,results:owner.agentObservations}),systemPrompt:'工具操作已经结束。只调用 answer_user，用自然语言说明真实执行结果及未完成事项。'};
-        await runShadoxAITextTask(owner,request,calls=>{
-            if(calls.length!==1||calls[0].tool!=='answer_user')throw Error('模型未返回执行总结');
-            owner.assistantMessages.push({role:'assistant',content:calls[0].args.text,agentReply:true});
-        },()=>canWrite()&&owner.agentDraft===draft,JSON.parse,optionsFor(active));
+        const r=active,state=draft.state,valid=()=>draft.state===state&&active===r&&!r?.controller.signal.aborted&&canWrite()&&owner.agentDraft===draft;
+        if(draft.state==='COMPLETED'){
+            const reply=text=>owner.assistantMessages.push({role:'assistant',content:text.trim()||summary,agentReply:true});
+            const request={...draft.model,agentPlan:true,completedSummary:summary,message:JSON.stringify({goal:draft.goal,summary}),
+                systemPrompt:'本批次已完成。根据给定的执行摘要，用自然语言简要说明结果。'};
+            try{
+                if(draft.model)await runShadoxAITextTask(owner,request,reply,valid,undefined,optionsFor(r));
+                else if(valid()){reply(summary);scheduleSave();}
+            }
+            catch(error){
+                if(!valid())throw error;
+                reply(summary);scheduleSave();
+            }
+        }else{
+            const request={...draft.model,agentPlan:true,rounds:draft.rounds,message:JSON.stringify({goal:draft.goal,state:draft.state,results:owner.agentObservations}),systemPrompt:'工具操作已经结束。只调用 answer_user，用自然语言说明真实执行结果及未完成事项。'};
+            await runShadoxAITextTask(owner,request,calls=>{
+                if(calls.length!==1||calls[0].tool!=='answer_user')throw Error('模型未返回执行总结');
+                owner.assistantMessages.push({role:'assistant',content:calls[0].args.text,agentReply:true});
+            },valid,JSON.parse,optionsFor(r));
+        }
         draw();
     }
     run.onclick=async()=>{

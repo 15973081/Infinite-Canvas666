@@ -474,3 +474,36 @@ test('a same-price prompt edit after DAG approval cannot dispatch a video',async
     });
     assert.match(error,/重新预估/);assert.equal(submissions.length,0);
 });
+
+for(const outcome of ['text','empty','unavailable'])test('completed batch summary stays in the sidebar: '+outcome,async t=>{
+    const {page,errors}=await setup(t);
+    const service=await textService(page,[outcome==='empty'?'':'机械表主视觉已交付。']);
+    if(outcome==='unavailable')await page.route('**/api/canvas-llm-tasks',route=>route.fulfill({status:503,json:{detail:'模拟服务不可用'}}));
+    const before=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0);
+        const image=createNode(420,0,[],{select:false,generationKind:'image'});
+        image.label='机械表主视觉';image.agentOwner=owner.id;image.agentState='ready';
+        image.images=[{url:'/output/previous.png',kind:'image'}];
+        const frame=ShadoxAICanvasFrames.create([image.id],{label:'分镜',skipUndo:true,select:false,allowSingle:true});
+        owner.agentFrame=frame.id;owner.assistantMessages=[];owner.agentDraft={state:'READY',goal:'生成主视觉',events:[],model:{model:'writer-model',providerId:'writer'}};
+        CanvasDagRunner.quote=async()=>({prices:new Map([[image.id,10]]),total:10,frame,queue_order:[image.id]});
+        CanvasDagRunner.run=async()=>{
+            image.images.push({url:'/output/watch.png',kind:'image',run:{canvasTaskId:'watch-task'}});
+            frame.agentExecution={[image.id]:{task_id:'watch-task'}};image.agentState='succeeded';
+        };
+        focusShadoxAINode(owner);
+        return nodes.map(n=>n.id);
+    });
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-estimate]').click();await page.locator('[data-run]').click();
+    const text=page.locator('.shadoxai-assistant-messages article').filter({hasText:outcome==='text'?'机械表主视觉已交付。':'本次新增 1 个产物'});
+    await text.waitFor();
+    if(outcome!=='text')assert.match(await text.innerText(),/已完成 机械表主视觉。本次新增 1 个产物，耗时 \d+\.\d 秒/);
+    if(outcome!=='unavailable'){
+        assert.equal(service.calls.length,1);assert.equal(service.calls[0].agent_plan,true);
+        assert.match(service.calls[0].completed_summary,/本次新增 1 个产物/);
+    }
+    const saved=await page.evaluate(()=>({ids:nodes.map(n=>n.id),state:nodes.find(n=>n.agentDraft).agentDraft.state}));
+    assert.deepEqual(saved,{ids:before,state:'COMPLETED'});
+    assert.equal(await page.locator('[data-assistant-insert]').count(),0);assert.deepEqual(errors,[]);
+});

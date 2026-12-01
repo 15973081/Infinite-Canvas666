@@ -213,12 +213,15 @@ class CanvasLLMRequest(BaseModel):
     images: List[str] = []   # 可以是 /output/*.png、/assets/*.png 本地路径 或 http(s) URL 或 data URL
     videos: List[str] = []   # 可以是 /output/*.mp4、/assets/*.mp4 本地路径 或 http(s) URL 或 data URL
     agent_plan: bool = False
+    completed_summary: str | None = Field(default=None, min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
     agent_rounds: list[list[CanvasAgentObservation]] = Field(default_factory=list, max_length=8)
     video_sampling: Literal['head', 'uniform'] = 'head'
     video_frames: Literal[6, 12, 24] = 6
 
     @model_validator(mode='after')
     def sampling_requires_video(self):
+        if self.completed_summary is not None and (not self.agent_plan or not self.completed_summary.strip()):
+            raise ValueError('完成总结需要 Agent 计划和非空执行摘要')
         if self.video_sampling == 'uniform' and (not self.videos or any(not value.strip() for value in self.videos)):
             raise ValueError('全片取帧需要视频输入')
         return self
@@ -243,12 +246,15 @@ class CanvasLLMTaskRequest(BaseModel):
     images: List[str] = Field(default_factory=list, max_length=8)
     videos: List[str] = Field(default_factory=list, max_length=3)
     agent_plan: bool = False
+    completed_summary: str | None = Field(default=None, min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
     agent_rounds: list[list[CanvasAgentObservation]] = Field(default_factory=list, max_length=8)
     video_sampling: Literal['head', 'uniform'] = 'head'
     video_frames: Literal[6, 12, 24] = 6
 
     @model_validator(mode='after')
     def sampling_requires_video(self):
+        if self.completed_summary is not None and (not self.agent_plan or not self.completed_summary.strip()):
+            raise ValueError('完成总结需要 Agent 计划和非空执行摘要')
         if self.video_sampling == 'uniform' and (not self.videos or any(not value.strip() for value in self.videos)):
             raise ValueError('全片取帧需要视频输入')
         return self

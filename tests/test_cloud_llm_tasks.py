@@ -377,3 +377,42 @@ def test_agent_plan_completion_preserves_approval_without_delivering_text_node(w
     document = world['editor'].get(path, headers=headers(world['a'])).json()['canvas']
     assert document['nodes'] == [source]
     assert not document.get('task_result_version')
+
+
+@pytest.mark.parametrize('outcome', ['text', 'empty', 'null_content', 'timeout', 'rejected'])
+def test_completed_agent_summary_is_successful_and_sidebar_only(world, outcome):
+    path, canvas, lease, body = prepared(world, 'smart')
+    fallback = '已完成 机械表主视觉、镜头1。本次新增 2 个产物，耗时 6.5 秒。'
+    body.update(agent_plan=True, completed_summary=fallback)
+    admitted = submit(world, body, lease)
+    assert admitted.status_code == 200, admitted.text
+
+    async def respond(client, url, **options):
+        assert 'tools' not in options['json'] and 'tool_choice' not in options['json']
+        request = httpx.Request('POST', url)
+        if outcome == 'timeout':
+            raise httpx.ReadTimeout('timeout', request=request)
+        content = {'text': REPLY, 'empty': ' ', 'null_content': None}.get(outcome)
+        return httpx.Response(429 if outcome == 'rejected' else 200, request=request, json={
+            'choices': [{'message': {'content': content, 'tool_calls': []}}], 'usage': USAGE})
+
+    with patch.object(httpx.AsyncClient, 'post', respond):
+        task = execute(world, admitted.json()['task_id'])
+    assert task['status'] == 'succeeded'
+    assert task['result']['text'] == (REPLY if outcome == 'text' else fallback)
+    if outcome == 'text':
+        assert task['result']['raw_usage'] == USAGE
+    document = world['editor'].get(path, headers=headers(world['a'])).json()['canvas']
+    assert document['nodes'] == canvas['nodes']
+    assert not document.get('task_result_version')
+
+
+def test_agent_planning_still_requires_tool_calls(world):
+    _, _, lease, body = prepared(world, 'smart')
+    body['agent_plan'] = True
+    admitted = submit(world, body, lease)
+    calls = []
+    with patch.object(httpx.AsyncClient, 'post', supplier(calls)):
+        task = execute(world, admitted.json()['task_id'])
+    assert calls[0]['tool_choice'] == 'required'
+    assert task['status'] == 'needs_review' and not task['result']

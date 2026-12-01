@@ -1095,6 +1095,17 @@ async def canvas_llm(payload: CanvasLLMRequest, request: Request):
 
 
 async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
+    try:
+        return await _canvas_llm_reply(payload, durable=durable)
+    except HTTPException as error:
+        supplier_error = isinstance(error.__cause__, httpx.HTTPError)
+        if not payload.completed_summary or not (supplier_error or error.status_code >= 500 and isinstance(error.detail, str)):
+            raise
+        return {"text": payload.completed_summary, "model": payload.model,
+                "raw_usage": None, "billing_outcome": "uncertain"}
+
+
+async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
     chat_base, chat_hdrs, model = resolve_chat_provider(payload.provider, payload.model)
     # 判断协议：APIMart 异步 vs 标准 OpenAI
     _llm_provider = get_api_provider(payload.provider)
@@ -1154,7 +1165,7 @@ async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
     try:
         async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
             req_body = {"model": model, "messages": upstream_messages}
-            if payload.agent_plan:
+            if payload.agent_plan and not payload.completed_summary:
                 from app.services.canvas_agent import conversation, tools
                 upstream_messages.extend(conversation(payload.agent_rounds))
                 req_body.update(tools=tools(), tool_choice='required')
@@ -1183,15 +1194,17 @@ async def execute_canvas_llm(payload: CanvasLLMRequest, *, durable=False):
         raise HTTPException(status_code=502, detail=f"解析上游响应失败：{exc}") from exc
     try:
         text = text_from_chat_response(raw).strip() if isinstance(raw, dict) else ""
-        if payload.agent_plan:
+        if payload.agent_plan and not payload.completed_summary:
             data = unwrap_apimart_response(raw)
             calls = data['choices'][0]['message'].get('tool_calls') or []
             if not calls:
                 raise ValueError('当前模型没有返回工具调用，请选择支持工具调用的对话模型')
             from app.services.canvas_agent import decode_calls
             text = decode_calls(calls)
+        if payload.completed_summary and not (unwrap_apimart_response(raw).get('choices') or [{}])[0].get('message', {}).get('content'):
+            text = ''
         billing_outcome = 'succeeded' if text else 'uncertain'
-        text = text or "接口返回了空回复。"
+        text = text or payload.completed_summary or "接口返回了空回复。"
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"解析回复内容失败：{exc}") from exc
     raw_data = unwrap_apimart_response(raw) if isinstance(raw, dict) else {}
