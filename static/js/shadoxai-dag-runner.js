@@ -53,6 +53,7 @@ const CanvasDagRunner=(()=>{
         const {items}=graph(owner),frame=nodes.find(n=>n.id===owner.agentFrame);
         if(!frame)throw Error('需要包含生成节点的分镜分组');
         await reconcile(frame,items);
+        if(!items.length&&owner.agentRange?.targets?.length)throw Error('生成范围内没有可执行节点，请检查根节点到目标节点的连线');
         const prices=new Map();
         if(items.some(n=>smartPendingTasks(n).length))throw Error('分镜中有待核对的原任务，请先在生成结果中确认');
         for(const n of items){
@@ -92,6 +93,11 @@ const CanvasDagRunner=(()=>{
         let admission=Promise.resolve();
         const editGuard=canvasTaskWriteGuard(owner,estimate.frame);
         const dependencies=new Map(items.map(n=>[n,edges.filter(e=>e.to===n.id).map(e=>all.find(p=>p.id===e.from)).filter(p=>p?.generationKind)]));
+        const selected=new Set(items);
+        function waitingFor(source){
+            if(selected.has(source))return source.agentState!=='succeeded';
+            return !(source.images||[]).some(media=>media.url&&mediaKindForItem(media)===source.generationKind);
+        }
         function record(node,phase,taskId){
             const log=(estimate.frame.agentExecution||={});
             log[node.id]={phase,task_id:taskId||null,batch_id:estimate.batch_id,at:Date.now()};
@@ -126,13 +132,13 @@ const CanvasDagRunner=(()=>{
                 if(editGuard.valid()&&nodes.includes(n)){record(n,'COMPLETED',result.entry.clientTaskId);delete estimate.frame.agentReceipts[n.id];state(n,'succeeded');}
             }catch(e){if(editGuard.valid()&&nodes.includes(n)){record(n,'FAILED',estimate.frame.agentReceipts?.[n.id]);state(n,'failed',e.message);}}
         }
-        for(const n of waiting)if(dependencies.get(n).some(p=>p.agentState!=='succeeded'))state(n,'waiting_upstream');
+        for(const n of waiting)if(dependencies.get(n).some(waitingFor))state(n,'waiting_upstream');
         try{
             while(valid()&&(waiting.size||running.size)){
                 for(const n of [...waiting]){
                     if(running.size>=3)break;
                     const upstream=dependencies.get(n);
-                    if(upstream.some(p=>p.agentState!=='succeeded'))continue;
+                    if(upstream.some(waitingFor))continue;
                     waiting.delete(n);
                     const promise=execute(n).finally(()=>running.delete(n));
                     running.set(n,promise);

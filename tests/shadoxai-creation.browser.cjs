@@ -255,7 +255,7 @@ test('Agent reloads a pending approval and refuses to overwrite manual edits or 
     await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
     await page.locator('[data-agent-apply]').waitFor();await page.evaluate(()=>nodes.find(n=>n.agentDraft).text='手动改写');
     await page.locator('[data-agent-apply]').click();
-    assert.match(await page.locator('#shadoxaiAssistantPanel [role=status]').innerText(),/重新规划/);
+    await page.locator('#shadoxaiAssistantPanel footer [role=status]').filter({hasText:'重新规划'}).waitFor();
     await page.locator('[data-agent-cancel]').click();
     assert.deepEqual(await page.evaluate(()=>[nodes.length,nodes.find(n=>n.agentDraft).agentDraft.state]),[1,'CANCELLED']);
 });
@@ -374,4 +374,46 @@ test('tool traces show running, allow retry on error and focus the recovered nod
     await focus.click();assert.equal(await focus.getAttribute('data-agent-focus'),id);
     assert.deepEqual(await page.evaluate(()=>['is-running','is-error','is-done'].map(state=>traceStates.some(name=>name.includes(state)))),[true,true,true]);
     assert.deepEqual(errors,[]);
+});
+
+test('one shared image root is connected to all three requested video targets before approval',async t=>{
+    const {page}=await setup(t);
+    const rows=['image','video','video','video'];
+    const calls=rows.map((type,i)=>({tool:'create_node',args:{temp_id:'n'+i,type,title:'镜头'+i,prompt:'机械表细节',lane_row:i,stage_col:type==='image'?1:2}}));
+    calls.push({tool:'batch_run_subgraph',args:{root_node_ids:['n0'],target_node_ids:['n1','n2','n3']}});
+    await textService(page,[JSON.stringify(calls)]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('生成一张机械表主视觉，再生成三个运镜视频');
+    await page.locator('[data-assistant-send]').click();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    const edges=await page.evaluate(()=>nodes.find(n=>n.agentDraft).agentDraft.calls.filter(c=>c.tool==='connect_nodes').map(c=>[c.args.source_id,c.args.target_id,c.args.target_port]));
+    assert.deepEqual(edges,['n1','n2','n3'].map(id=>['n0',id,'image_ref']));
+});
+
+test('a text-only agent answer reuses the existing assistant when nothing is selected',async t=>{
+    const {page}=await setup(t);
+    await page.evaluate(()=>{
+        createPromptNode(0,0,{select:false}).label='创作助手';
+        createPromptNode(420,0,{select:false}).label='深海遗迹';
+        clearSelection();
+    });
+    await textService(page,[JSON.stringify([{tool:'answer_user',args:{text:'沉钟、无光之城、潮下遗迹'}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('只用文字建议三个片名');await page.locator('[data-assistant-send]').click();
+    await page.getByText('沉钟、无光之城、潮下遗迹',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>nodes.map(n=>n.label)),['创作助手','深海遗迹']);
+});
+
+test('video plans accept adaptive aspect only when the selected model advertises it',async t=>{
+    const {page}=await setup(t);
+    const validation=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false});
+        apiProviders.push({id:'volcengine',has_key:true,video_models:['adaptive-model','fixed-model']});
+        CanvasAgentContext.modelSchema=(_provider,_kind,model)=>({aspect_ratio:model==='adaptive-model'?['adaptive','16:9']:['16:9']});
+        const check=model=>CanvasAgentTools.apply(owner,[{tool:'create_node',args:{temp_id:'v',type:'video',title:'测试',prompt:'机械表',lane_row:0,stage_col:2,model_id:model,provider_id:'volcengine',params:{aspect_ratio:'adaptive'}}}],[],true);
+        check('adaptive-model');
+        try{check('fixed-model');return '';}catch(e){return e.message;}
+    });
+    assert.match(validation,/画幅/);
 });

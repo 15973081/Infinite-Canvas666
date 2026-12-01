@@ -94,7 +94,11 @@ const CanvasAgentTools=(()=>{
                 if(!Number.isInteger(params.duration)||params.duration<range.min||params.duration>range.max)throw Error('时长超出模型范围');
             }
             if(params.aspect_ratio&&!['image','video'].includes(kind))throw Error('该节点不支持画幅参数');
-            if(params.aspect_ratio&&!/^[1-9][0-9]?:[1-9][0-9]?$/.test(params.aspect_ratio))throw Error('画幅格式无效');
+            if(params.aspect_ratio&&!/^[1-9][0-9]?:[1-9][0-9]?$/.test(params.aspect_ratio)){
+                const model=a.model_id||n.runSettings?.videoModel;
+                const provider=kind==='video'&&model&&providerFor(kind,model,a.provider_id||n.runSettings?.videoProvider);
+                if(params.aspect_ratio!=='adaptive'||!provider||!CanvasAgentContext.modelSchema(provider,kind,model).aspect_ratio?.includes('adaptive'))throw Error('画幅格式无效');
+            }
             if(a.model_id){
                 const provider=providerFor(kind,a.model_id,a.provider_id);
                 const rule=provider?.model_policies?.[kind+':'+a.model_id];
@@ -152,6 +156,14 @@ const CanvasAgentTools=(()=>{
                 const lane=layout.filter(n=>n.agentRow===row),y=Math.max(box.y+row*320,bottom);
                 for(const n of lane)if(created.includes(n))n.y=y;
                 bottom=Math.max(...lane.map(n=>{const rect=nodeRect(n);return rect.y+rect.height+40;}));
+            }
+        }
+        // Extend an existing shot from its actual frame, including manually positioned artwork.
+        for(const edge of edges.filter(e=>e.target_port==='start_frame'||(e.target_port==='image_ref'&&objects.get(e.target_id)?.generationKind==='video'))){
+            const source=sources.get(edge.source_id),target=objects.get(edge.target_id);
+            if(!created.includes(source)&&created.includes(target)){
+                const rect=nodeRect(source);
+                target.x=rect.x+rect.width+140;target.y=rect.y;
             }
         }
         for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
