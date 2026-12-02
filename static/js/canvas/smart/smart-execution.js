@@ -274,8 +274,7 @@ function isSeedance20VideoModel(model=settings.videoModel){
 }
 
 function smartVideoDurationRange(value=settings){
-    const seedance=isSeedance25VideoModel(value.videoModel);
-    return window.VideoDurationPolicy.bounds((apiProviders || []).find(p=>p.id===(value.videoProvider || 'comfly')),value.videoModel,{min:seedance?4:1,max:seedance?30:60,auto:seedance});
+    return window.VideoDurationPolicy.bounds((apiProviders||[]).find(p=>p.id===(value.videoProvider||'comfly')),value.videoModel);
 }
 
 function smartVideoResolutions(value=settings){

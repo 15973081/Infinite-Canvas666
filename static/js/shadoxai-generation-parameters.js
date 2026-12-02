@@ -22,11 +22,13 @@
     }
     function referenceModel(config,definitions){
         const native=ShadoxAIModelContract.resolve(definitions,config.apiKind,identity(config)[1]),capability=gateway(config);
-        if(!native||!capability)return native;
+        const inputs=apiProviders.find(p=>p.id===config.videoProvider)?.capabilities?.[config.videoModel]?.input_video_rules;
+        if(!native||(!capability&&!inputs))return native;
         // The frozen schema describes another channel's Max reference limits.
         return {...native,inputConstraints:native.inputConstraints.map(rule=>{
             const kind=rule.codes.includes('BASE_IMAGE')?'image':rule.codes.includes('BASE_VIDEO')?'video':rule.codes.includes('BASE_AUDIO')?'audio':null;
-            return kind?{...rule,length:'[0,'+capability.inputLimits[kind]+']'}:rule;
+            const max=kind==='video'&&inputs?.max_count!=null?inputs.max_count:capability?.inputLimits[kind];
+            return kind&&max!=null?{...rule,length:'[0,'+max+']'}:rule;
         })};
     }
     function inputIssues(node,config=configuration(node),current=ShadoxAIReshootReferences.plan(node,{configuration:config})){

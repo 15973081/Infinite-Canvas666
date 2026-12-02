@@ -6,6 +6,61 @@ const CanvasAgentTools=(()=>{
         if(matches.length>1)throw Error('多个供应商提供同名模型，请明确指定 provider_id');
         return matches[0];
     }
+    function normalizeVideos(calls,goal=''){
+        const notes=[];
+        // Only a single output length is unambiguous; reference clip lengths belong to input validation.
+        const lengths=[...goal.matchAll(/(\d+)\s*(?:秒|s\b)/ig)];
+        const requested=lengths.length===1&&!/(?:参考视频|输入视频|源视频|素材).{0,5}\d+\s*(?:秒|s)|\d+\s*(?:秒|s).{0,4}(?:参考视频|输入视频|源视频|素材)/i.test(goal)?lengths[0]:null;
+        const catalog=apiProviders.filter(p=>p.enabled!==false&&p.has_key).flatMap(provider=>(provider.video_models||[]).filter(model=>{
+            const rule=provider.model_policies?.['video:'+model];return rule?.enabled!==false&&rule?.visible!==false;
+        }).map(model=>({provider,model})));
+        const oneShot=calls.filter(c=>c.tool==='create_node'&&c.args.type==='video').length<=1;
+        for(const {tool,args} of calls){
+            const existing=tool==='update_node'&&nodes.find(n=>n.id===args.node_id);
+            if(!(tool==='create_node'&&args.type==='video')&&existing?.generationKind!=='video')continue;
+            if(existing&&args.prompt===undefined&&args.params?.duration===undefined)continue;
+            const config=existing?.runSettings,defaults=CanvasCore.workspaceModelDefault(apiProviders,'video');
+            const model=args.model_id||config?.videoModel||defaults?.model;
+            let choice=catalog.find(c=>c.model===model&&(!(args.provider_id||config?.videoProvider)||c.provider.id===(args.provider_id||config.videoProvider)));
+            if(!args.provider_id&&!existing&&model)providerFor('video',model);
+            if(!choice&&!args.model_id&&!existing)choice=catalog.find(c=>!args.provider_id||args.provider_id===c.provider.id);
+            const named=oneShot&&catalog.filter(c=>[c.model,...(c.provider.capabilities?.[c.model]?.aliases||[])].some(name=>goal.toLowerCase().includes(name.toLowerCase())))
+                .sort((a,b)=>b.model.length-a.model.length)[0];
+            if(named&&!existing)choice=named;
+            if(!choice)continue;
+            let wanted=args.params?.duration;
+            if(requested&&oneShot)wanted=Number(requested[1]);
+            const output=c=>c.provider.capabilities?.[c.model]?.output_duration;
+            const fits=c=>{
+                const spec=output(c);
+                return spec&&spec.min<=wanted&&wanted<=spec.max&&(!spec.allowed||spec.allowed.includes(wanted));
+            };
+            if(goal&&!named&&!existing&&wanted!=null&&!/指定|强制使用|必须使用/.test(goal)&&!fits(choice)){
+                choice=catalog.find(c=>c.provider===choice.provider&&fits(c))||catalog.find(fits)||choice;
+            }
+            const range=output(choice);
+            if(!range)continue;
+            if(!existing){args.provider_id=choice.provider.id;args.model_id=choice.model;}
+            if(wanted!=null&&!Number.isInteger(wanted))throw Error('视频时长必须为整数秒');
+            const duration=VideoDurationPolicy.clamp(wanted??range.default,range);
+            args.params={...args.params,duration};
+            if(wanted!=null&&wanted!==duration)notes.push((args.title||existing?.label||'视频')+'：时长已按模型规则从 '+wanted+'s 调整为 '+duration+'s');
+        }
+        return notes;
+    }
+    function expandShots(calls){
+        return calls.flatMap(call=>{
+            if(call.tool==='update_node_prompt')return [{...call,tool:'update_node'}];
+            if(!['branch_from_node','create_shot_pipeline'].includes(call.tool))return [call];
+            const {source_id,source_port,...shot}=call.args;
+            const actions=[{tool:'create_node',args:{...shot,type:'video'}}];
+            if(source_id){
+                const port=source_port||'image_out';
+                actions.push({tool:'connect_nodes',args:{source_id,source_port:port,target_id:shot.temp_id,target_port:port==='video_out'?'video_ref':'image_ref'}});
+            }
+            return actions;
+        });
+    }
     function describe(node){
         return {id:node.id,title:node.label,type:node.generationKind||node.type,lane_row:node.agentRow,stage_col:node.agentCol,prompt:node.text||node.promptDraftText,
             resolution:node.runSettings?.videoResolution||node.runSettings?.resolution,duration:node.runSettings?.videoDuration,
@@ -14,6 +69,9 @@ const CanvasAgentTools=(()=>{
     }
     function apply(owner,calls,refs,previewOnly=false){
         if(!Array.isArray(calls)||!calls.length)throw Error('模型未返回画布操作');
+        if(calls.some(c=>['branch_from_node','create_shot_pipeline','update_node_prompt'].includes(c.tool))){
+            calls=expandShots(structuredClone(calls));normalizeVideos(calls);
+        }
         const members=nodes.filter(n=>n.agentOwner===owner.id),objects=new Map(members.map(n=>[n.id,n]));
         const sources=new Map([...refs,...members].map(n=>[n.id,n]));
         sources.set('$anchor_node',owner);
@@ -54,13 +112,14 @@ const CanvasAgentTools=(()=>{
                 if(existing&&!detached.includes(existing)){edgeResults.set(a,{edge_id:a.source_id+'->'+a.target_id,status:'already_connected'});continue;}
                 // Asset discovery covers every image on the active canvas.
                 if(!sources.has(a.source_id)){
-                    const asset=nodes.find(n=>n.id===a.source_id&&n.images?.some(m=>mediaKindForItem(m)==='image'));
+                    const asset=nodes.find(n=>n.id===a.source_id&&n.images?.some(m=>['image','video'].includes(mediaKindForItem(m))));
                     if(asset)sources.set(asset.id,asset);
                 }
                 const from=sources.get(a.source_id),to=objects.get(a.target_id);
                 if(!to&&nodes.some(n=>n.id===a.target_id&&n.agentOwner&&n.agentOwner!==owner.id))throw Error('目标节点属于另一个分镜，请选中该镜头后打开创作助手');
                 const text=from?.type==='smart-prompt',image=from?.generationKind==='image'||from?.images?.some(m=>mediaKindForItem(m)==='image');
-                if(!from||!to||from===to||!(text&&a.source_port==='text_out'&&a.target_port==='prompt'||
+                const video=from?.generationKind==='video'||from?.images?.some(m=>mediaKindForItem(m)==='video');
+                if(!from||!to||from===to||!(video&&to.generationKind==='video'&&a.source_port==='video_out'&&a.target_port==='video_ref'||text&&a.source_port==='text_out'&&a.target_port==='prompt'||
                     image&&a.source_port==='image_out'&&(to.generationKind==='image'&&a.target_port==='image_ref'||to.generationKind==='video'&&['image_ref','start_frame','end_frame'].includes(a.target_port))))throw Error('分镜连线端口不兼容');
                 edges.push(a);
             }else if(tool==='update_node'){
@@ -100,8 +159,9 @@ const CanvasAgentTools=(()=>{
                 const model=a.model_id||n.runSettings?.videoModel||CanvasCore.workspaceModelDefault(apiProviders,'video')?.model;
                 const provider=providerFor('video',model,a.provider_id||n.runSettings?.videoProvider);
                 if(kind!=='video'||!provider)throw Error('时长参数需要可用的视频模型');
-                const range=smartVideoDurationRange({videoProvider:provider.id,videoModel:model});
-                if(!Number.isInteger(params.duration)||params.duration<range.min||params.duration>range.max)throw Error('时长超出模型范围');
+                const range=provider.capabilities?.[model]?.output_duration;
+                const policy=provider.model_policies?.['video:'+model];
+                if(!Number.isInteger(params.duration)||params.duration<(range?.min??policy?.duration_min)||params.duration>(range?.max??policy?.duration_max)||(range?.allowed&&!range.allowed.includes(params.duration)))throw Error('时长超出模型范围');
             }
             if(params.aspect_ratio&&!['image','video'].includes(kind))throw Error('该节点不支持画幅参数');
             if(params.aspect_ratio&&!/^[1-9][0-9]?:[1-9][0-9]?$/.test(params.aspect_ratio)){
@@ -157,7 +217,7 @@ const CanvasAgentTools=(()=>{
                     }
                 }
                 if(a.model_id){
-                    const p=providerFor(a.type,a.model_id,a.provider_id);
+                    const p=providerFor(node.generationKind,a.model_id,a.provider_id);
                     Object.assign(node.runSettings,node.generationKind==='video'?{videoProvider:p.id,videoModel:a.model_id}:{provider_id:p.id,model:a.model_id});
                 }
             }
@@ -251,5 +311,5 @@ const CanvasAgentTools=(()=>{
         owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
         return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
-    return {apply,describe};
+    return {apply,describe,normalizeVideos,expandShots};
 })();

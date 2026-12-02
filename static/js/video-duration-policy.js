@@ -2,18 +2,33 @@
 (function(root){
     const apimart=typeof module==='object'&&module.exports ? require('./apimart-video-policy.js') : root.ApimartVideoPolicy;
     function bounds(provider,model,defaults={min:1,max:60,auto:false}){
+        const contract=provider?.capabilities?.[model],output=contract?.output_duration;
+        if(output)return {...output,configured:true,auto:contract.supports_auto_duration===true};
+        // Older manual composer configurations can carry administrator range restrictions.
         const rule=provider?.model_policies?.['video:'+model];
-        const configured=Number.isSafeInteger(rule?.duration_min)&&Number.isSafeInteger(rule?.duration_max)&&rule.duration_min>=1&&rule.duration_max>=rule.duration_min;
+        const configured=Number.isSafeInteger(rule?.duration_min)&&Number.isSafeInteger(rule?.duration_max);
         const capability=apimart?.capabilities(provider,model);
+        if(rule?.allowed_durations?.length){
+            const min=Math.max(configured?rule.duration_min:defaults.min,capability?.min??1);
+            const max=Math.min(configured?rule.duration_max:defaults.max,capability?.max??Infinity);
+            return {min,max,allowed:rule.allowed_durations,configured:true,auto:false};
+        }
         if(capability)return {min:Math.max(capability.min,configured?rule.duration_min:capability.min),max:Math.min(capability.max,configured?rule.duration_max:capability.max),auto:false,configured};
         return configured ? {min:rule.duration_min,max:rule.duration_max,auto:false,configured:true} : {...defaults,configured:false};
     }
     function clamp(value,range){
         const n=Number(value);
         if(range.auto && n===-1)return -1;
-        return Math.max(range.min,Math.min(range.max,Math.round(Number.isFinite(n)&&n>0?n:5)));
+        const target=Math.max(range.min,Math.min(range.max,Math.round(Number.isFinite(n)&&n>0?n:(range.default??5))));
+        if(range.allowed){
+            const choices=range.allowed.filter(v=>v>=range.min&&v<=range.max);
+            if(!choices.length)throw Error('此模型没有可用的时长档位');
+            return choices.reduce((best,v)=>Math.abs(v-target)<Math.abs(best-target)?v:best);
+        }
+        return target;
     }
     function choices(range,values){
+        if(range.allowed?.length)return range.allowed.filter(v=>v>=range.min&&v<=range.max);
         return [...new Set([range.min,...values,range.max])].filter(n=>n===-1?range.auto:n>=range.min&&n<=range.max).sort((a,b)=>a-b);
     }
     function watch({read,apply,win=window}){

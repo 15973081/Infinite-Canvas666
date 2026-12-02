@@ -32,7 +32,7 @@ def test_seedance25_rules():
         )
     assert volcengine_video_resolution("4K") == "4k"
     try:
-        volcengine_seedance25_options("生成新镜头", 31, "16:9", "720p", 0)
+        volcengine_seedance25_options("生成新镜头", 31, "16:9", "720p", 0, contract={"output_duration":{"min":4,"max":30}})
     except HTTPException as exc:
         assert exc.status_code == 400
     else:

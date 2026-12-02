@@ -1,14 +1,27 @@
 /* Scope the director's observations to the active canvas and workspace catalog. */
 const CanvasAgentContext=(()=>{
     let definitions=[];
-    async function loadModels(){definitions=await ShadoxAIGenerationParameters.definitions();}
+    async function loadModels(refresh=false){
+        if(refresh&&apiProviders.some(p=>p.billing_authority==='server'))applySmartModelConfig(await CanvasApi.getConfig());
+        definitions=await ShadoxAIGenerationParameters.definitions();
+    }
     function modelSchema(provider,kind,model){
         if(kind==='chat')return {policy:provider.model_policies?.['chat:'+model]||{}};
         const config={apiKind:kind,provider_id:provider.id,videoProvider:provider.id,model,videoModel:model};
         const native=ShadoxAIGenerationParameters.referenceModel(config,definitions);
         const ratio=native?.fields?.find(f=>f.name==='aspectRatio');
-        return {policy:provider.model_policies?.[kind+':'+model]||{},duration:kind==='video'?smartVideoDurationRange(config):undefined,
-            aspect_ratio:ratio?.options?.map(o=>String(o.value)),inputConstraints:native?.inputConstraints};
+        const contract=kind==='video'?provider.capabilities?.[model]:null;
+        const range=contract?.output_duration,input=contract?.input_video_rules||{};
+        const editMin=contract?.edit_input_min_duration;
+        const editRules=editMin==null?null:{...input,min_duration:Math.max(input.min_duration??0,editMin)};
+        return {policy:provider.model_policies?.[kind+':'+model]||{},duration:range?{...range,configured:true}:undefined,
+            ...(kind==='video'?{output_duration:range??null,input_video_rules:input,edit_input_video_rules:editRules}:{}),
+            aspect_ratio:contract?.aspect_ratios||ratio?.options?.map(o=>String(o.value)),
+            inputConstraints:native?.inputConstraints?.map(rule=>{
+                if(kind!=='video'||!rule.codes.every(code=>code.endsWith('_VIDEO')))return rule;
+                return {...rule,length:input.max_count==null?null:'[0,'+input.max_count+']',properties:{...rule.properties,
+                    minDuration:input.min_duration??null,maxDuration:input.max_duration??null,totalDuration:input.total_max_duration??null}};
+            })};
     }
     function available(provider,kind){
         return (provider[kind+'_models']||[]).filter(model=>{
@@ -25,7 +38,7 @@ const CanvasAgentContext=(()=>{
     function read(owner){
         const refs=references(owner),ids=new Set(refs.map(n=>n.id));
         const models=apiProviders.filter(p=>p.enabled!==false&&p.has_key).map(p=>({
-            provider_id:p.id,image:available(p,'image'),video:available(p,'video'),chat:available(p,'chat'),policies:p.model_policies||{},defaults:p.workspace_defaults||{}
+            video_specs:Object.fromEntries(available(p,'video').map(m=>{const {output_duration,input_video_rules,edit_input_video_rules}=modelSchema(p,'video',m);return [m,{output_duration,input_video_rules,edit_input_video_rules}];})),provider_id:p.id,image:available(p,'image'),video:available(p,'video'),chat:available(p,'chat'),policies:p.model_policies||{},defaults:p.workspace_defaults||{}
         }));
         const detail=refs.map(n=>{
             const rect=nodeRect(n),config=n.runSettings||{},d=CanvasAgentTools.describe(n);
@@ -112,6 +125,7 @@ const CanvasAgentContext=(()=>{
     }
     const matchesBaseline=(saved,owner,calls)=>!baselineChange(saved,owner,calls);
     const readers={
+        get_canvas_outline(owner){const {index,models}=read(owner);return {index,models};},
         get_canvas(owner){const {canvas_id,revision,workspace_id,index}=read(owner);return {canvas_id,revision,workspace_id,index};},
         get_node_detail(owner,args){
             const node=nodes.find(n=>n.id===args.node_id);if(!node)throw Error('当前画布没有该节点');
@@ -134,7 +148,7 @@ const CanvasAgentContext=(()=>{
     };
     function steps(calls){
         if(!Array.isArray(calls)||!calls.length)throw Error('模型没有返回执行步骤');
-        const names={list_assets:'查看画布资产',get_asset_metadata:'读取素材属性',get_generation_result:'查看已交付结果',get_canvas:'查看画布',get_node_detail:'读取节点',list_models:'列出模型',get_model_schema:'读取模型参数',inspect_workflow:'查看工作流',move_node:'移动节点',delete_node:'删除节点',disconnect_nodes:'断开连接',create_node:'创建',connect_nodes:'连接',update_node:'修改',inspect_node_result:'查看结果',batch_run_subgraph:'安排生成'};
+        const names={get_canvas_outline:'读取画布与模型规格',list_assets:'查看画布资产',get_asset_metadata:'读取素材属性',get_generation_result:'查看已交付结果',get_canvas:'查看画布',get_node_detail:'读取节点',list_models:'列出模型',get_model_schema:'读取模型参数',inspect_workflow:'查看工作流',move_node:'移动节点',delete_node:'删除节点',disconnect_nodes:'断开连接',create_node:'创建',connect_nodes:'连接',update_node:'修改',inspect_node_result:'查看结果',batch_run_subgraph:'安排生成'};
         const producers=new Map(calls.map((c,i)=>[c.tool==='create_node'?c.args?.temp_id:null,'step-'+(i+1)]));
         return calls.map(({tool,args:a},index)=>{
             if(!Object.hasOwn(names,tool)||!a||typeof a!=='object')throw Error('计划含有不支持的工具');

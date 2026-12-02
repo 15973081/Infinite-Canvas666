@@ -698,7 +698,8 @@
         "source_port": {
           "enum": [
             "text_out",
-            "image_out"
+            "image_out",
+            "video_out"
           ],
           "title": "Source Port",
           "type": "string"
@@ -707,6 +708,7 @@
           "enum": [
             "prompt",
             "image_ref",
+            "video_ref",
             "start_frame",
             "end_frame"
           ],
@@ -876,6 +878,381 @@
     },
     "output": {
       "type": "string"
+    }
+  },
+  "get_canvas_outline": {
+    "description": "读取当前画布、版本和节点索引。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Arguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "array"
+        },
+        "models": {
+          "type": "array"
+        }
+      }
+    }
+  },
+  "create_shot_pipeline": {
+    "output": {
+      "type": "object"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "temp_id": {
+          "minLength": 1,
+          "title": "Temp Id",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "lane_row": {
+          "minimum": 0,
+          "title": "Lane Row",
+          "type": "integer"
+        },
+        "stage_col": {
+          "minimum": 0,
+          "title": "Stage Col",
+          "type": "integer"
+        },
+        "provider_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider Id"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Id"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aspect_ratio": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Aspect Ratio"
+                },
+                "duration": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Duration"
+                }
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_port": {
+          "anyOf": [
+            {
+              "enum": [
+                "image_out",
+                "video_out"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Port"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Id"
+        }
+      },
+      "required": [
+        "temp_id",
+        "title",
+        "prompt",
+        "lane_row",
+        "stage_col"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    }
+  },
+  "branch_from_node": {
+    "output": {
+      "type": "object"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "temp_id": {
+          "minLength": 1,
+          "title": "Temp Id",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "lane_row": {
+          "minimum": 0,
+          "title": "Lane Row",
+          "type": "integer"
+        },
+        "stage_col": {
+          "minimum": 0,
+          "title": "Stage Col",
+          "type": "integer"
+        },
+        "provider_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider Id"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Id"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aspect_ratio": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Aspect Ratio"
+                },
+                "duration": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Duration"
+                }
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_port": {
+          "anyOf": [
+            {
+              "enum": [
+                "image_out",
+                "video_out"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Port"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "temp_id",
+        "title",
+        "prompt",
+        "lane_row",
+        "stage_col",
+        "source_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    }
+  },
+  "update_node_prompt": {
+    "output": {
+      "type": "object"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aspect_ratio": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Aspect Ratio"
+                },
+                "duration": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Duration"
+                }
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reset_status": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reset Status"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
     }
   }
 }

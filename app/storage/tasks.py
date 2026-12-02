@@ -1,4 +1,5 @@
 """Durable tasks with idempotent creation and fenced worker leases."""
+import logging
 import copy
 import hashlib
 import json
@@ -127,6 +128,13 @@ def save(task, request_payload=None, *, historical=False):
             value['error'] = '图片任务未返回可交付结果'
         now = float(value.get("updated_at") or time.time())
         if old:
+            if old['kind'] == 'video' and old['upstream_task_id'] and status == 'failed' and old['status'] not in TERMINAL:
+                from app.services.video_capabilities import learn
+                try:
+                    with conn.transaction():
+                        learn(conn, old, value.get('error') or '')
+                except Exception:
+                    logging.exception('Could not refresh gateway limits for failed task %s', task_id)
             if status == "succeeded":
                 lock_ready(conn, asset_ids(value.get("result")))
             row = conn.execute("UPDATE tasks SET status=%s,legacy_metadata=%s,result=%s,upstream_task_id=%s,error_message=%s,updated_at=to_timestamp(%s),completed_at=CASE WHEN %s THEN CASE WHEN status=%s THEN COALESCE(completed_at,clock_timestamp()) ELSE clock_timestamp() END ELSE NULL END,output_asset_ids=%s WHERE id=%s RETURNING *",

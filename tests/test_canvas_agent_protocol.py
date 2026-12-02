@@ -34,3 +34,29 @@ def test_tool_transcript_preserves_vendor_ids_and_result_order():
     assert assistant['role'] == 'assistant'
     assert [call['id'] for call in assistant['tool_calls']] == ['lookup-A','lookup-B']
     assert [(m['role'],m['tool_call_id'],json.loads(m['content'])) for m in (first,second)] == [('tool','lookup-A',{'step':0}),('tool','lookup-B',{'step':1})]
+
+@pytest.mark.parametrize(('error','patch'), [
+    ('output duration must be one of [5, 8, 12]', {'output_duration':{'min':5,'max':12,'allowed':[5,8,12]}}),
+    ('reference video duration must not exceed 13 seconds', {'input_video_rules':{'max_duration':13}}),
+    ('reference video duration must be between 1 and 8 seconds', {'input_video_rules':{'min_duration':1,'max_duration':8}}),
+    ('at most 2 reference videos', {'input_video_rules':{'max_count':2}}),
+    ('upstream timeout after 30 seconds', {}),
+    ('reference video failed to decode', {}),
+])
+def test_gateway_learns_only_explicit_limits(error, patch):
+    from app.services.video_capabilities import rejection
+    assert rejection(error) == patch
+
+
+def test_new_model_contract_drives_admission():
+    from fastapi import HTTPException
+    from app.services.video_capabilities import discover, merge
+    from app.services.model_commercial import enforce
+    synced = discover({'parameters':{'properties':{'duration':{'enum':[3,7,11],'default':7}}}})
+    provider = {'video_models':['ModelC'], 'capabilities':{'ModelC':synced}}
+    enforce(provider, 'video', {'model':'ModelC','duration':7})
+    with pytest.raises(HTTPException):
+        enforce(provider, 'video', {'model':'ModelC','duration':5})
+    learned = merge(synced, {'input_video_rules':{'total_max_duration':12}}, 'learned_from_gateway')
+    refreshed = merge(learned, {'input_video_rules':{'total_max_duration':25,'max_count':2}}, 'synced')
+    assert refreshed['input_video_rules'] == {'total_max_duration':12,'max_count':2}

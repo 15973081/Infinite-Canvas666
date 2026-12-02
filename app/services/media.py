@@ -923,7 +923,7 @@ def volcengine_seedance25_task_type(prompt: str, video_count: int = 0) -> str:
         return "edit"
     return "reference"
 
-def volcengine_seedance25_options(prompt: str, duration, ratio: str, resolution: str, video_count: int = 0, task_type: str = ""):
+def volcengine_seedance25_options(prompt: str, duration, ratio: str, resolution: str, video_count: int = 0, task_type: str = "", contract=None):
     task_type = task_type if task_type in {"edit", "extend"} else volcengine_seedance25_task_type(prompt, video_count)
     if task_type == "edit":
         duration = -1
@@ -932,10 +932,11 @@ def volcengine_seedance25_options(prompt: str, duration, ratio: str, resolution:
             duration = int(duration)
         except Exception:
             duration = 5
-        if duration != -1 and not 4 <= duration <= 30:
-            raise HTTPException(status_code=400, detail="Seedance 2.5 视频时长仅支持 4-30 秒或 -1。")
+        output = (contract or {}).get('output_duration')
+        if output and duration != -1 and not output['min'] <= duration <= output['max']:
+            raise HTTPException(400, f"视频时长须为 {output['min']}–{output['max']} 秒")
     ratio = "adaptive" if task_type in {"edit", "extend"} else str(ratio or "adaptive").strip()
-    if ratio not in {"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"}:
+    if ratio not in ((contract or {}).get("aspect_ratios") or {"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"}):
         raise HTTPException(status_code=400, detail="Seedance 2.5 不支持当前视频比例。")
     resolution = str(resolution or "").strip().lower()
     resolution = {"auto": "", "480": "480p", "720": "720p", "1080": "1080p"}.get(resolution, resolution)

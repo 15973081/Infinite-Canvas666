@@ -26,6 +26,7 @@ def fields(**spec):
 NODE = fields(node_id=(Name, ...))
 REGISTRY = {
     'answer_user': ('仅在用户只需查询结果或需要澄清时，以自然语言回答。用户要求制作且有足够信息时应规划节点。', fields(text=(Name, ...))),
+    'get_canvas_outline': ('读取画布索引及视频模型的输入与输出时长规则。', Arguments),
     'get_canvas': ('读取当前画布、版本和节点索引。', Arguments),
     'get_node_detail': ('读取当前画布节点的信息与任务。', NODE),
     'inspect_node_result': ('查看节点状态与产物。', NODE),
@@ -43,10 +44,22 @@ REGISTRY = {
     'update_node': ('修改现有分镜的提示词或参数。', fields(node_id=(Name, ...), prompt=(str | None, None),
         params=(Parameters | None, None), reset_status=(bool | None, None))),
     'connect_nodes': ('连接两个兼容的节点端口。', fields(source_id=(Name, ...), target_id=(Name, ...),
-        source_port=(Literal['text_out','image_out'], ...), target_port=(Literal['prompt','image_ref','start_frame','end_frame'], ...))),
+        source_port=(Literal['text_out','image_out','video_out'], ...), target_port=(Literal['prompt','image_ref','video_ref','start_frame','end_frame'], ...))),
     'batch_run_subgraph': ('安排从根到目标的生成任务，执行权限由用户决定。', fields(root_node_ids=(list[Name], ...),
         target_node_ids=(list[Name], ...), auto_confirm=(bool | None, None))),
 }
+
+
+# Both shot shortcuts compile into the same reviewed create/connect operations.
+shot_fields = dict(temp_id=(Name, ...), title=(Name, ...), prompt=(Name, ...),
+                  lane_row=(Index, ...), stage_col=(Index, ...), provider_id=(Name | None, None),
+                  model_id=(Name | None, None), params=(Parameters | None, None),
+                  source_port=(Literal['image_out', 'video_out'] | None, None))
+REGISTRY.update({
+    'create_shot_pipeline': ('创建单镜视频节点，可连接已有参考节点；运行仍需批次审批。', fields(**shot_fields, source_id=(Name | None, None))),
+    'branch_from_node': ('从指定参考节点创建一个下游视频分支。', fields(**shot_fields, source_id=(Name, ...))),
+    'update_node_prompt': ('更新已有节点的提示词和生成参数。', REGISTRY['update_node'][1]),
+})
 
 
 def tools():

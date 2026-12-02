@@ -419,6 +419,7 @@ def normalize_provider(item):
         "model_models": model_list_from_values(item.get("model_models") or []),
         **({'hunyuan_region': str(item.get('hunyuan_region') or 'ap-guangzhou').strip()} if protocol=='hunyuan3d' else {}),
         "model_prices": normalize_model_prices(item.get("model_prices") or []),
+        "capabilities": item.get("capabilities", {}),
         "model_policies": policies(item.get("model_policies") or {}),
         "model_discounts": discounts(item.get("model_discounts") or []),
         "model_protocols": normalize_model_protocols(item.get("model_protocols")),

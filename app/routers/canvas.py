@@ -344,8 +344,8 @@ def _validate_video_input_roles(payload: CanvasVideoRequest, provider: dict):
             if any(asset_id and (asset_id not in assets or not str(assets[asset_id].get('content_type','')).startswith('image/')) for asset_id in ids):
                 raise HTTPException(400,'首尾帧只能使用当前空间中的图像素材')
     if is_volcengine_seedance25_model(payload.model) or is_volcengine_seedance2_model(payload.model):
-        limit=(30,10,10) if is_volcengine_seedance25_model(payload.model) else (9,3,3)
-        if len(payload.images)>limit[0] or len(payload.videos)>limit[1] or len(payload.audios)>limit[2]:
+        image_limit,audio_limit=(30,10) if is_volcengine_seedance25_model(payload.model) else (9,3)
+        if len(payload.images)>image_limit or len(payload.audios)>audio_limit:
             raise HTTPException(400,'参考素材数量超出当前 Seedance 模型限制')
         if is_volcengine_seedance2_model(payload.model) and payload.audios and not payload.images and not payload.videos:
             raise HTTPException(400,'Seedance 2.0 不能只使用音频参考')
@@ -353,6 +353,9 @@ def _validate_video_input_roles(payload: CanvasVideoRequest, provider: dict):
 
 async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
     provider = get_api_provider(payload.provider_id)
+    if provider.get('capabilities', {}).get(payload.model):
+        from app.services.model_commercial import enforce
+        enforce(provider, 'video', payload.model_dump())
     draft_source = seedance_drafts.validate(payload, provider)
     _validate_video_output_format(payload, provider)
     _validate_video_input_roles(payload, provider)
@@ -545,10 +548,10 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                             prefix = "编辑视频@video1：" if task_type == "edit" else "向前延长@video1：" if task_mode == "extend_forward" else "向后延长@video1："
                             text = f"{prefix}{text}"
                         _, duration, ratio, resolution = volcengine_seedance25_options(
-                            text, payload.duration, payload.aspect_ratio, payload.resolution, len(payload.videos or []), task_type
+                            text, payload.duration, payload.aspect_ratio, payload.resolution, len(payload.videos or []), task_type, provider.get("capabilities", {}).get(payload.model)
                         )
                     else:
-                        duration = volcengine_video_duration(payload.duration)
+                        duration = payload.duration if provider.get("capabilities", {}).get(payload.model) else volcengine_video_duration(payload.duration)
                         ratio = payload.aspect_ratio
                         resolution = volcengine_video_resolution(payload.resolution)
                     body = {

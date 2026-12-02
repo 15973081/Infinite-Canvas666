@@ -51,6 +51,11 @@
         try{settings={...settings,...cloneSmartSettings(smartSettingsForNode(node))};config=cloneSmartSettings(settings);request=buildPromptRequestForNode(node,null);}finally{settings=old;}
         config=window.ShadoxAISegmentReshoot?.executionSettings(node,config)||config;
         if(node.segmentReshoot?.schemaVersion===1){const reshoot=ShadoxAIReshootReferences.request(node,config);request=reshoot;config=reshoot.settings;}
+        if(type==='video'&&config.videoOutputFormat){
+            const parameters=ShadoxAIGenerationParameters;
+            const native=parameters.referenceModel(config,await parameters.definitions());
+            if(!native?.fields.some(field=>field.name==='outputFormat'))delete config.videoOutputFormat;
+        }
         if(!isApiLikeEngine(config.engine))throw new Error('请配置通用 API 模型');
         if(!request.prompt.trim()&&smartRunNeedsPrompt(config))throw new Error('请填写提示词或连接文本节点');
         return type==='video'?runApiVideoGeneration(request.prompt,request.refs,config,null,{preview:true}):runApiGeneration(request.prompt,request.refs,config,null,null,{preview:true});

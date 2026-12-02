@@ -677,6 +677,10 @@
         if(result.filtered) resultBox.append(el('p', '已忽略不符合模型标识格式的内容。', 'muted'));
         if(!result.ok || !result.model_count) return;
         discovered = result;
+        if(result.registered_capabilities){
+          row.version=result.version;
+          row.config.capabilities=result.registered_capabilities;
+        }
         resultBox.append(el('p', '分类按模型名称推测，可在编辑供应商时调整。确认后追加到现有列表，模型费用需另行配置。'));
         for(const [key, label] of [['image_models','图片模型'], ['video_models','视频模型'], ['chat_models','对话模型'], ['audio_models','音频模型'], ['model_models','3D 模型']]) {
           if(result[key]?.length) resultBox.append(el('h3', label + ' · ' + result[key].length), choices(key, result[key].map(id => ({id, name: id + ((row.config[key] || []).includes(id) ? '（已配置）' : '')}))));
@@ -686,13 +690,16 @@
         if(current()) resultBox.replaceChildren(el('p', error.message, 'error'));
       }
     });
-    dialog('检测与模型 · ' + row.config.name, [el('p', '使用已保存的地址、协议、代理和凭证访问模型列表。检测结果不代表生成已验证，拉取不会自动修改配置。'), reason, probeButton, resultBox], form => {
+    dialog('检测与模型 · ' + row.config.name, [el('p', '使用已保存的地址、协议、代理和凭证访问模型列表。检测结果不代表生成已验证，检测会同步已配置模型的能力；新增模型需要确认。'), reason, probeButton, resultBox], form => {
       if(!discovered || !current()) throw new Error('请先重新检测供应商。');
       const config = Object.fromEntries(Object.entries(row.config).filter(([key]) => !['id','model_prices'].includes(key)));
       let selected = 0;
       for(const key of ['image_models','video_models','chat_models']) {
         const picked = form.getAll(key); selected += picked.length;
         config[key] = [...new Set([...(config[key] || []), ...picked])];
+        if(key==='video_models' && discovered.capabilities){
+          config.discovered_capabilities=Object.fromEntries(config[key].filter(m=>discovered.capabilities[m]).map(m=>[m,discovered.capabilities[m]]));
+        }
         if(config[key].length > 500) throw new Error('每类最多保留 500 个模型，请减少选择。');
       }
       if(!selected) throw new Error('请勾选需要追加的模型。');

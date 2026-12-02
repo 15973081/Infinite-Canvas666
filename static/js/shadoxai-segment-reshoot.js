@@ -297,6 +297,6 @@
     function editingPrompt(node){
         return Boolean(activeSession?.editsPrompt&&activeSession.node===node&&activeSession.root.isConnected);
     }
-    window.ShadoxAISegmentReshoot=Object.freeze({editingPrompt,create,open,preview,previewMedia,previewBody,captureSource,documentChanged,configurationChanged,executionSettings,remapReferences,available:()=>Boolean(window.CanvasSession?.enabled&&models().length)});
+    window.ShadoxAISegmentReshoot=Object.freeze({readMediaDuration:duration,editingPrompt,create,open,preview,previewMedia,previewBody,captureSource,documentChanged,configurationChanged,executionSettings,remapReferences,available:()=>Boolean(window.CanvasSession?.enabled&&models().length)});
     window.addEventListener('pagehide',event=>{if(!event.persisted)dispose(activeSession);else activeSession?.video.pause();});
 })();

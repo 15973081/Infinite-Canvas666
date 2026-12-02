@@ -379,8 +379,7 @@ function isVolcengineSeedance25VideoNode(node){
 }
 
 function videoNodeDurationRange(node){
-    const seedance=isVolcengineSeedance25VideoNode(node);
-    return window.VideoDurationPolicy.bounds(apiProviders.find(p=>p.id===resolveVideoProviderId(node.apiProvider || 'comfly')),node.model,{min:seedance?4:1,max:seedance?30:60,auto:seedance});
+    return window.VideoDurationPolicy.bounds(apiProviders.find(p=>p.id===resolveVideoProviderId(node.apiProvider||'comfly')),node.model);
 }
 
 function normalizeVideoNodeSelection(node){

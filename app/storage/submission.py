@@ -71,6 +71,15 @@ def finish(identity, outcome, response_status=None):
             conn.execute('UPDATE task_submissions SET outcome=%s,response_status=%s,finished_at=clock_timestamp() WHERE id=%s', (outcome, response_status, identity))
 
 
+def learn_rejection(identity, message):
+    from app.storage.database import connection
+    from app.services.video_capabilities import learn
+    with connection() as conn:
+        task = conn.execute('SELECT t.* FROM tasks t JOIN task_submissions s ON s.task_id=t.id WHERE s.id=%s', (identity,)).fetchone()
+        if task:
+            learn(conn, task, message)
+
+
 async def paid_post(client, *args, **kwargs):
     if not postgres_enabled():
         return await client.post(*args, **kwargs)
@@ -82,6 +91,9 @@ async def paid_post(client, *args, **kwargs):
         raise
     try:
         await asyncio.to_thread(finish, identity, 'responded', response.status_code)
+        if identity and response.status_code in (400, 422):
+            from app.services.video_capabilities import gateway_message
+            await asyncio.to_thread(learn_rejection, identity, gateway_message(response))
     except Exception:
         # Do not discard a known paid response because bookkeeping is briefly
         # unavailable. The durable task result path must still get that result.

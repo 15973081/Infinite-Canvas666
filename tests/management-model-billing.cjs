@@ -101,3 +101,18 @@ test('3D models use per-call billing without image resolutions or video duration
     const pending=f.submit();const price=f.writes[0].body.config.model_prices[0];
     assert.equal(price.kind,'model');assert.equal(price.billing_type,'per_call');assert.equal(price.unit_price,'12');assert.equal(price.resolution,undefined);f.finish(0);await pending;
 });
+
+test('saving a video contract edits that model and preserves sibling contracts',async()=>{
+    const a={output_duration:{min:3,max:17,default:7},source:'synced'};
+    const b={input_video_rules:{max_count:2},source:'learned_from_gateway'};
+    const f=await fixture({video_models:['A','B'],capabilities:{A:a,B:b}});
+    f.kind.value='video';f.kind.onchange();
+    const editor=f.form().querySelectorAll('textarea')[0];
+    assert.deepEqual(JSON.parse(editor.value),{output_duration:a.output_duration});
+    editor.value=JSON.stringify({output_duration:{min:6,max:14,default:8},input_video_rules:{max_count:1}});
+    f.form().oninput();f.change('修改原因','限制参考视频');const pending=f.submit();
+    const caps=f.writes[0].body.config.capabilities;
+    assert.equal(caps.A.source,'admin_override');assert.equal(caps.A.output_duration.max,14);
+    assert.equal(caps.B.source,b.source);assert.equal(caps.B.input_video_rules.max_count,2);
+    f.finish(0);await pending;
+});

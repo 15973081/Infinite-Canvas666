@@ -55,9 +55,37 @@ const CanvasDagRunner=(()=>{
             return [edge.from,edge.source_port,edge.target_port,internal.has(edge.from)?null:
                 [source?.text,source?.promptDraftText,(source?.images||[]).map(m=>[m.kind,m.url])]];
         });
-        return structuredClone([node.promptDraftText||'',node.runPrompt||'',node.nativePrompt,settingsForStorage(node.runSettings),node.inputNodeIds||[],incoming]);
+        const config=node.runSettings||{};
+        const contract=apiProviders.find(p=>p.id===config.videoProvider)?.capabilities?.[config.videoModel];
+        return structuredClone([contract?.output_duration,contract?.input_video_rules,contract?.aspect_ratios,contract?.edit_input_min_duration,node.promptDraftText||'',node.runPrompt||'',node.nativePrompt,settingsForStorage(node.runSettings),node.inputNodeIds||[],incoming]);
+    }
+    async function validateVideoInputs(node){
+        if(node.generationKind!=='video')return;
+        const config=smartSettingsForNode(node),provider=apiProviders.find(p=>p.id===config.videoProvider);
+        if(!provider)return;
+        await CanvasAgentContext.loadModels();
+        const schema=CanvasAgentContext.modelSchema(provider,'video',config.videoModel);
+        const editing=node.segmentReshoot||config.videoTaskMode==='edit'||ShadoxAIVideoModes.selected(config)==='videoEdit';
+        const rules=editing&&schema.edit_input_video_rules?schema.edit_input_video_rules:schema.input_video_rules;
+        const videos=ShadoxAIReshootReferences.plan(node,{configuration:config}).resources.filter(e=>e.kind==='video');
+        if(rules.max_count!=null&&videos.length>rules.max_count)throw Error(node.label+' 的参考视频最多允许 '+rules.max_count+' 段');
+        if([rules.min_duration,rules.max_duration,rules.total_max_duration].every(v=>v==null))return;
+        let total=0;
+        for(const entry of videos){
+            const name=entry.name||entry.alias;
+            let duration;
+            try{
+                duration=entry.crop?node.segmentReshoot.endSec-node.segmentReshoot.startSec:await ShadoxAISegmentReshoot.readMediaDuration(entry.media);
+            }catch(error){throw Error('无法读取参考视频「'+name+'」的时长：'+error.message);}
+            if(!(duration>0&&Number.isFinite(duration)))throw Error('无法确认参考视频「'+name+'」的实际时长，请补全媒体元数据后重新报价');
+            if((rules.min_duration!=null&&duration<rules.min_duration)||(rules.max_duration!=null&&duration>rules.max_duration))
+                throw Error('参考视频「'+name+'」时长 '+duration+'s，允许范围 '+(rules.min_duration??0)+'–'+(rules.max_duration??'∞')+'s');
+            total+=duration;
+        }
+        if(rules.total_max_duration!=null&&total>rules.total_max_duration)throw Error(node.label+' 的参考视频总时长 '+total+'s 超过 '+rules.total_max_duration+'s');
     }
     async function quote(owner){
+        await CanvasAgentContext.loadModels(true);
         const {items}=graph(owner),frame=nodes.find(n=>n.id===owner.agentFrame);
         if(!frame)throw Error('需要包含生成节点的分镜分组');
         await reconcile(frame,items);
@@ -68,6 +96,7 @@ const CanvasDagRunner=(()=>{
         const inputs=new Map(items.map(n=>[n.id,approvedInputs(n,internal)]));
         for(const n of items){
             if(n.agentState==='succeeded')continue;
+            await validateVideoInputs(n);
             const upstreamPending=n.generationKind==='video'&&canvas.connections.some(edge=>edge.to===n.id&&items.some(src=>src.id===edge.from&&src.generationKind==='image'&&src.agentState!=='succeeded'));
             if(upstreamPending){
                 const config={...smartSettingsForNode(n),videoReferenceMode:'auto'};
@@ -122,6 +151,9 @@ const CanvasDagRunner=(()=>{
         }
         async function admit(n){
             if(!valid()||!editGuard.valid())return;
+            if(apiProviders.some(p=>p.billing_authority==='server'))await CanvasAgentContext.loadModels(true);
+            if(!valid()||!editGuard.valid())return;
+            await validateVideoInputs(n);
             checkInputs(n);state(n,'running');record(n,'WAITING_TOOL');
             const snap=await ShadoxAIBatchExecution.preview(estimate.frame,[n.id]);
             if(!valid()||!editGuard.valid()){if(editGuard.valid())state(n,'ready');return;}
@@ -134,6 +166,8 @@ const CanvasDagRunner=(()=>{
             record(n,'WAITING_GENERATION',entry.clientTaskId);
             scheduleSave();
             if(!await saveCanvas({force:true}))throw Error('原任务编号尚未保存');
+            if(!valid()||!editGuard.valid())return;
+            await validateVideoInputs(n);
             if(!valid()||!editGuard.valid())return;
             const receipt=await ShadoxAIBatchExecution.submit(snap);
             if(!receipt.accepted.length)throw Error(receipt.failed[0]?.message||'提交失败');

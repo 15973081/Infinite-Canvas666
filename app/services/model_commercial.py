@@ -30,13 +30,25 @@ def policies(value):
     out = {}
     for key, rule in value.items():
         if not isinstance(key,str) or not re.fullmatch(r'(image|video|chat|audio|model):.{1,180}',key) or not isinstance(rule,dict): raise ValueError('invalid model policy')
-        if set(rule)-{'visible','enabled','resolutions','duration_min','duration_max'}: raise ValueError('invalid model policy field')
+        if set(rule)-{'visible','enabled','resolutions','duration_min','duration_max','allowed_durations','input_video_rules'}: raise ValueError('invalid model policy field')
         duration = {}
         if 'duration_min' in rule or 'duration_max' in rule:
             lo, hi = rule.get('duration_min'), rule.get('duration_max')
             if not key.startswith('video:') or type(lo) is not int or type(hi) is not int or not 1 <= lo <= hi:
                 raise ValueError('invalid video duration range')
             duration = {'duration_min': lo, 'duration_max': hi}
+        if 'allowed_durations' in rule:
+            values = rule['allowed_durations']
+            if not key.startswith('video:') or not isinstance(values, list) or not values or any(type(n) is not int or n < 1 for n in values):
+                raise ValueError('invalid duration choices')
+            duration['allowed_durations'] = sorted(set(values))
+        if 'input_video_rules' in rule:
+            inputs = rule['input_video_rules']
+            if not key.startswith('video:') or not isinstance(inputs, dict) or set(inputs) - {'max_count','min_duration','max_duration','total_max_duration'}:
+                raise ValueError('invalid input video rules')
+            if any(type(n) is not int or n < 0 for n in inputs.values()) or inputs.get('max_duration', float('inf')) < inputs.get('min_duration', 0):
+                raise ValueError('invalid input video limits')
+            duration['input_video_rules'] = dict(inputs)
         if any(k in rule and not isinstance(rule[k],bool) for k in ('visible','enabled')): raise ValueError('invalid model switch')
         sizes=rule.get('resolutions')
         allowed={'1k','2k','4k'} if key.startswith('image:') else RESOLUTIONS
@@ -121,9 +133,22 @@ def enforce(provider, kind, request):
         raise HTTPException(403,{'code':'model_not_available','message':'该模型已隐藏或停用，不能提交新任务；历史记录保留。'})
     if 'resolutions' in rule and specification(kind,request) not in rule['resolutions']:
         raise HTTPException(403,{'code':'model_resolution_not_allowed','message':'该模型未开放所选规格，请选择：'+', '.join(rule['resolutions'])})
+    spec = provider.get('capabilities', {}).get(model, {}) if kind == 'video' else {}
+    if spec.get('aspect_ratios') and request.get('aspect_ratio') and request['aspect_ratio'] not in spec['aspect_ratios']:
+        raise HTTPException(400, '画幅不在模型允许范围：' + ', '.join(spec['aspect_ratios']))
+    inputs = spec.get('input_video_rules') or {}
+    if inputs.get('max_count') is not None and len(request.get('videos') or []) > inputs['max_count']:
+        raise HTTPException(400, '参考视频数量超过模型上限')
+    output = spec.get('output_duration')
+    if output:
+        if request.get('duration') == -1 and spec.get('supports_auto_duration'):
+            return
+        rule = {**rule, 'duration_min':output['min'], 'duration_max':output['max'], 'allowed_durations':output.get('allowed')}
+    if kind == 'video' and rule.get('allowed_durations') and request.get('duration') not in rule['allowed_durations']:
+        raise HTTPException(400, '视频时长不在模型允许的档位中')
     if kind == 'video' and 'duration_min' in rule:
         try:
-            duration = Decimal(str(request.get('duration')))
+            duration = Decimal(str(request.get('duration', (output or {}).get('default', 5))))
             valid = duration.is_finite() and duration == duration.to_integral_value() and rule['duration_min'] <= duration <= rule['duration_max']
         except (InvalidOperation, ValueError, TypeError):
             valid = False
@@ -135,4 +160,5 @@ def public_models(provider):
     value=deepcopy(provider)
     for kind in ('image','video','chat','audio','model'):
         value[kind+'_models']=[m for m in value.get(kind+'_models',[]) if all(value.get('model_policies',{}).get(kind+':'+m,{}).get(k,True) for k in ('visible','enabled'))]
+    value['capabilities'] = {model: spec for model, spec in value.get('capabilities', {}).items() if model in value['video_models']}
     return value

@@ -27,13 +27,18 @@
       const [vl,visible]=check('向成员显示',policy.visible!==false),[el,enabled]=check('允许新任务',policy.enabled!==false),flags=node('div',undefined,'model-billing-access-flags');flags.append(vl,el);access.append(flags);
       const [rl,restricted]=check('限制开放规格',Array.isArray(policy.resolutions));const sizeChecks=[];
       if(k!=='chat'&&k!=='audio'&&k!=='model'){access.append(rl);const sizes=node('div',undefined,'toolbar model-billing-sizes');for(const s of k==='image'?['1k','2k','4k']:['480p','720p','768p','1080p','2k','4k']){const [l,c]=check(s.toUpperCase(),policy.resolutions?policy.resolutions.includes(s):true);sizes.append(l);sizeChecks.push([s,c]);}access.append(sizes);}
-      let durationMin, durationMax;
+      let durationMin, durationMax, capabilityEditor, initialContract;
       if(k==='video'){
         const block=node('section',undefined,'provider-block model-billing-duration'),grid=node('div',undefined,'provider-fields');
         block.append(node('h3','视频时长范围'),node('p','两项均留空时沿用模型默认规则。设置后前端和新任务按此范围限制，单位为整数秒；自动时长不可选。','muted'));
         const [minLabel,minInput]=input('最短秒数',policy.duration_min??'','number'),[maxLabel,maxInput]=input('最长秒数',policy.duration_max??'','number');
         durationMin=minInput;durationMax=maxInput;
         for(const field of [durationMin,durationMax]){field.min='1';field.step='1';field.placeholder='未设置';}
+        const label=node('label','模型能力（JSON）');capabilityEditor=node('textarea');
+        const {source,learned,...contract}=config.capabilities?.[m]||{};
+        initialContract=JSON.stringify(contract,null,2);capabilityEditor.value=initialContract;
+        capabilityEditor.setAttribute('aria-label','模型能力');label.append(capabilityEditor);
+        block.append(node('p','来源：'+(source||'未登记')+'。output_duration 设置 min、max、default 和 allowed；input_video_rules 设置路数与时长限制。手动保存后优先采用此配置。','muted'),label);
         grid.append(minLabel,maxLabel);block.append(grid);access.append(block);
       }
       form.append(access);const priceInputs=[];
@@ -99,7 +104,7 @@
       }
       const [reasonLabel,reason]=input('修改原因');reason.required=true;reason.maxLength=1000;reason.placeholder='简要说明本次调整，便于后续核对';const submit=node('button','保存当前模型配置','primary'),status=node('p','','muted model-billing-status');status.setAttribute('role','status');const footer=node('section',undefined,'provider-block model-billing-footer');footer.append(reasonLabel,submit,status);form.append(footer);form.oninput=form.onchange=()=>{dirty=true;form.dataset.dirty='true';discountInputs.forEach(r=>r.refreshPreview());};
       form.onsubmit=async event=>{event.preventDefault();if(saving)return;saving=true;form.dataset.saving='true';
-        const controls=[...root.querySelectorAll('input,select,button')].map(control=>[control,control.disabled]);
+        const controls=[...root.querySelectorAll('input,select,textarea,button')].map(control=>[control,control.disabled]);
         controls.forEach(([control])=>{control.disabled=true;});status.textContent='正在保存，请稍候再编辑或切换模型…';try{
         const next=structuredClone(config);delete next.id;delete next.primary;
         next.model_policies={...next.model_policies,[key]:{visible:visible.checked,enabled:enabled.checked,...(k!=='chat'&&k!=='audio'&&k!=='model'&&restricted.checked?{resolutions:sizeChecks.filter(([,c])=>c.checked).map(([s])=>s)}:{})}};
@@ -107,6 +112,14 @@
           const min=Number(durationMin.value),max=Number(durationMax.value);
           if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||min<1||max<min)throw Error('请填写完整的整数秒数范围，最短秒数不得大于最长秒数。');
           Object.assign(next.model_policies[key],{duration_min:min,duration_max:max});
+        }
+        if(k==='video'&&(capabilityEditor.value!==initialContract||durationMin.value!==String(policy.duration_min??'')||durationMax.value!==String(policy.duration_max??''))){
+          const contract=JSON.parse(capabilityEditor.value);
+          if((durationMin.value!==String(policy.duration_min??'')||durationMax.value!==String(policy.duration_max??''))&&durationMin.value!==''&&durationMax.value!==''){
+            const min=Number(durationMin.value),max=Number(durationMax.value);
+            contract.output_duration={...contract.output_duration,min,max,default:Math.max(min,Math.min(max,contract.output_duration?.default??min))};
+          }
+          next.capabilities={...next.capabilities,[m]:{...contract,source:'admin_override'}};
         }
         if(k!=='chat'){
           next.model_prices=[...(next.model_prices||[])];

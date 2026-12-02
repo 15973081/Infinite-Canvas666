@@ -9,7 +9,7 @@ from app.services import authorization as az
 from app.storage.workspace import current_workspace
 
 SECRET_FIELDS = {'api_key', 'volcengine_access_key_id', 'volcengine_secret_access_key', 'hunyuan_secret_id', 'hunyuan_secret_key'}
-CONFIG_FIELDS = {'media_input_modes', 'name', 'base_url', 'protocol', 'image_request_mode', 'image_generation_endpoint',
+CONFIG_FIELDS = {'capabilities', 'discovered_capabilities', 'media_input_modes', 'name', 'base_url', 'protocol', 'image_request_mode', 'image_generation_endpoint',
                  'image_edit_endpoint', 'proxy_url', 'enabled', 'image_models', 'chat_models', 'video_models', 'audio_models', 'model_models', 'hunyuan_region',
                  'model_prices', 'model_policies', 'model_discounts', 'model_protocols', 'chat_context_limits', 'ms_loras', 'ms_defaults_version',
                  'volcengine_project_name', 'volcengine_region'}
@@ -89,6 +89,44 @@ def normalized(provider_id, value, previous=None):
         az.fail('invalid_model_discount', 400)
     try:
         result = normalize_provider({'id': provider_id, **value})
+        from app.services.video_capabilities import merge
+        caps = dict((previous or {}).get('capabilities', {}))
+        discovered = value.get('discovered_capabilities', {})
+        if not isinstance(discovered, dict):
+            raise ValueError('invalid discovery results')
+        for model, spec in discovered.items():
+            if model in result['video_models']:
+                caps[model] = merge(caps.get(model, {}), spec, 'synced')
+        manual = value.get('capabilities', {})
+        if not isinstance(manual, dict):
+            raise ValueError('invalid model capabilities')
+        for model, spec in manual.items():
+            old = (previous or {}).get('capabilities', {}).get(model, {})
+            if not isinstance(spec, dict):
+                raise ValueError('invalid model contract')
+            if spec != old:
+                caps[model] = merge({}, spec, 'admin_override')
+        # Existing management clients submit scalar limits through model_policies.
+        for model in result['video_models']:
+            key = 'video:' + model
+            policy = value.get('model_policies', {}).get(key, {})
+            previous_policy = (previous or {}).get('model_policies', {}).get(key, {})
+            if policy == previous_policy or (model in manual and manual[model] != (previous or {}).get('capabilities', {}).get(model)):
+                continue
+            patch = {}
+            if 'duration_min' in policy and any(policy.get(k) != previous_policy.get(k) for k in ('duration_min','duration_max','allowed_durations')):
+                lo, hi = policy['duration_min'], policy['duration_max']
+                base = caps.get(model, {}).get('output_duration') or {}
+                allowed = policy.get('allowed_durations')
+                default = max(lo, min(hi, base.get('default', lo)))
+                if allowed:
+                    default = min(allowed, key=lambda n: abs(n-default))
+                patch['output_duration'] = {'min':lo,'max':hi,'default':default,'allowed':allowed}
+            if policy.get('input_video_rules') and policy['input_video_rules'] != previous_policy.get('input_video_rules'):
+                patch['input_video_rules'] = policy['input_video_rules']
+            if patch:
+                caps[model] = merge(caps.get(model, {}), patch, 'admin_override')
+        result['capabilities'] = {m:c for m,c in caps.items() if m in result['video_models']}
         if result['id'] != provider_id:
             az.fail('invalid_provider_config', 400)
         result.pop('primary', None)
@@ -162,7 +200,7 @@ def save(actor, provider_id, config, expected_version, *, secrets=None, clear_se
             updated_by=excluded.updated_by,updated_at=clock_timestamp() RETURNING *''',
             (provider_id, Jsonb(config), expected_version + 1, encrypted, sorted(values), actor.member_id)).fetchone()
         commercial_changes = {field: {'before': (old['config'] if old else {}).get(field), 'after': config.get(field)}
-                              for field in ('model_prices', 'model_discounts', 'model_policies')
+                              for field in ('model_prices', 'model_discounts', 'model_policies', 'capabilities')
                               if (old['config'] if old else {}).get(field) != config.get(field)}
         az.audit(conn, actor, 'provider.save', provider_id, details={'version': row['version'],
                  'commercial_changes': commercial_changes,

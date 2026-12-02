@@ -157,3 +157,61 @@ def test_inflight_changes_do_not_block_and_old_probe_results_are_rejected(world,
         response = client.post('/api/providers/' + pid + '/probe', json={'expected_version': 1, 'reason': 'concurrent change'})
     assert response.status_code == (409 if change == 'config' else 403), response.text
     assert 'sensitive-model-result' not in response.text
+
+def test_dynamic_contract_discovery_gateway_learning_and_admin_precedence(world, platform, monkeypatch):
+    from uuid import uuid4
+    from app.storage import submission
+    from app.storage.database import connection
+    from test_cloud_managed_providers import assign
+
+    pid, config, _ = create(platform)
+    client = platform['client']
+    model = 'Model-New'
+    schema = {'properties': {'duration': {'minimum': 3, 'maximum': 19, 'default': 8},
+                             'aspect_ratio': {'enum': ['1:1', '4:3']},
+                             'videos': {'maxItems': 3, 'min_input_duration': 1, 'max_input_duration': 14,
+                                        'max_total_input_duration': 21}}}
+    transport(monkeypatch, lambda _: httpx.Response(200, json={'data':[{'id':model,'parameters':schema}]}))
+    result = probe(platform, pid).json()
+    assert model in result['video_models']
+    config.update(video_models=[model], discovered_capabilities=result['capabilities'])
+    def save(version):
+        reply = client.put('/api/providers/'+pid, json={'expected_version':version,'config':config,'reason':'契约验收'})
+        assert reply.status_code == 200, reply.text
+        return reply.json()['version']
+    version = save(1)
+    assert assign(platform, world, pid).status_code == 200
+    def member_spec():
+        public = world['editor'].get('/api/config', headers=headers(world['a'])).json()
+        return next(p for p in public['providers'] if p['id']==pid)['capabilities'][model]
+    assert member_spec()['output_duration'] == {'min':3,'max':19,'default':8}
+    assert member_spec()['input_video_rules']['total_max_duration'] == 21
+    tid, sid, wid = str(uuid4()), uuid4(), world['a']['id']
+    with connection() as conn:
+        conn.execute("INSERT INTO tasks(id,workspace_id,kind,status,provider_id,model,idempotency_key,request_sha256) VALUES(%s,%s,'video','submitting',%s,%s,%s,%s)",(tid,wid,pid,model,tid,'0'*64))
+        conn.execute("INSERT INTO task_submissions(id,task_id,workspace_id) VALUES(%s,%s,%s)",(sid,tid,wid))
+    monkeypatch.setattr(submission,'admit',lambda:sid)
+    class Gateway:
+        async def post(self,*args,**kwargs):
+            return httpx.Response(422,json={'error':{'message':'output duration must be between 6 and 13 seconds; allowed aspect ratios: 1:1, 3:2; reference videos total duration must not exceed 17 seconds'}})
+    asyncio.run(submission.paid_post(Gateway(),'https://mock.invalid'))
+    learned = member_spec()
+    assert learned['source']=='learned_from_gateway'
+    assert learned['output_duration']=={'min':6,'max':13,'default':8}
+    assert learned['aspect_ratios']==['1:1','3:2']
+    assert learned['input_video_rules']['total_max_duration']==17
+    # A repeat catalogue sync enriches unrelated fields without restoring a rejected range.
+    schema['properties']['videos']['maxItems']=4
+    synced_again = probe(platform, pid, version+1).json()
+    assert synced_again['registered_capabilities'][model]['input_video_rules']['max_count'] == 4
+    assert member_spec()['output_duration']['max'] == 13
+    version = synced_again['version']
+    config.pop('discovered_capabilities')
+    config['capabilities']={model:{'output_duration':{'min':5,'max':11,'default':7}}}
+    version = save(version)
+    assert member_spec()['source']=='admin_override'
+    asyncio.run(submission.paid_post(Gateway(),'https://mock.invalid'))
+    assert probe(platform,pid,version).json()['version'] == version
+    config.pop('capabilities')
+    save(version)
+    assert member_spec()['output_duration']=={'min':5,'max':11,'default':7}

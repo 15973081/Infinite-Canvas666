@@ -618,3 +618,80 @@ test('image-only clarification retains the sea monster and names changed referen
     await page.locator('[data-agent-apply]').click();await page.getByRole('button',{name:'按新输入重新规划'}).waitFor();
     assert.match(await page.locator('[data-agent-preview]').innerText(),/参考素材已更换/);
 });
+
+const shortModel='ModelA',longModel='ModelB';
+async function installContracts(page,id='gateway',overrides={}){
+    const contract=(max)=>({output_duration:{min:4,max,default:5,allowed:null},input_video_rules:{max_count:3,min_duration:2,max_duration:15,total_max_duration:15}});
+    const capabilities={ModelA:contract(15),ModelB:contract(30),...overrides};
+    await page.evaluate(provider=>apiProviders.push(provider),{id,has_key:true,video_models:Object.keys(capabilities),capabilities});
+}
+for(const [goal,seconds,model,expected,note] of [
+    ['只创建节点：用 ModelA 生成 3 秒视频',3,shortModel,4,'3s 调整为 4s'],
+    ['只创建节点：生成 22 秒单镜头视频',22,longModel,22,''],
+    ['只创建节点：指定 ModelA 生成 22 秒视频',22,shortModel,15,'22s 调整为 15s'],
+    ['只创建节点：海岸视频',null,shortModel,5,'']
+])test('duration approval and saved shot: '+goal,async t=>{
+    const {page}=await setup(t);
+    await installContracts(page);
+    const args={temp_id:'shot',title:'海岸视频',prompt:'海浪',lane_row:0,stage_col:2,provider_id:'gateway',model_id:shortModel};
+    if(seconds!=null)args.params={duration:seconds};
+    await textService(page,[JSON.stringify([{tool:'create_shot_pipeline',args}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill(goal);await page.locator('[data-assistant-send]').click();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    if(note)assert.ok((await page.locator('[data-agent-preview]').innerText()).includes(note));
+    await page.locator('[data-agent-apply]').click();await page.waitForFunction(()=>nodes.some(n=>n.agentOwner));
+    assert.deepEqual(await page.evaluate(()=>{const s=nodes.find(n=>n.agentOwner).runSettings;return [s.videoModel,s.videoDuration];}),[model,expected]);
+});
+
+test('quote rejects a twenty second upstream video before requesting a price',async t=>{
+    const {page}=await setup(t),outbound=[];
+    page.on('request',r=>outbound.push(r.url()));
+    await installContracts(page,'gateway',{ModelA:{output_duration:{min:4,max:15,default:5},input_video_rules:{min_duration:1,max_duration:16,total_max_duration:16}}});
+    const error=await page.evaluate(async model=>{
+        const owner=createPromptNode(0,0),source=createNode(200,0,[{kind:'video',name:'海岸素材',url:'/source.mp4',duration:20}],{select:false});
+        const calls=CanvasAgentTools.expandShots([{tool:'branch_from_node',args:{temp_id:'shot',title:'视频',prompt:'海岸',lane_row:0,stage_col:2,model_id:model,provider_id:'gateway',source_id:source.id,source_port:'video_out'}}]);
+        CanvasAgentTools.normalizeVideos(calls);
+        CanvasAgentTools.apply(owner,calls,[owner,source]);
+        try{await CanvasDagRunner.quote(owner);return '';}catch(e){return e.message;}
+    },shortModel);
+    assert.match(error,/海岸素材.*20s.*1–16s/);
+    assert.equal(outbound.some(url=>/generation-preview|batch-preview|canvas-video-tasks/.test(url)),false);
+});
+
+test('reviewed video dispatch checks current combined reference duration',async t=>{
+    const {page}=await setup(t),submissions=[];
+    page.on('request',request=>{if(request.method()==='POST'&&request.url().includes('/canvas-video-tasks'))submissions.push(request);});
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
+    await installContracts(page);
+    const result=await page.evaluate(async model=>{
+        const provider=apiProviders.find(p=>p.id==='gateway');
+        const owner=createPromptNode(0,0);
+        const sources=[1,2].map(i=>createNode(0,i*250,[{kind:'video',name:'参考'+i,url:'/clip'+i+'.mp4',duration:5}],{select:false}));
+        const shot={temp_id:'clip',title:'海岸',prompt:'海浪',model_id:model,provider_id:provider.id,lane_row:0,stage_col:2};
+        const links=sources.map(n=>({tool:'connect_nodes',args:{source_id:n.id,target_id:'clip',source_port:'video_out',target_port:'video_ref'}}));
+        CanvasAgentTools.apply(owner,[{tool:'create_shot_pipeline',args:shot},...links],[owner,...sources]);
+        const estimate=await CanvasDagRunner.quote(owner);
+        sources[0].images[0].duration=12;
+        await CanvasDagRunner.run(owner,estimate,()=>true,()=>{});
+        const schema=CanvasAgentContext.readers.get_canvas_outline(owner).models.find(p=>p.provider_id===provider.id).video_specs[model];
+        return [nodes.find(n=>n.agentOwner===owner.id).agentError,schema];
+    },shortModel);
+    assert.match(result[0],/总时长 17s 超过 15s/);assert.equal(submissions.length,0);
+    assert.deepEqual(result[1].output_duration,{min:4,max:15,default:5,allowed:null});
+    assert.deepEqual(result[1].input_video_rules,{max_count:3,min_duration:2,max_duration:15,total_max_duration:15});
+});
+
+test('update_node_prompt snaps to approved gateway duration stops',async t=>{
+    const {page}=await setup(t);
+    await installContracts(page,'gateway',{ModelC:{output_duration:{min:4,max:12,default:8,allowed:[4,8,12]}}});
+    const values=await page.evaluate(model=>{
+        const provider=apiProviders.find(p=>p.id==='gateway');const owner=createPromptNode(0,0);
+        CanvasAgentTools.apply(owner,[{tool:'create_shot_pipeline',args:{temp_id:'clip',title:'分镜',prompt:'海浪',stage_col:2,lane_row:0,model_id:model,provider_id:provider.id}}],[owner]);
+        const video=nodes.find(n=>n.agentOwner===owner.id),calls=CanvasAgentTools.expandShots([{tool:'update_node_prompt',args:{node_id:video.id,prompt:'近景',params:{duration:7}}}]);
+        const notes=CanvasAgentTools.normalizeVideos(calls);CanvasAgentTools.apply(owner,calls,[owner,video]);
+        return [notes,video.runSettings.videoDuration,video.promptDraftText];
+    },'ModelC');
+    assert.match(values[0][0],/7s 调整为 8s/);assert.deepEqual(values.slice(1),[8,'近景']);
+});
