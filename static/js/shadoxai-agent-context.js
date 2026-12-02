@@ -83,7 +83,7 @@ const CanvasAgentContext=(()=>{
         for(const ref of reference_nodes){const media=scope.media?.[ref.node_id];if(media)ref.media={url:media.url,kind:media.kind,name:media.name};}
         const viewport_nodes=reference_nodes.length?[]:owner.agentDraft?.viewportCandidates||[];
         const claimed=new Set([...reference_nodes.map(n=>n.node_id),...viewport_nodes]);
-        const envelope={goal,context,canvas_id:canvas.id,conversation_id:owner.id,run_id:owner.agentDraft?.run_id,
+        const envelope={goal,context,last_media_batch:owner.lastMediaBatch,repair_node_ids:owner.agentDraft?.repairIds,canvas_id:canvas.id,conversation_id:owner.id,run_id:owner.agentDraft?.run_id,
             reference_nodes,viewport_nodes,context_nodes:context.nodes.map(n=>n.id).filter(id=>!claimed.has(id)),explicit_targets:owner.agentDraft?.scope?.modify,explicit_references:owner.agentDraft?.scope?.reference,viewport_candidates:owner.agentDraft?.viewportCandidates,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
         let text=JSON.stringify(envelope);
         if(text.length<=48000)return text;
@@ -169,7 +169,7 @@ const CanvasAgentContext=(()=>{
             const node=nodes.find(n=>n.id===args.node_id),item=node?.images?.[args.index];if(!item)throw Error('当前节点没有指定的资产');
             const {name,url,width,height,duration}=item;return {name,url,width,height,duration,kind:mediaKindForItem(item),visualMeta:item.visualMeta?.source_url===url?item.visualMeta:undefined};
         },
-        get_generation_result(owner,args){const {state,media,error}=this.get_node_detail(owner,args);return {state,media,error};},
+        get_generation_result(owner,args){const {state,media,error}=this.get_node_detail(owner,args);const node=nodes.find(n=>n.id===args.node_id);return {state,media,error,media_failure:node?.agentFailure};},
         list_models(owner){return read(owner).models;},
         get_model_schema(owner,a){
             const p=read(owner).models.find(p=>p.provider_id===a.provider_id);

@@ -196,6 +196,18 @@ def save(task, request_payload=None, *, historical=False):
                 media_credits.reserve(conn, row)
             image_credits.settle(conn, row)
             row = media_credits.settle(conn, row)
+            if row["kind"] in {"online-image", "video"} and row["status"] in {"failed", "needs_review"}:
+                from app.services.media_failure import failure_receipt
+                metadata = dict(row["legacy_metadata"])
+                upstream = row.get("upstream_task_id")
+                receipt = metadata.get("media_failure") or failure_receipt(
+                    Exception(row["error_message"] or "任务未交付"), "async_failed" if upstream else "submit_rejected", upstream)
+                hold = conn.execute("SELECT released_credits FROM credit_holds WHERE source_type='canvas_task' AND source_id=%s", (task_id,)).fetchone()
+                receipt["refunded_credits"] = hold["released_credits"] if hold else 0
+                receipt["provider_task_id"] = receipt.get("provider_task_id") or upstream
+                metadata["media_failure"] = receipt
+                row = conn.execute("UPDATE tasks SET legacy_metadata=%s WHERE id=%s RETURNING *",
+                                   (Jsonb(metadata), task_id)).fetchone()
             from app.storage.generation_outputs import record
             record(conn, row)
         return decode(row)

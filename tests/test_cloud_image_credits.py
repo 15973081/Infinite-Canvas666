@@ -118,7 +118,7 @@ def test_image_credits_batch_end_to_end_and_duplicate_callbacks(images,succeeded
     tid=body['client_task_id'];calls=[]
     async def supplier(*args,**kwargs):
         if len(calls)>=succeeded:
-            calls.append('failed');raise HTTPException(400,'generation rejected')
+            calls.append('failed');raise HTTPException(400,{'code':'PolicyViolation','message':'图片审核拒绝','request_id':'mock-image-id'})
         return await image_supplier(calls)(*args,**kwargs)
     with patch('app.routers.providers.generate_ai_image',side_effect=supplier):
         asyncio.run(worker.execute(claim(images,tid)))
@@ -129,6 +129,10 @@ def test_image_credits_batch_end_to_end_and_duplicate_callbacks(images,succeeded
     with workspace_scope(images['a']['id']):
         task=tasks.get(tid)
         assert task['status']==('succeeded' if succeeded else 'failed')
+        if not succeeded:
+            assert task['media_failure']['refunded_credits']==result['released_credits']==36
+            assert task['media_failure']['failure_stage']=='submit_rejected'
+            assert (task['media_failure']['error_code'],task['media_failure']['request_id'])==('PolicyViolation','mock-image-id')
         if succeeded:
             assert len(task['result']['images'])==succeeded
             assert bool(task['result'].get('partial'))==(succeeded<4)

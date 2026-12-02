@@ -157,6 +157,7 @@ def tool_body(payload, file_id):
 
 
 async def run_task(task_id, request):
+    from app.services.media_failure import failure_receipt
     from app.storage.submission import paid_post
     payload = CanvasMediaKitTaskRequest(**{key: value for key, value in request.items() if key != '_canvas_binding'})
     task = tasks.get(task_id)
@@ -171,7 +172,8 @@ async def run_task(task_id, request):
             value = response_value(await paid_post(client, endpoint + '/api/v1/tools/' + payload.model,
                                                     headers=headers(provider), json=tool_body(payload, file_id)))
             if value.get('success') is False:
-                task.update(status='failed', error='MediaKit 未接受处理任务，请核对供应商配置', updated_at=time.time())
+                failure=failure_receipt(ValueError('MediaKit 未接受处理任务'), 'submit_rejected', payload=value)
+                task.update(status='failed', error=failure['error_message'], media_failure=failure, updated_at=time.time())
                 await asyncio.to_thread(save_canvas_task, task)
                 return
             job = value.get('task_id')
@@ -188,7 +190,8 @@ async def run_task(task_id, request):
         value = response_value(response)
     status = value.get('status')
     if status in {'failed', 'canceled', 'cancelled'} or value.get('success') is False:
-        task.update(status='failed', error='MediaKit 处理失败，请核对上游任务 ' + task['upstream_task_id'], updated_at=time.time())
+        failure=failure_receipt(ValueError('MediaKit 处理失败'), 'async_failed', task['upstream_task_id'], value)
+        task.update(status='failed', error=failure['error_message'], media_failure=failure, updated_at=time.time())
         await asyncio.to_thread(save_canvas_task, task)
         return
     if status in {'pending', 'queued', 'running', 'processing', 'submitted'}:

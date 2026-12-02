@@ -1,3 +1,4 @@
+from app.services.media_failure import polling_error
 import os
 from app.storage.settings import postgres_enabled, media_backend
 from app.storage.submission import paid_post
@@ -430,7 +431,7 @@ async def wait_for_image_task(client, task_id, provider=None):
         if status in IMAGE_TASK_SUCCESS_STATUSES:
             return last_payload
         if status in IMAGE_TASK_FAILED_STATUSES:
-            raise HTTPException(status_code=502, detail=f"生图任务失败：{image_task_fail_reason(last_payload)}")
+            raise polling_error(last_payload, task_id, image_task_fail_reason(last_payload))
         await asyncio.sleep(min(interval, max(0.0, deadline - time.monotonic())))
     raw_text = json.dumps(last_payload, ensure_ascii=False)[:800] if last_payload else ""
     extra = f"，最后响应：{raw_text}" if raw_text else ""
@@ -2717,7 +2718,7 @@ async def wait_for_video_task(client, provider, task_id, submit_url=""):
         if status in VIDEO_TASK_FAILURE_STATUSES:
             error = task_data.get("error") if isinstance(task_data.get("error"), dict) else {}
             reason = task_data.get("fail_reason") or task_data.get("message") or error.get("message") or raw.get("error") or raw.get("message") or str(raw)
-            raise HTTPException(status_code=502, detail=humanize_video_task_failure(reason))
+            raise polling_error(raw, task_id, humanize_video_task_failure(reason), response.headers)
         delay = min(delay * 1.6, 12)
     raise HTTPException(status_code=504, detail=f"视频生成任务超时：{last_payload or task_id}")
 
@@ -2799,7 +2800,7 @@ async def wait_for_agnes_video_task(client, provider, video_id, model):
         if status in VIDEO_TASK_FAILURE_STATUSES:
             error = task_data.get("error") if isinstance(task_data.get("error"), dict) else {}
             reason = task_data.get("message") or error.get("message") or raw.get("error") or raw.get("message") or str(raw)
-            raise HTTPException(status_code=502, detail=humanize_video_task_failure(reason))
+            raise polling_error(raw, video_id, humanize_video_task_failure(reason), response.headers)
         delay = min(delay * 1.35, 12)
     raise HTTPException(status_code=504, detail=f"Agnes 视频生成任务超时：{last_payload or video_id}")
 

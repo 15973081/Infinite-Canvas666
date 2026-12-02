@@ -241,6 +241,10 @@
         },
         "error": {
           "type": "string"
+        },
+        "media_failure": {
+          "type": "object",
+          "description": "失败阶段、供应商错误与追踪编号，以及实际释放的积分"
         }
       },
       "additionalProperties": true
@@ -510,11 +514,61 @@
           "default": null,
           "title": "Model Id"
         },
+        "reference_slots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "pattern": "^@(图片|视频)[1-9][0-9]*$",
+                    "title": "Slot",
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "minLength": 1,
+                    "title": "Source Id",
+                    "type": "string"
+                  },
+                  "person": {
+                    "default": false,
+                    "title": "Person",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "source_id"
+                ],
+                "title": "ReferenceSlot",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Slots"
+        },
         "params": {
           "anyOf": [
             {
               "additionalProperties": false,
               "properties": {
+                "generate_audio": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Generate Audio"
+                },
                 "aspect_ratio": {
                   "anyOf": [
                     {
@@ -605,11 +659,61 @@
           "default": null,
           "title": "Prompt"
         },
+        "reference_slots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "pattern": "^@(图片|视频)[1-9][0-9]*$",
+                    "title": "Slot",
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "minLength": 1,
+                    "title": "Source Id",
+                    "type": "string"
+                  },
+                  "person": {
+                    "default": false,
+                    "title": "Person",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "source_id"
+                ],
+                "title": "ReferenceSlot",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Slots"
+        },
         "params": {
           "anyOf": [
             {
               "additionalProperties": false,
               "properties": {
+                "generate_audio": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Generate Audio"
+                },
                 "aspect_ratio": {
                   "anyOf": [
                     {
@@ -958,11 +1062,61 @@
           "default": null,
           "title": "Model Id"
         },
+        "reference_slots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "pattern": "^@(图片|视频)[1-9][0-9]*$",
+                    "title": "Slot",
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "minLength": 1,
+                    "title": "Source Id",
+                    "type": "string"
+                  },
+                  "person": {
+                    "default": false,
+                    "title": "Person",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "source_id"
+                ],
+                "title": "ReferenceSlot",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Slots"
+        },
         "params": {
           "anyOf": [
             {
               "additionalProperties": false,
               "properties": {
+                "generate_audio": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Generate Audio"
+                },
                 "aspect_ratio": {
                   "anyOf": [
                     {
@@ -1097,11 +1251,61 @@
           "default": null,
           "title": "Model Id"
         },
+        "reference_slots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "pattern": "^@(图片|视频)[1-9][0-9]*$",
+                    "title": "Slot",
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "minLength": 1,
+                    "title": "Source Id",
+                    "type": "string"
+                  },
+                  "person": {
+                    "default": false,
+                    "title": "Person",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "source_id"
+                ],
+                "title": "ReferenceSlot",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Slots"
+        },
         "params": {
           "anyOf": [
             {
               "additionalProperties": false,
               "properties": {
+                "generate_audio": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Generate Audio"
+                },
                 "aspect_ratio": {
                   "anyOf": [
                     {
@@ -1195,11 +1399,61 @@
           "default": null,
           "title": "Prompt"
         },
+        "reference_slots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "pattern": "^@(图片|视频)[1-9][0-9]*$",
+                    "title": "Slot",
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "minLength": 1,
+                    "title": "Source Id",
+                    "type": "string"
+                  },
+                  "person": {
+                    "default": false,
+                    "title": "Person",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "source_id"
+                ],
+                "title": "ReferenceSlot",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Slots"
+        },
         "params": {
           "anyOf": [
             {
               "additionalProperties": false,
               "properties": {
+                "generate_audio": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Generate Audio"
+                },
                 "aspect_ratio": {
                   "anyOf": [
                     {

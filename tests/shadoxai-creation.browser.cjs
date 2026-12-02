@@ -879,3 +879,82 @@ test('Agent routes uncached images to vision and reuses pixel descriptions in su
     const meta=await page.evaluate(()=>nodes.filter(n=>['甲','乙'].includes(n.label)).map(n=>n.visualMeta));
     assert.deepEqual(meta.map(m=>m.hasHumanFace),[true,false]);assert.ok(service.calls[2].message.includes('有台球桌的房间'));
 });
+
+test('mixed batch persists the failure receipt, blocks only its downstream and scopes the next retry',async t=>{
+    const {page,submissions,tasks}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
+    await page.route('**/batch-preview',r=>r.fulfill({json:{prepared:r.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/generation-preview',r=>r.fulfill({json:{credit_estimate:{status:'estimated',credits:10}}}));
+    await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:100}}}));
+    let rejectedId;
+    const receipt={failure_stage:'async_failed',error_code:'RateLimit',error_message:'模拟供应商限流',provider_task_id:'up-42',request_id:'req-42',retryable:true,refunded_credits:10};
+    await page.route('**/api/canvas-image-tasks/*',async r=>{
+        const task=tasks.get(new URL(r.request().url()).pathname.split('/').pop());
+        if(task?.canvas_binding?.target_node_id!=='image')return r.fallback();
+        rejectedId||=task.id;if(task.id!==rejectedId)return r.fallback();
+        return r.fulfill({json:{...task,status:'failed',canvas_edit_generation:1,error:'失败',media_failure:receipt}});
+    });
+    await page.evaluate(()=>{
+        const [owner,image,video]=nodes;owner.label='创作助手';owner.agentFrame=batchFrame.id;owner.assistantMessages=[];
+        owner.agentDraft={state:'READY',goal:'生成分镜',events:[],model:{providerId:'p',model:'test'}};
+        image.label='雨巷';video.label='雨巷视频';
+        const siblings=['成功甲','成功乙'].map((label,i)=>({...structuredClone(image),id:'other'+i,label}));
+        nodes.push(...siblings);for(const n of [image,video,...siblings]){n.agentOwner=owner.id;n.frameId=batchFrame.id;}
+        connectInputNode(image.id,video.id);render();focusShadoxAINode(owner);CanvasDagRunner.progress=async()=>{};
+    });
+    const open=async()=>{await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();};
+    await open();await page.locator('[data-estimate]').click();await page.locator('[data-run]').click();
+    await page.waitForFunction(()=>nodes.find(n=>n.lastMediaBatch));
+    const rows=await page.evaluate(async()=>{await saveCanvas({force:true});return nodes.find(n=>n.lastMediaBatch).lastMediaBatch.results});
+    assert.equal(rows.filter(r=>r.state==='succeeded').length,2);
+    assert.equal(rows.find(r=>r.node_id==='video').state,'blocked_by_upstream');
+    assert.equal(rows.find(r=>r.node_id==='image').failure.request_id,'req-42');
+    assert.equal(submissions.filter(s=>s.canvas_target.target_node_id==='video').length,0);
+    await page.reload();await page.waitForFunction(()=>nodes.some(n=>n.lastMediaBatch));await page.addScriptTag({url:'/static/js/canvas-task-bindings.js'});await page.addScriptTag({url:'/static/js/canvas-llm-tasks.js'});
+    await page.evaluate(()=>{
+        apiProviders=[{id:'p',has_key:true,chat_models:['test'],image_models:['test'],video_models:['test-video'],model_policies:{'video:test-video':{resolutions:['720p'],duration_min:1,duration_max:15}}}];
+        Object.defineProperty(MemberCanvasEdit,'canSave',{get(){return this.canEdit;}});
+        Object.defineProperty(MemberCanvasEdit.active.lease,'revision',{get(){return canvas.revision;}});
+        focusShadoxAINode(nodes.find(n=>n.lastMediaBatch));
+    });await open();
+    const send=async text=>{await page.locator('[data-assistant-input]').fill(text);await page.locator('[data-assistant-send]').click();};
+    await send('哪个视频失败了、为什么？');
+    await page.waitForFunction(()=>!document.querySelector('[data-assistant-input]').value);
+    assert.match(await page.locator('.shadoxai-assistant-messages').innerText(),/req-42/);
+    const service=await textService(page,[JSON.stringify([{tool:'batch_run_subgraph',args:{root_node_ids:['image'],target_node_ids:['image','video']}}])]);
+    await send('帮我修好重跑');
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    assert.deepEqual(JSON.parse(service.calls[0].message).repair_node_ids.sort(),['image','video']);
+    assert.equal(submissions.length,3);
+    await page.evaluate(()=>{CanvasDagRunner.progress=async(id,kind)=>{
+        if(kind!=='image')return;
+        const record=await (await CanvasApi.getCanvasImageTaskRequest(id)).json();
+        nodes.find(n=>n.id==='image').images=record.result.images.map(url=>({url,kind:'image'}));
+    };});
+    await page.locator('[data-agent-apply]').click();
+    await page.locator('[data-run]').click();
+    await page.waitForFunction(()=>nodes.find(n=>n.id==='video')?.agentState==='succeeded',null,{timeout:15000});
+    assert.deepEqual(submissions.slice(3).map(s=>s.canvas_target.target_node_id),['image','video']);
+    assert.equal(submissions.filter(s=>s.canvas_target.target_node_id.startsWith('other')).length,2);
+});
+
+test('copyright repair previews a rewritten prompt for the failed shot and requires human approval',async t=>{
+    const {page}=await setup(t);
+    const ids=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0);owner.label='创作助手';owner.assistantMessages=[];
+        const shots=['受限画面','已交付画面'].map((title,i)=>{
+            const n=createNode(400,i*300,[],{select:false,generationKind:'image'});
+            Object.assign(n,{label:title,agentOwner:owner.id,agentState:i?'succeeded':'failed',promptDraftText:'原提示词'});return n;
+        });
+        owner.lastMediaBatch={results:[{node_id:shots[0].id,title:shots[0].label,state:'failed',failure:{error_code:'PolicyViolation',error_message:'copyright restriction',retryable:false}},
+            {node_id:shots[1].id,title:shots[1].label,state:'succeeded'}]};
+        focusShadoxAINode(owner);return shots.map(n=>n.id);
+    });
+    const calls=[{tool:'update_node',args:{node_id:ids[0],prompt:'原创人物走在雨后的街上'}},{tool:'batch_run_subgraph',args:{root_node_ids:[ids[0]],target_node_ids:[ids[0]]}}];
+    await textService(page,[JSON.stringify(calls)]);await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();await page.locator('[data-auto-run]').check();
+    await page.locator('[data-assistant-input]').fill('修复失败画面并重跑');await page.locator('[data-assistant-send]').click();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='WAITING_APPROVAL'));
+    assert.deepEqual(await page.evaluate(()=>nodes.find(n=>n.agentDraft).agentDraft.repairIds),[ids[0]]);
+    assert.equal(await page.evaluate(id=>nodes.find(n=>n.id===id).promptDraftText,ids[0]),'原提示词');
+    assert.match(await page.locator('[data-agent-preview]').innerText(),/原创人物/);
+});

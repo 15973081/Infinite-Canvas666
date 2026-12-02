@@ -130,7 +130,9 @@
                 id=entry.clientTaskId||('canvas_'+({image:'img',video:'vid'}[entry.kind]||entry.kind)+'_'+crypto.randomUUID().replace(/-/g,''));active.set(node,id);
                 const request={...entry.request,canvas_id:canvas.id,client_task_id:id,canvas_target:target};dispatched=true;
                 const response=await MemberCanvasEdit.send('/api/canvas-'+entry.kind+'-tasks',{method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
-                if(!response.ok){const error=Error(await responseErrorMessage(response,'任务未确认'));error.rejected=[400,401,403,404,410,422,423,428].includes(response.status);throw error;}
+                if(!response.ok){const detail=(await response.clone().json().catch(()=>null))?.detail;
+                    const error=Error(await responseErrorMessage(response,'任务未确认'));
+                    error.mediaFailure={failure_stage:'submit_rejected',error_code:detail?.code||'HTTP_'+response.status,error_message:error.message,request_id:detail?.request_id||response.headers.get('x-request-id'),provider_task_id:null,retryable:[408,429,503,504].includes(response.status),refunded_credits:null};error.rejected=[400,401,403,404,410,422,423,428].includes(response.status);throw error;}
                 const receipt=await response.json();guard.check();binding.remember(receipt);
                 binding.mutate(()=>pending(node,{...entry,frameId:snapshot.frame.id},id,binding));refreshSmartNodes([node.id]);scheduleSave();await saveCanvas({force:true});accepted.push(id);
                 // Persist each receipt before admitting the next node. Results
@@ -138,7 +140,7 @@
                 entry.submitted={id,binding,guard};
             }catch(error){
                 if(id&&dispatched&&!error.rejected&&guard.valid()&&!smartPendingTasks(node).some(task=>task.taskId===id)){const task=pending(node,{...entry,frameId:snapshot.frame.id},id,binding);task.paused=true;node.pending=0;refreshSmartNodes([node.id]);scheduleSave();await saveCanvas({force:true});}
-                if(active.get(node)===id)active.delete(node);failed.push({nodeId:entry.nodeId,message:error.message});
+                if(active.get(node)===id)active.delete(node);failed.push({nodeId:entry.nodeId,message:error.message,mediaFailure:error.mediaFailure});
             }
         }
         const observations=snapshot.entries.filter(entry=>entry.submitted).map(entry=>observe(entry,entry.submitted.id,entry.submitted.binding,entry.submitted.guard));

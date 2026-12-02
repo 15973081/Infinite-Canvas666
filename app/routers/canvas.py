@@ -1,5 +1,6 @@
 """Auto-generated router."""
 from app.services.workbench_data import WorkbenchJSONResponse, public_data
+from app.services.media_failure import failure_receipt
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Request, Query
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
@@ -161,6 +162,8 @@ def task_progress_events(task_id, first, read):
         previous = None
         while True:
             event = {'status': record['status'], 'progress': record.get('progress')}
+            if record.get('media_failure'):
+                event['media_failure'] = record['media_failure']
             if event != previous:
                 yield 'data: ' + json.dumps(event) + '\n\n'
                 previous = event
@@ -307,6 +310,7 @@ async def run_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
             task_id,
             status="failed",
             error=str(detail),
+            media_failure=getattr(exc,"media_failure",None) or failure_receipt(exc,"async_failed" if upstream_task_id else "submit_rejected",upstream_task_id),
             status_code=status_code,
             upstream_task_id=upstream_task_id,
         )
@@ -926,6 +930,7 @@ async def resume_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
             task_id,
             status="failed",
             error=str(detail),
+            media_failure=getattr(exc,"media_failure",None) or failure_receipt(exc,"async_failed" if upstream_task_id else "submit_rejected",upstream_task_id),
             status_code=getattr(exc, "status_code", 500),
             upstream_task_id=upstream_task_id,
         )

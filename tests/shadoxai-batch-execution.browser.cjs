@@ -83,7 +83,7 @@ test('agent runs the video only after the storyboard image is committed and boun
     assert.deepEqual(states,[['succeeded',''],['succeeded','']]);assert.equal(submissions.length,2);
     assert.deepEqual(submissions[1].images.map(i=>[i.url,i.role]),[['/output/generated-image.png','first_frame']]);
 });
-test('one rejected storyboard lane leaves its dependent video waiting while the other lane finishes',async t=>{
+test('one rejected storyboard lane blocks its dependent video while the other lane finishes',async t=>{
     const {page,submissions}=await setup(t,{completed:true});
     await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
     await page.route('**/api/canvas-image-tasks',route=>route.request().postDataJSON().canvas_target.target_node_id==='bad'?route.fulfill({status:422,json:{detail:'生成参数无效'}}):route.fallback());
@@ -100,7 +100,7 @@ test('one rejected storyboard lane leaves its dependent video waiting while the 
         await CanvasDagRunner.run(owner,estimate,()=>true,()=>{});
         return [image,video,bad,blocked].map(n=>[n.agentState,n.agentError]);
     });
-    assert.deepEqual(states.map(s=>s[0]),['succeeded','succeeded','failed','waiting_upstream'],JSON.stringify(states));
+    assert.deepEqual(states.map(s=>s[0]),['succeeded','succeeded','failed','blocked_by_upstream'],JSON.stringify(states));
     assert.equal(submissions.length,2);
 });
 test('one approved visual feeds three paid video tasks exactly once and recovered receipts use existing outputs',async t=>{

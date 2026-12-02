@@ -112,8 +112,14 @@ async def resume(task_id):
 
 
 async def publish_result(result, sources, field, provider_id):
-    await asyncio.to_thread(checkpoint, result, sources, field, provider_id)
-    return await resume(tasks.lease_context.get()[0])
+    try:
+        await asyncio.to_thread(checkpoint, result, sources, field, provider_id)
+        return await resume(tasks.lease_context.get()[0])
+    except Exception as exc:
+        if field in {"images", "videos"}:
+            from app.services.media_failure import failure_receipt
+            exc.media_failure = failure_receipt(exc, "persist_failed")
+        raise
 
 
 def defer(task_id, error):
@@ -131,6 +137,9 @@ def defer(task_id, error):
     current.update(status="needs_review" if terminal else "finalizing", updated_at=time.time(),
                    finalization_failures=attempt, error="结果入库未完成；已保留来源，未重新生成：" + str(getattr(error, "detail", None) or error),
                    result_source_asset_id=source_id(task_id))
+    if current.get("type") in {"online-image","video"}:
+        from app.services.media_failure import failure_receipt
+        current["media_failure"] = failure_receipt(error,"persist_failed",current.get("upstream_task_id"))
     with database.connection() as conn:
         tasks.save(current)
         conn.execute("UPDATE tasks SET available_at=now()+make_interval(secs=>%s) WHERE workspace_id=%s AND id=%s",

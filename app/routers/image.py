@@ -1,4 +1,5 @@
 """Auto-generated router."""
+from app.services.media_failure import failure_receipt
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
 from typing import List, Dict, Any, Optional
@@ -71,6 +72,7 @@ async def query_image_task(payload: ImageTaskQueryRequest):
             "provider_id": provider["id"],
             "provider_name": provider.get("name") or provider["id"],
             "error": image_task_fail_reason(raw),
+            "media_failure": failure_receipt(ValueError(image_task_fail_reason(raw)), "async_failed", task_id, raw),
             "raw": raw,
         }
     return {
@@ -110,7 +112,9 @@ async def run_canvas_image_task(task_id: str, payload: OnlineImageRequest, *, re
         status_code = getattr(exc, "status_code", 500)
         upstream_task_id = getattr(exc, "upstream_task_id", "") or extract_task_id_from_text(detail)
         with CANVAS_TASK_LOCK:
+            upstream_task_id = upstream_task_id or CANVAS_TASKS[task_id].get("upstream_task_id")
             CANVAS_TASKS[task_id].update({
+                "media_failure": getattr(exc,"media_failure",None) or failure_receipt(exc,"async_failed" if upstream_task_id else "submit_rejected",upstream_task_id),
                 "status": "failed",
                 "error": str(detail),
                 "status_code": status_code,
