@@ -80,6 +80,7 @@ const CanvasAgentContext=(()=>{
         const context=read(owner);
         const scope=owner.agentDraft?.scope;
         const reference_nodes=scope?[...scope.modify.map(node_id=>({node_id,role:'modify'})),...scope.reference.map(node_id=>({node_id,role:'reference'}))]:[];
+        for(const ref of reference_nodes){const media=scope.media?.[ref.node_id];if(media)ref.media={url:media.url,kind:media.kind,name:media.name};}
         const viewport_nodes=reference_nodes.length?[]:owner.agentDraft?.viewportCandidates||[];
         const claimed=new Set([...reference_nodes.map(n=>n.node_id),...viewport_nodes]);
         const envelope={goal,context,canvas_id:canvas.id,conversation_id:owner.id,run_id:owner.agentDraft?.run_id,

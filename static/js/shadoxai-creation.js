@@ -122,10 +122,12 @@ function openShadoxAIAssistant(){
     if(isSmartCanvasLocked()&&!pendingPlan)return toast('请先开始编辑画布');
     const origin=canvas,epoch=window.MemberCanvasEdit?.active?.lease?.epoch;
     const panel=document.createElement('aside');panel.id='shadoxaiAssistantPanel';panel.className='shadoxai-assistant-panel';panel.setAttribute('aria-label','创作助手');
+    const pickerListeners=new AbortController();
     let disposeSelects,leaseObserver,active=null,requestSeq=0;
     let overlay,overlayDraft;const clearOverlay=()=>{overlay?.remove();overlay=null;overlayDraft=null;};
     const close=()=>{
         if(active){CanvasAgentContext.endRun(active.binding);clearInterval(active.timer);active=null;++requestSeq;}
+        pickerListeners.abort();
         if(panel.dataset.picking)composer.style.visibility=panel.dataset.previousComposerVisibility||'';clearOverlay();leaseObserver?.disconnect();disposeSelects?.();panel.remove();
     };
     if(!window.CanvasOverlays.panel(panel,close))return;
@@ -240,7 +242,7 @@ function openShadoxAIAssistant(){
     let locked=owner?.agentOwner?owner:null;
     setTarget(locked);
 
-    const tags=new Map(),pick=panel.querySelector('[data-pick-scope]');let picking=false;
+    const mediaTags=new Map(),tags=new Map(),pick=panel.querySelector('[data-pick-scope]');let picking=false;
     function paintTags(){
         const list=panel.querySelector('[data-scope-tags]');list.replaceChildren();
         for(const [id,role] of tags){
@@ -248,21 +250,52 @@ function openShadoxAIAssistant(){
             pill.style.cssText='display:inline-flex;border:1px solid #ffffff21;border-radius:12px;margin:2px';
             const toggle=document.createElement('button'),remove=document.createElement('button');
             toggle.textContent=(role==='modify'?'修改：':'参考：')+(n?.label||id);
+            const item=mediaTags.get(id);
+            if(item){
+                toggle.title=item.name||n?.label||id;
+                const kind=mediaKindForItem(item);
+                if(kind==='image'||kind==='video'){
+                    const preview=document.createElement('img');
+                    const src=kind==='video'?shadoxaiMediaPoster(item):smartMediaPreviewUrl(item,128);
+                    if(src){preview.src=src;preview.alt='';preview.style.cssText='width:40px;height:40px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-right:6px';toggle.prepend(preview);}
+                }
+            }
             toggle.onclick=()=>{tags.set(id,role==='modify'?'reference':'modify');paintTags();};
-            remove.textContent='移除';remove.onclick=()=>{tags.delete(id);paintTags();};pill.append(toggle,remove);list.append(pill);
+            remove.textContent='移除';remove.onclick=()=>{tags.delete(id);mediaTags.delete(id);paintTags();};pill.append(toggle,remove);list.append(pill);
         }
     }
-    pick.onclick=()=>{
-        const role=tags.size?'reference':'modify';
-        if(picking)for(const id of selectedNodeIds()){
-            const n=nodes.find(n=>n.id===id);
-            if(n&&!n.hidden&&n.type!=='smart-frame'&&n.label!=='创作助手'&&!tags.has(id))tags.set(id,role);
-        }
-        picking=!picking;
-        if(picking){panel.dataset.picking='1';panel.dataset.previousComposerVisibility=composer.style.visibility;composer.style.visibility='hidden';}
+    function addPickedNode(id,item){
+        const n=nodes.find(n=>n.id===id);
+        if(!n||n.hidden||n.type==='smart-frame'||n.label==='创作助手')return false;
+        if(!tags.has(id))tags.set(id,tags.size?'reference':'modify');
+        const media=item||(n.images?.length===1?n.images[0]:null);
+        if(media?.url)mediaTags.set(id,{url:media.url,name:media.name,kind:mediaKindForItem(media),thumbnailUrl:media.thumbnailUrl,poster:shadoxaiMediaPoster(media)});
+        return true;
+    }
+    function setPicking(value){
+        picking=value;
+        if(value){panel.dataset.picking='1';panel.dataset.previousComposerVisibility=composer.style.visibility;composer.style.visibility='hidden';}
         else{composer.style.visibility=panel.dataset.previousComposerVisibility||'';delete panel.dataset.picking;}
-        pick.textContent=picking?'加入当前点选或框选的节点':'从画布选择';paintTags();
+        pick.setAttribute('aria-pressed',String(value));
+        pick.textContent=value?'点击节点或媒体 · 完成框选':'从画布选择';
+        paintTags();
+    }
+    pick.onclick=()=>{
+        if(picking)for(const id of selectedNodeIds())addPickedNode(id);
+        setPicking(!picking);
     };
+    function handlePick(event){
+        if(!picking||event.button!==0)return;
+        const el=event.target.closest('.image-node[data-id]');
+        if(!el)return;
+        event.preventDefault();event.stopImmediatePropagation();
+        if(event.type!=='click')return;
+        const n=nodes.find(node=>node.id===el.dataset.id);
+        const index=event.target.closest('[data-image-index]')?.dataset.imageIndex;
+        if(addPickedNode(el.dataset.id,n?.images?.[index]))setPicking(false);
+    }
+    for(const type of ['pointerdown','mousedown','pointerup','mouseup','click'])
+        world.addEventListener(type,handlePick,{capture:true,signal:pickerListeners.signal});
     function focusPlan(draft,result){
         clearOverlay();overlayDraft=draft;const entries=new Map(),roles=new Map(),edges=[];
         const mark=(id,role)=>{
@@ -501,6 +534,7 @@ function openShadoxAIAssistant(){
         if(!canWrite()){close();document.querySelector('[data-canvas-action="edit"]:not([hidden])')?.click();return;}
         if(apply.textContent==='按新输入重新规划'){
             if(draft.scope){
+                mediaTags.clear();for(const [id,item] of Object.entries(draft.scope.media||{}))mediaTags.set(id,item);
                 tags.clear();for(const role of ['modify','reference'])for(const id of draft.scope[role])tags.set(id,role);
                 paintTags();
             }
@@ -794,6 +828,10 @@ function openShadoxAIAssistant(){
             const scope=agentMode&&tags.size?{modify:[],reference:[]}:null;
             if(scope){
                 for(const [id,role] of tags){if(!nodes.some(n=>n.id===id))throw Error('选择的节点已移除');scope[role].push(id);}
+                if(mediaTags.size){
+                    scope.media=Object.fromEntries(mediaTags);
+                    for(const [id,item] of mediaTags)if(!nodes.find(n=>n.id===id)?.images?.some(m=>m.url===item.url))throw Error('所选媒体已更换，请从画布重新选择');
+                }
                 const targets=nodes.filter(n=>scope.modify.includes(n.id)),owners=new Set(targets.map(n=>n.agentOwner).filter(Boolean));
                 if(owners.size>1)throw Error('请选择属于同一分镜助手的修改目标');
                 if(!owners.size&&owner?.label!=='创作助手')owner=null;

@@ -715,11 +715,16 @@ test('explicit image scope survives navigation and previews both roles without c
     });
     const service=await textService(page,[JSON.stringify([{tool:'update_node',args:{node_id:ids[0],prompt:'怪兽从海岸浮现'}}])]);
     await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
-    for(const id of ids.slice(0,2)){await page.locator('[data-pick-scope]').click();await page.evaluate(id=>smartSelection.createdNode(id),id);await page.locator('[data-pick-scope]').click();}
+    for(const id of ids.slice(0,2)){
+        await page.evaluate(id=>fitAllNodesViewport([nodes.find(n=>n.id===id)]),id);
+        await page.locator('[data-pick-scope]').click();
+        await page.locator('.image-node[data-id="'+id+'"] .node-body').click();
+    }
+    assert.equal(await page.locator('[data-scope-tags] img').count(),1);
     await page.evaluate(id=>{smartSelection.createdNode(id);fitAllNodesViewport([nodes.find(n=>n.id===id)]);},ids[2]);
     await page.locator('[data-assistant-input]').fill('先做这张图');await page.locator('[data-assistant-send]').click();
     await page.locator('[data-view-plan]:visible').waitFor();const envelope=JSON.parse(service.calls[0].message);
-    assert.deepEqual(envelope.reference_nodes,[{node_id:ids[0],role:'modify'},{node_id:ids[1],role:'reference'}]);
+    assert.deepEqual(envelope.reference_nodes,[{node_id:ids[0],role:'modify'},{node_id:ids[1],role:'reference',media:{url:'/monster.png',kind:'image',name:'设定'}}]);
     assert.deepEqual(envelope.viewport_nodes,[]);assert.ok(!envelope.context_nodes.some(id=>ids.slice(0,2).includes(id)));
     const plan=await page.evaluate(()=>nodes.find(n=>n.agentDraft?.scope).agentDraft);
     assert.equal(envelope.run_id,plan.run_id);assert.equal(envelope.conversation_id,plan.conversation_id);
