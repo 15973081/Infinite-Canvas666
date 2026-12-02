@@ -37,7 +37,7 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
     shadoxaiTextJobs.set(node,options.signal);
     try{
         const base=canvasTaskWriteGuard(node),origin=canvas;
-        const guard={valid:()=>!options.signal?.aborted&&canvas===origin&&nodes.includes(node)&&!isSmartCanvasLocked()&&base.valid()&&valid(),
+        const guard={valid:()=>!options.signal?.aborted&&canvas===origin&&nodes.includes(node)&&!isSmartCanvasLocked()&&base.valid()&&CanvasAgentContext.accepts(options.runBinding)&&valid(),
             check(){base.check();if(!this.valid())throw new Error('画布、输入或编辑资格已变化，结果未写入');}};
         guard.check();
         const binding=smartTaskInputBinding(node,node,guard);
@@ -50,7 +50,11 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
         let task;
         if(binding){
             if(!window.CanvasLLMTasks?.run)throw new Error('文本任务组件尚未加载，请保存后刷新');
-            task=await window.CanvasLLMTasks.run(payload,{binding,canvasId:origin.id,signal:options.signal,onCancelError:options.onCancelError,taskId:options.taskId,onRemember:options.onStatus,onStatus:options.onStatus});
+            const bound=options.runBinding?{...binding,
+                remember(record){if(!CanvasAgentContext.accepts(options.runBinding,record))throw Error('canvas_mismatch');return binding.remember(record);},
+                verify(record,id){if(!CanvasAgentContext.accepts(options.runBinding,record))throw Error('canvas_mismatch');return binding.verify(record,id);}
+            }:binding;
+            task=await window.CanvasLLMTasks.run(payload,{binding:bound,canvasId:origin.id,signal:options.signal,onCancelError:options.onCancelError,taskId:options.taskId,onRemember:options.onStatus,onStatus:options.onStatus});
         }else{
             options.onStatus?.({status:'running'});
             const input=JSON.stringify(smartTaskInputDocument());
@@ -60,9 +64,11 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
             task={result};
         }
         guard.check();
+        if(options.runBinding&&!CanvasAgentContext.accepts(options.runBinding,task))throw Error('canvas_mismatch');
         const result=decode(task.result.text);
         if(options.beforeApply){await options.beforeApply(result);guard.check();}
         const write=()=>{
+            if(options.runBinding&&!CanvasAgentContext.accepts(options.runBinding,task))throw Error('canvas_mismatch');
             pushUndo();apply(result,task);
             if(task.id&&!request.agentPlan){
                 node.result_task_id=task.id;
@@ -117,9 +123,9 @@ function openShadoxAIAssistant(){
     const origin=canvas,epoch=window.MemberCanvasEdit?.active?.lease?.epoch;
     const panel=document.createElement('aside');panel.id='shadoxaiAssistantPanel';panel.className='shadoxai-assistant-panel';panel.setAttribute('aria-label','创作助手');
     let disposeSelects,leaseObserver,active=null,requestSeq=0;
-    let overlay;const clearOverlay=()=>{overlay?.remove();overlay=null;};
+    let overlay,overlayDraft;const clearOverlay=()=>{overlay?.remove();overlay=null;overlayDraft=null;};
     const close=()=>{
-        if(active){clearInterval(active.timer);active=null;++requestSeq;}
+        if(active){CanvasAgentContext.endRun(active.binding);clearInterval(active.timer);active=null;++requestSeq;}
         if(panel.dataset.picking)composer.style.visibility=panel.dataset.previousComposerVisibility||'';clearOverlay();leaseObserver?.disconnect();disposeSelects?.();panel.remove();
     };
     if(!window.CanvasOverlays.panel(panel,close))return;
@@ -154,11 +160,11 @@ function openShadoxAIAssistant(){
         send.classList.toggle('is-running',!!active);
         send.innerHTML=CanvasAgentTrace.icon(active?'stop':'send',active?12:14)+(active?'停止':'发送');
     }
-    function runtime(label){
+    function runtime(label,runId){
         const el=document.querySelector('#assistant-run-status').content.firstElementChild.cloneNode(true);
         el.querySelector('[data-run-icon]').innerHTML=CanvasAgentTrace.icon('running',14);
         el.querySelector('[data-run-phase]').textContent=label;
-        const r={seq:++requestSeq,controller:new AbortController(),el,start:performance.now(),tools:[],label};
+        const r={binding:CanvasAgentContext.startRun(owner,runId),seq:++requestSeq,controller:new AbortController(),el,start:performance.now(),tools:[],label};
         active=r;busy=true;field.readOnly=true;statusLine.textContent='';
         const timerText=el.querySelector('time');
         const tick=()=>{timerText.textContent=((performance.now()-r.start)/1000).toFixed(1)+'s';};
@@ -171,12 +177,12 @@ function openShadoxAIAssistant(){
         if(!r||active!==r)return;
         clearInterval(r.timer);
         const elapsed=((performance.now()-r.start)/1000).toFixed(1)+'s';
-        if(owner&&nodes.includes(owner)&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch){
+        if(CanvasAgentContext.accepts(r.binding)&&owner&&nodes.includes(owner)&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch){
             if(state==='error'&&r.tools.length)owner.assistantMessages.push({role:'tool',trace:r.tools,state:'error',goal:owner.agentDraft?.goal,planId:owner.agentDraft?.id});
             (owner.assistantMessages||=[]).push({role:'status',label,state,elapsed});
             scheduleSave();
         }
-        active=null;busy=false;field.readOnly=false;mode.disabled=false;draw();syncSend();
+        CanvasAgentContext.endRun(r.binding);active=null;busy=false;field.readOnly=false;mode.disabled=false;draw();syncSend();
     }
     function stop(){
         const r=active;if(!r)return;
@@ -194,7 +200,7 @@ function openShadoxAIAssistant(){
     }
     function optionsFor(r){
         if(!r)return {};
-        return {signal:r.controller.signal,onCancelError:e=>{if(!active&&requestSeq===r.seq+1)statusLine.textContent=e.message;}};
+        return {runBinding:r.binding,signal:r.controller.signal,onCancelError:e=>{if(!active&&requestSeq===r.seq+1)statusLine.textContent=e.message;}};
     }
     field.addEventListener('input',syncSend);
     panel.addEventListener('change',syncSend);
@@ -258,7 +264,7 @@ function openShadoxAIAssistant(){
         pick.textContent=picking?'加入当前点选或框选的节点':'从画布选择';paintTags();
     };
     function focusPlan(draft,result){
-        clearOverlay();const entries=new Map(),roles=new Map(),edges=[];
+        clearOverlay();overlayDraft=draft;const entries=new Map(),roles=new Map(),edges=[];
         const mark=(id,role)=>{
             const node=entries.get(id)||(id==='$anchor_node'?owner:nodes.find(n=>n.id===id));if(!node)return;
             entries.set(id,node);if(!roles.has(id))roles.set(id,new Set());
@@ -267,20 +273,12 @@ function openShadoxAIAssistant(){
             if(role!=='仅引用'||!badges.size)badges.add(role);
         };
         if(result)mark(result,'媒体已交付');else{
-            for(const id of draft.scope?.modify||[])mark(id,'将修改');
-            for(const id of draft.scope?.reference||[])mark(id,'仅引用');
-            const projected=CanvasAgentTools.previewNodes(owner,draft.calls);
-            for(const {tool,args:a} of draft.calls){
-                if(tool==='create_node'){entries.set(a.temp_id,projected.find(n=>n.id===a.temp_id));mark(a.temp_id,'计划新建');}
-                if(a.node_id)mark(a.node_id,CanvasAgentContext.readers[tool]?'仅引用':'将修改');
-                if(tool==='batch_run_subgraph')for(const id of [...a.root_node_ids,...a.target_node_ids])mark(id,'将运行');
-                if(tool==='connect_nodes'||tool==='disconnect_nodes'){mark(a.source_id,'仅引用');mark(a.target_id,'将修改');edges.push(a);}
-            }
-        }
-        if(!result){
-            for(const edge of canvas.connections){
-                if(edge.kind==='input'&&roles.get(edge.to)?.has('将运行')&&!roles.has(edge.from))mark(edge.from,'仅引用');
-            }
+            const changes=draft.node_update_confirmation||CanvasAgentTools.confirmation(draft,draft.calls);
+            for(const n of CanvasAgentTools.previewNodes(owner,draft.calls))entries.set(n.id,n);
+            for(const id of changes.modify)mark(id,entries.has(id)?'计划新建':'将修改');
+            for(const id of changes.run)mark(id,'将运行');
+            for(const id of changes.reference)mark(id,'仅引用');
+            edges.push(...changes.edges);
         }
         if(!entries.size)return;
         const before=world.style.transform;fitAllNodesViewport([...entries.values()],80);
@@ -339,7 +337,7 @@ function openShadoxAIAssistant(){
     function showPreview(){
         const draft=owner?.agentDraft;
         preview.hidden=!agentMode||!['WAITING_APPROVAL','PLANNING'].includes(draft?.state);
-        clearOverlay();if(preview.hidden)return;
+        if(overlayDraft&&(overlayDraft!==draft||draft?.state!=='WAITING_APPROVAL'||preview.hidden))clearOverlay();if(preview.hidden)return;
         if(draft.targetId)setTarget(nodes.find(n=>n.id===draft.targetId));
         preview.querySelector('strong').textContent=draft.goal;
         apply.textContent=draft.state==='PLANNING'?(missingPlanId===draft.id?'继续原规划':'恢复原计划'):draft.calls?.some(c=>c.tool==='update_node')?'确认覆盖分镜内容':'应用画布修改';
@@ -348,8 +346,8 @@ function openShadoxAIAssistant(){
         let amount=preview.querySelector('[data-image-price]');if(!amount){amount=document.createElement('output');amount.dataset.imagePrice='';preview.append(amount);}amount.textContent='';showImagePrice(draft);
         let view=preview.querySelector('[data-view-plan]');
         if(!view){view=document.createElement('button');view.dataset.viewPlan='';preview.append(view);}
-        view.hidden=draft.state!=='WAITING_APPROVAL';view.textContent='在画布中查看本次改动';
-        view.onclick=()=>{if(overlay){clearOverlay();view.textContent='在画布中查看本次改动';}else{focusPlan(draft);view.textContent='关闭预览';}};
+        view.hidden=draft.state!=='WAITING_APPROVAL';view.textContent=overlay?.isConnected&&overlayDraft===draft?'关闭预览':'在画布中查看本次改动';
+        view.onclick=()=>{if(overlay?.isConnected&&overlayDraft===draft){clearOverlay();view.textContent='在画布中查看本次改动';}else{focusPlan(draft);view.textContent='关闭预览';}};
         const change=CanvasAgentContext.baselineChange(draft.baseline,owner,draft.calls);
         if(change){apply.textContent='按新输入重新规划';preview.querySelector('strong').textContent=change;}
         if(!canWrite())apply.textContent='重新取得编辑权';
@@ -475,7 +473,7 @@ function openShadoxAIAssistant(){
                 (draft.rounds||=[]).push(trace);draft.state='OBSERVED';return;
             }
         }
-        draft.calls=calls;draft.log=steps.map(step=>({task_id:step.task_id,tool:step.task_type,status:'WAITING_APPROVAL'}));
+        draft.media_delivery_status='not_dispatched';draft.sidebar_summary_status='pending';draft.node_update_confirmation=CanvasAgentTools.confirmation(draft,calls);draft.calls=calls;draft.log=steps.map(step=>({task_id:step.task_id,tool:step.task_type,status:'WAITING_APPROVAL'}));
         draft.state='WAITING_APPROVAL';(draft.events||=[]).push({state:'WAITING_APPROVAL',at:Date.now()});
 
     }
@@ -510,7 +508,7 @@ function openShadoxAIAssistant(){
             draft.state='CANCELLED';field.value=draft.goal;syncSend();send.click();return;
         }
         apply.disabled=true;
-        const r=runtime('正在读取规划…');
+        const r=runtime('正在读取规划…',draft.run_id);
         try{
             await CanvasAgentContext.loadModels(true);
             if(active!==r||!canWrite()||owner.agentDraft!==draft)return;
@@ -530,6 +528,7 @@ function openShadoxAIAssistant(){
                 }
                 if(!response.ok)throw Error(await responseErrorMessage(response,'规划任务暂时无法查询'));
                 const task=await response.json();
+                if(!CanvasAgentContext.accepts(r.binding,task))return;
                 if(['failed','needs_review','cancelled'].includes(task.status)){draft.state='FAILED';scheduleSave();showPreview();throw Error(task.error||'规划任务未完成');}
                 if(task.status!=='succeeded'){notice.textContent='规划任务仍在执行';return;}
                 const readPlanningInput=()=>{
@@ -544,11 +543,13 @@ function openShadoxAIAssistant(){
                 const calls=JSON.parse(task.result.text);
                 if(calls.every(c=>Object.hasOwn(CanvasAgentContext.readers,c.tool)))await showTools(calls,r);
                 if(active!==r)return;
+                if(!CanvasAgentContext.accepts(r.binding,task))return;
                 binding.apply(()=>acceptPlan(calls,draft));
                 if(draft.state==='OBSERVED'){draft.model||=shadoxaiTextModelValue(panel);await planTurn(draft,()=>active===r&&canWrite());}
                 notice.textContent='';scheduleSave();draw();drawPlan();return;
             }
             await showTools(draft.calls,r);
+            if(active!==r||!canWrite()||!CanvasAgentContext.accepts(r.binding))return;
             CanvasAgentTools.apply(owner,draft.calls,CanvasAgentContext.references(owner),true);
             const ownerId=owner.id;
             pushUndo();
@@ -566,12 +567,21 @@ function openShadoxAIAssistant(){
             }),draft.round);
             owner.assistantMessages.push({role:'tool',trace});(draft.rounds||=[]).push(trace);
             r.tools=[];draw();drawPlan();scheduleSave();
+            const realId=id=>id==='$anchor_node'?owner.id:draft.createdNodeIds[id]||id;
+            const changes=draft.node_update_confirmation||CanvasAgentTools.confirmation(draft,draft.calls);
+            const capture=CanvasAgentTools.captureReadback(changes.modify.map(realId),['label','text','runPrompt','promptDraftText','promptDraftHtml','runSettings','inputNodeIds','x','y'],
+                changes.edges.filter(e=>e.operation!=='existing').map(e=>({...e,source_id:realId(e.source_id),target_id:realId(e.target_id)})));
             if(!await saveCanvas({force:true})){
                 const meta=await CanvasApi.getCanvasMeta(origin.id);
                 const revision=meta?.canvas?.revision??meta?.revision;
                 throw Error('计划尚未确认保存'+(revision?'，服务器版本 '+revision:'')+'。请在画布保存状态中核对后继续');
             }
             if(active!==r||!canWrite()||owner.agentDraft!==draft)return;
+            draft.tool_sync_status='persisted';
+            const confirmed=await CanvasAgentTools.readback(r.binding,capture,()=>active===r&&canWrite()&&owner.agentDraft===draft);
+            if(active!==r||!canWrite()||!CanvasAgentContext.accepts(r.binding))return;
+            if(!confirmed){notice.textContent='画布已更新，请核对已保存的计划后再执行。';return;}
+            draft.tool_sync_status='synced';
             if(draft.calls.some(c=>c.tool==='batch_run_subgraph')&&CanvasDagRunner.graph(owner).items.length){
                 await price();if(active===r&&canWrite()&&auto.checked&&!draft.calls.some(c=>['delete_node','disconnect_nodes'].includes(c.tool)))await execute();
             }else if(draft.state==='COMPLETED'){
@@ -615,6 +625,29 @@ function openShadoxAIAssistant(){
         }
     }
     const chatMode=panel.querySelector('[data-chat-mode]');
+    const recovering=new WeakSet();
+    async function recoverSummary(draft){
+        if(!draft?.summary_task_id||draft.sidebar_summary_status!=='running'||recovering.has(draft)||active||!canWrite())return;
+        recovering.add(draft);
+        const token=CanvasAgentContext.startRun(owner,draft.run_id);
+        try{
+            while(panel.isConnected&&!active&&canWrite()&&owner.agentDraft===draft&&CanvasAgentContext.accepts(token)){
+                const response=await CanvasApi.getCanvasLLMTaskRequest(draft.summary_task_id);
+                if(!response.ok)return;
+                const task=await response.json();
+                if(task.id!==draft.summary_task_id||!CanvasAgentContext.accepts(token,task)||!canWrite()||active||owner.agentDraft!==draft)return;
+                if(['succeeded','failed','cancelled','needs_review'].includes(task.status)){
+                    const ok=task.status==='succeeded'&&task.result?.text?.trim()&&task.result.billing_outcome!=='uncertain';
+                    draft.sidebar_summary_status=ok?'succeeded':'error';
+                    owner.assistantMessages.push({role:'assistant',content:ok?task.result.text:draft.local_summary,agentReply:true});
+                    if(!ok&&draft.deliveries?.length)owner.assistantMessages.push({role:'status',state:'done',label:'侧栏收尾异常（产物已保存）',elapsed:''});
+                    scheduleSave();draw();return;
+                }
+                await new Promise(resolve=>setTimeout(resolve,1500));
+            }
+        }catch(error){if(canWrite()&&owner.agentDraft===draft)statusLine.textContent='收尾回执暂不可用：'+error.message;}
+        finally{recovering.delete(draft);CanvasAgentContext.endRun(token);}
+    }
     function changeMode(next){
         if(busy)return;
         if(next&&!owner){
@@ -625,7 +658,7 @@ function openShadoxAIAssistant(){
         if(next&&!owner)owner=nodes.find(n=>['PLANNING','WAITING_APPROVAL','PAUSED','RUNNING'].includes(n.agentDraft?.state));
         if(next&&owner){owner=storyboardOwner()||owner;draw();}
         panel.querySelector('[data-scope-controls]').hidden=!next;agentMode=next;mode.setAttribute('aria-pressed',String(next));chatMode.setAttribute('aria-pressed',String(!next));
-        panel.querySelector('[data-auto-label]').hidden=!next;drawPlan();
+        panel.querySelector('[data-auto-label]').hidden=!next;drawPlan();if(next)void recoverSummary(owner?.agentDraft);
     }
     mode.onclick=()=>changeMode(true);chatMode.onclick=()=>changeMode(false);
     async function price(){
@@ -648,7 +681,7 @@ function openShadoxAIAssistant(){
         const previousOutputs=new Map(CanvasDagRunner.graph(owner).items.filter(n=>current.prices.has(n.id))
             .map(n=>[n.id,new Set((n.images||[]).map(m=>m.url))]));
         let summary;
-        try{if(owner.agentDraft)owner.agentDraft.state='RUNNING';await CanvasDagRunner.run(owner,current,()=>active===runState&&owner.agentDraft===draft&&panel.isConnected&&!paused&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch,drawPlan);}
+        try{if(draft){draft.state='RUNNING';draft.media_delivery_status='running';}await CanvasDagRunner.run(owner,current,()=>active===runState&&owner.agentDraft===draft&&panel.isConnected&&!paused&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch&&CanvasAgentContext.accepts(runState.binding),drawPlan,runState.binding);}
         finally{
             if(active===runState&&canWrite()&&owner.agentDraft===draft&&draft){
                 const items=CanvasDagRunner.graph(owner).items,done=items.filter(n=>n.agentState==='succeeded').length;
@@ -662,12 +695,22 @@ function openShadoxAIAssistant(){
                     },0);
                     summary=completionSummary(completed.map(n=>n.label||n.id),count,started);
                 }
-                for(const n of items.filter(n=>n.agentState==='succeeded'&&previousOutputs.has(n.id))){
+                const completedIds=items.filter(n=>n.agentState==='succeeded'&&previousOutputs.has(n.id)).map(n=>n.id);
+                const capture=CanvasAgentTools.captureReadback(completedIds,['images']);
+                let snapshots=[];
+                if(completedIds.length&&await saveCanvas({force:true})){
+                    try{snapshots=await CanvasAgentTools.readback(runState.binding,capture,()=>active===runState&&canWrite()&&owner.agentDraft===draft)||[];}
+                    catch(error){draft.delivery_notice=error.message;}
+                }
+                if(active!==runState||!canWrite()||!CanvasAgentContext.accepts(runState.binding))return;
+                draft.media_delivery_status=completedIds.length?'awaiting_snapshot':'no_delivery';
+                for(const n of items.filter(n=>snapshots.some(s=>s.id===n.id))){
                     const taskId=current.frame.agentExecution?.[n.id]?.task_id;
                     for(const media of n.images||[])if(media.url&&((taskId&&media.run?.canvasTaskId===taskId)||!previousOutputs.get(n.id).has(media.url)))
                     {
-                        const receipt={node_id:n.id,url:media.url,label:n.label||n.id};
-                        (draft.deliveries||=[]).push(receipt);n.agentDeliveredUrl=media.url;
+                        const receipt={canvas_id:origin.id,conversation_id:owner.id,run_id:runState.binding.run_id,node_id:n.id,url:media.url,label:n.label||n.id};
+                        if(!snapshots.find(s=>s.id===n.id)?.images?.some(m=>m.url===media.url))continue;
+                        draft.media_delivery_status='delivered';(draft.deliveries||=[]).push(receipt);n.agentDeliveredUrl=media.url;
                         owner.assistantMessages.push({role:'delivery',...receipt});refreshSmartNodes([n.id]);
                     }
                 }
@@ -689,15 +732,19 @@ function openShadoxAIAssistant(){
         phase('正在生成回复…');
         const r=active,state=draft.state,valid=()=>draft.state===state&&active===r&&!r?.controller.signal.aborted&&canWrite()&&owner.agentDraft===draft;
         if(draft.state==='COMPLETED'){
+            draft.sidebar_summary_status='running';
+            draft.summary_task_id='canvas_llm_'+crypto.randomUUID().replace(/-/g,'');
+            draft.local_summary=summary;scheduleSave();
             const reply=(text,task)=>{
                 const fallback=!text.trim()||task?.result?.billing_outcome==='uncertain'||/^\s*\[\s*\{\s*"tool"\s*:/.test(text);
+                draft.sidebar_summary_status=fallback?'error':'succeeded';
                 owner.assistantMessages.push({role:'assistant',content:fallback?summary:text.trim(),agentReply:true});
-                if(fallback&&draft.deliveries?.length)owner.assistantMessages.push({role:'status',state:'done',label:'侧栏收尾异常（不影响已交付产物）',elapsed:''});
+                if(fallback&&draft.deliveries?.length)owner.assistantMessages.push({role:'status',state:'done',label:'侧栏收尾异常（产物已保存）',elapsed:''});
             };
-            const request={...draft.model,agentPlan:true,completedSummary:summary,message:JSON.stringify({goal:draft.goal,summary}),
+            const request={...draft.model,agentPlan:true,completedSummary:summary,message:JSON.stringify({canvas_id:origin.id,conversation_id:owner.id,run_id:r?.binding.run_id,goal:draft.goal,summary}),
                 systemPrompt:'本批次已完成。根据给定的执行摘要，用自然语言简要说明结果。'};
             try{
-                if(draft.model)await runShadoxAITextTask(owner,request,reply,valid,undefined,optionsFor(r));
+                if(draft.model)await runShadoxAITextTask(owner,request,reply,valid,undefined,{...optionsFor(r),taskId:draft.summary_task_id});
                 else if(valid()){reply(summary);scheduleSave();}
             }
             catch(error){
@@ -715,7 +762,7 @@ function openShadoxAIAssistant(){
     }
     run.onclick=async()=>{
         if(busy||!quotation)return;
-        const r=runtime('正在执行生成任务…');
+        const r=runtime('正在执行生成任务…',owner.agentDraft?.run_id);
         try{await execute();finish(r,'完成','done');}
         catch(e){if(active===r){cost.textContent=e.message;finish(r,'执行失败','error');}}
     };
@@ -786,7 +833,7 @@ function openShadoxAIAssistant(){
                 await CanvasAgentContext.loadModels(true);if(!valid())throw Error('画布编辑状态已变化');
                 if(owner.agentDraft?.state==='PLANNING')throw Error('已有待确认的规划任务，请先查询或取消原计划');
                 const draft={id:'canvas_llm_'+crypto.randomUUID().replace(/-/g,''),state:'PLANNING',goal:input,model,round:1,events:[{state:'CREATED',at:Date.now()},{state:'PLANNING',at:Date.now()}]};
-                draft.scope=scope;draft.viewportCandidates=viewportCandidates;
+                draft.run_id=r.binding.run_id;draft.conversation_id=owner.id;draft.canvas_id=r.binding.canvas_id;draft.scope=scope;draft.viewportCandidates=viewportCandidates;
                 if(locked)draft.targetId=locked.id;
                 if(imageOnly&&content)draft.contentGoal=content;
                 owner.agentDraft=draft;draft.baseline=CanvasAgentContext.baseline(owner);
@@ -799,7 +846,7 @@ function openShadoxAIAssistant(){
             await runShadoxAITextTask(owner,request,(text,task)=>{owner.assistantMessages=[...(owner.assistantMessages||[]),{role:'assistant',content:text,...(task.id?{taskId:task.id}:{})}];},()=>valid()&&shadoxaiTextModelUnchanged(panel,model)&&panel.querySelector('[data-assistant-input]').value.trim()===input&&signature()===snapshot,undefined,{...optionsFor(r),onStatus:()=>{if(active===r)phase('正在生成回复…');}});
             panel.querySelector('[data-assistant-input]').value='';status.textContent='';draw();
         }catch(error){
-            if(r&&active!==r)return;
+            if(r&&(active!==r||!CanvasAgentContext.accepts(r.binding)||error.message==='canvas_mismatch'))return;
             if(agentMode&&owner?.agentDraft?.state==='PLANNING'&&(error.rejected||r?.tools.length)){
                 owner.agentDraft.state='FAILED';scheduleSave();
             }

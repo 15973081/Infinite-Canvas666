@@ -506,7 +506,9 @@ for(const outcome of ['text','empty','unavailable'])test('completed batch summar
     }
     const result=page.locator('[data-delivery]');await result.waitFor();
     const beforeClick=service.calls.length;await result.click();assert.match(await page.locator('[data-agent-overlay]').textContent(),/媒体已交付/);assert.equal(service.calls.length,beforeClick);assert.equal(await page.evaluate(()=>window.summaryTestRuns),1);
-    if(outcome==='unavailable')await page.getByText('侧栏收尾异常（不影响已交付产物）',{exact:true}).waitFor();
+    const states=await page.evaluate(()=>{const d=nodes.find(n=>n.agentDraft).agentDraft;return [d.media_delivery_status,d.sidebar_summary_status];});
+    assert.deepEqual(states,['delivered',outcome==='text'?'succeeded':'error']);
+    if(outcome==='unavailable')await page.getByText('侧栏收尾异常（产物已保存）',{exact:true}).waitFor();
     const saved=await page.evaluate(()=>({ids:nodes.map(n=>n.id),state:nodes.find(n=>n.agentDraft).agentDraft.state}));
     assert.deepEqual(saved,{ids:before,state:'COMPLETED'});
     assert.equal(await page.locator('[data-assistant-insert]').count(),0);assert.deepEqual(errors,[]);
@@ -717,6 +719,11 @@ test('explicit image scope survives navigation and previews both roles without c
     await page.evaluate(id=>{smartSelection.createdNode(id);fitAllNodesViewport([nodes.find(n=>n.id===id)]);},ids[2]);
     await page.locator('[data-assistant-input]').fill('先做这张图');await page.locator('[data-assistant-send]').click();
     await page.locator('[data-view-plan]:visible').waitFor();const envelope=JSON.parse(service.calls[0].message);
+    assert.deepEqual(envelope.reference_nodes,[{node_id:ids[0],role:'modify'},{node_id:ids[1],role:'reference'}]);
+    assert.deepEqual(envelope.viewport_nodes,[]);assert.ok(!envelope.context_nodes.some(id=>ids.slice(0,2).includes(id)));
+    const plan=await page.evaluate(()=>nodes.find(n=>n.agentDraft?.scope).agentDraft);
+    assert.equal(envelope.run_id,plan.run_id);assert.equal(envelope.conversation_id,plan.conversation_id);
+    assert.equal(plan.node_update_confirmation.type,'node_update_confirmation');assert.deepEqual(plan.node_update_confirmation.run,[ids[0]]);
     assert.deepEqual(envelope.explicit_targets,[ids[0]]);assert.deepEqual(envelope.explicit_references,[ids[1]]);
     await page.getByText('1 次生图 · 预计 8 积分',{exact:true}).waitFor();
     const denied=await page.evaluate(id=>{
@@ -727,4 +734,44 @@ test('explicit image scope survives navigation and previews both roles without c
     for(const label of ['海岸','怪兽设定','将运行','仅引用','image_out → image_ref'])assert.ok(overlay.includes(label));
     assert.equal(await page.evaluate(()=>canvas.connections.length),0);
     await page.locator('[data-agent-cancel]').click();assert.equal(await page.locator('[data-agent-overlay]').count(),0);
+});
+
+test('late tool snapshots cannot cross a canvas switch or overwrite a newer local edit',async t=>{
+    const {page}=await setup(t);
+    const result=await page.evaluate(async()=>{
+        const owner=createPromptNode(0,0),target=createPromptNode(300,0);target.text='before';
+        const token=CanvasAgentContext.startRun(owner);
+        const original=canvas,realFetch=window.fetch;
+        const snapshot={id:canvas.id,revision:canvas.revision,nodes:[{id:target.id,text:'server'}]};
+        let release;
+        window.fetch=()=>new Promise(resolve=>{release=()=>resolve({ok:true,json:async()=>({canvas:snapshot})});});
+        try{
+            const pending=CanvasAgentTools.readback(token,CanvasAgentTools.captureReadback([target.id],['text']));
+            canvas={...original,id:'different-canvas'};CanvasAgentContext.bindCanvas();
+            canvas=original;CanvasAgentContext.bindCanvas();release();
+            const discarded=await pending,reason=CanvasAgentContext.bindCanvas().lastDiscard.reason;
+            const next=CanvasAgentContext.startRun(owner);
+            const mismatch=CanvasAgentContext.accepts(next,{canvas_id:'other'});
+            const stale=CanvasAgentContext.accepts(next,{run_id:token.run_id});
+            const capture=CanvasAgentTools.captureReadback([target.id],['text']);target.text='manual edit';const reading=CanvasAgentTools.readback(next,capture);release();await reading;
+            return [discarded,reason,mismatch,stale,target.text,next.revision>token.revision];
+        }finally{window.fetch=realFetch;}
+    });
+    assert.deepEqual(result,[null,'canvas_mismatch',false,false,'manual edit',true]);
+});
+
+test('reopening a delivered run restores only its existing summary receipt',async t=>{
+    const {page}=await setup(t);
+    const id='canvas_llm_summary_after_reopen',writes=[];
+    page.on('request',req=>{if(req.method()==='POST'&&/canvas-(llm|image|video)-tasks/.test(req.url()))writes.push(req.url());});
+    await page.route('**/api/canvas-llm-tasks/'+id+'*',route=>route.fulfill({json:{id,status:'succeeded',canvas_id:'canvas-test',result:{text:'已完成海岸镜头。'}}}));
+    await page.evaluate(id=>{
+        const owner=createPromptNode(0,0);owner.label='创作助手';owner.assistantMessages=[];
+        owner.agentDraft={state:'COMPLETED',media_delivery_status:'delivered',sidebar_summary_status:'running',run_id:'restored-run',summary_task_id:id,local_summary:'生成完成'};
+        focusShadoxAINode(owner);
+    },id);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.getByText('已完成海岸镜头。',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>{const d=nodes.find(n=>n.agentDraft).agentDraft;return [d.media_delivery_status,d.sidebar_summary_status];}),['delivered','succeeded']);
+    assert.deepEqual(writes,[]);
 });

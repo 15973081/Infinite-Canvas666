@@ -1,5 +1,30 @@
 /* Scope the director's observations to the active canvas and workspace catalog. */
 const CanvasAgentContext=(()=>{
+    const binding={boundCanvasId:null,workspace_id:null,canvasBindingRevision:0,conversation_id:null,run_id:null,lastDiscard:null};
+    let activeToken;
+    function bindCanvas(){
+        const id=typeof canvas==='undefined'?null:canvas?.id,workspace=window.CanvasSession?.context?.workspace?.id;
+        if(id!==binding.boundCanvasId||workspace!==binding.workspace_id){
+            Object.assign(binding,{boundCanvasId:id,workspace_id:workspace,conversation_id:null,run_id:null});
+            binding.canvasBindingRevision++;
+        }
+        return binding;
+    }
+    function startRun(owner,runId){
+        bindCanvas();binding.conversation_id=owner.id;binding.run_id=runId||crypto.randomUUID();
+        return activeToken=Object.freeze({canvas_id:binding.boundCanvasId,workspace_id:binding.workspace_id,conversation_id:owner.id,run_id:binding.run_id,revision:binding.canvasBindingRevision});
+    }
+    function accepts(token,event={}){
+        bindCanvas();
+        if(!token)return true;
+        const mismatched=token.canvas_id!==binding.boundCanvasId||token.revision!==binding.canvasBindingRevision||token.workspace_id!==binding.workspace_id||
+            (event.workspace_id!=null&&event.workspace_id!==token.workspace_id)||[event.canvas_id,event.canvas_binding?.canvas_id].some(id=>id!=null&&id!==token.canvas_id);
+        const stale=token!==activeToken||token.run_id!==binding.run_id||token.conversation_id!==binding.conversation_id||
+            (event.run_id!=null&&event.run_id!==token.run_id)||(event.conversation_id!=null&&event.conversation_id!==token.conversation_id);
+        if(mismatched||stale){binding.lastDiscard={reason:mismatched?'canvas_mismatch':'run_mismatch',canvas_id:event.canvas_id??token.canvas_id,run_id:token.run_id};return false;}
+        return true;
+    }
+    function endRun(token){if(token&&activeToken===token){binding.run_id=null;activeToken=null;}}
     let definitions=[];
     async function loadModels(refresh=false){
         if(refresh&&apiProviders.some(p=>p.billing_authority==='server'))applySmartModelConfig(await CanvasApi.getConfig());
@@ -53,7 +78,12 @@ const CanvasAgentContext=(()=>{
     }
     function message(owner,goal){
         const context=read(owner);
-        const envelope={goal,context,explicit_targets:owner.agentDraft?.scope?.modify,explicit_references:owner.agentDraft?.scope?.reference,viewport_candidates:owner.agentDraft?.viewportCandidates,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
+        const scope=owner.agentDraft?.scope;
+        const reference_nodes=scope?[...scope.modify.map(node_id=>({node_id,role:'modify'})),...scope.reference.map(node_id=>({node_id,role:'reference'}))]:[];
+        const viewport_nodes=reference_nodes.length?[]:owner.agentDraft?.viewportCandidates||[];
+        const claimed=new Set([...reference_nodes.map(n=>n.node_id),...viewport_nodes]);
+        const envelope={goal,context,canvas_id:canvas.id,conversation_id:owner.id,run_id:owner.agentDraft?.run_id,
+            reference_nodes,viewport_nodes,context_nodes:context.nodes.map(n=>n.id).filter(id=>!claimed.has(id)),explicit_targets:owner.agentDraft?.scope?.modify,explicit_references:owner.agentDraft?.scope?.reference,viewport_candidates:owner.agentDraft?.viewportCandidates,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
         let text=JSON.stringify(envelope);
         if(text.length<=48000)return text;
         context.totals={nodes:context.index.length,details:context.nodes.length,edges:context.edges.length};
@@ -160,5 +190,5 @@ const CanvasAgentContext=(()=>{
                 status:'WAITING_APPROVAL',retry_policy:'inspect_before_retry'};
         });
     }
-    return {loadModels,modelSchema,references,read,message,baseline,baselineChange,matchesBaseline,same,steps,readers};
+    return {bindCanvas,startRun,accepts,endRun,loadModels,modelSchema,references,read,message,baseline,baselineChange,matchesBaseline,same,steps,readers};
 })();

@@ -2285,7 +2285,7 @@ function runSmartNodeToolbarAction(nodeId, action){
 
 function smartChangedConnectionNodes(...args){return smartWorkspaceView.changedConnections(...args);}
 
-function render(...args){const result=smartWorkspaceView.render(...args);void window.ShadoxAITextGeneration?.sync();return result;}
+function render(...args){if(typeof CanvasAgentContext!=='undefined')CanvasAgentContext.bindCanvas();const result=smartWorkspaceView.render(...args);void window.ShadoxAITextGeneration?.sync();return result;}
 
 function smartAffectedNodeIds(ids){
     const affected = new Set(ids.filter(Boolean)), outgoing = new Map();

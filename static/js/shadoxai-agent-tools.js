@@ -67,6 +67,78 @@ const CanvasAgentTools=(()=>{
             state:node.agentState||((node.images||[]).length?'succeeded':'ready'),error:node.agentError,
             media:(node.images||[]).map(({url,width,height,duration,name})=>({url,width,height,duration,name}))};
     }
+    function confirmation(draft,calls){
+        const modify=new Set(draft.scope?.modify),run=new Set(),reference=new Set(draft.scope?.reference),edges=[];
+        for(const {tool,args} of calls){
+            if(tool==='create_node')modify.add(args.temp_id);
+            if(args.node_id)(Object.hasOwn(CanvasAgentContext.readers,tool)?reference:modify).add(args.node_id);
+            if(tool==='batch_run_subgraph')for(const id of [...args.root_node_ids,...args.target_node_ids])run.add(id);
+            if(['connect_nodes','disconnect_nodes'].includes(tool)){
+                reference.add(args.source_id);modify.add(args.target_id);edges.push({...args,operation:tool});
+            }
+        }
+        const links=canvas.connections.filter(e=>e.kind==='input'&&!edges.some(d=>d.operation==='disconnect_nodes'&&d.source_id===e.from&&d.target_id===e.to))
+            .map(e=>({source_id:e.from,target_id:e.to,source_port:e.source_port,target_port:e.target_port,operation:'existing'}));
+        links.push(...edges.filter(e=>e.operation==='connect_nodes'));
+        const batch=calls.findLast(c=>c.tool==='batch_run_subgraph')?.args;
+        if(batch){
+            const removed=new Set(calls.filter(c=>c.tool==='delete_node').map(c=>c.args.node_id));
+            const affected=new Set(calls.filter(c=>c.tool==='update_node').map(c=>c.args.node_id));
+            for(const e of edges)affected.add(e.target_id);
+            for(const e of canvas.connections)if(removed.has(e.from))affected.add(e.to);
+            if(draft.scope)for(const id of batch.target_node_ids)affected.add(id);
+            for(const id of affected)for(const e of links)if(e.source_id===id)affected.add(e.target_id);
+            const candidates=[...nodes.filter(n=>n.agentOwner===draft.conversation_id).map(n=>n.id),...calls.filter(c=>c.tool==='create_node').map(c=>c.args.temp_id)];
+            function reachable(start,from,to){
+                const found=new Set(start.length?start:candidates);for(const id of found)for(const link of links)if(link[from]===id)found.add(link[to]);return found;
+            }
+            const forward=reachable(batch.root_node_ids,'source_id','target_id'),back=reachable(batch.target_node_ids,'target_id','source_id');
+            run.clear();
+            for(const id of forward){
+                if(removed.has(id)||!back.has(id)||(draft.scope&&!draft.scope.modify.includes(id)))continue;
+                const planned=calls.find(c=>c.tool==='create_node'&&c.args.temp_id===id),node=nodes.find(n=>n.id===id);
+                if(['image','video'].includes(planned?.args.type||node?.generationKind)&&(planned||affected.has(id)||node.agentState!=='succeeded'))run.add(id);
+            }
+        }
+        for(const e of links)if(run.has(e.target_id)){
+            reference.add(e.source_id);
+            if(e.operation==='existing'&&!edges.some(link=>link.source_id===e.source_id&&link.target_id===e.target_id))edges.push(e);
+        }
+        return {type:'node_update_confirmation',canvas_id:draft.canvas_id,conversation_id:draft.conversation_id,run_id:draft.run_id,modify:[...modify],run:[...run],reference:[...reference].filter(id=>!modify.has(id)&&!run.has(id)),edges};
+    }
+    const matches=(row,e)=>row.kind==='input'&&row.from===e.source_id&&row.to===e.target_id;
+    function captureReadback(ids,fields,edges=[]){
+        const local=new Map();
+        for(const node of nodes)if(ids.includes(node.id)){
+            local.set(node.id,{node,fields:Object.fromEntries(fields.map(k=>[k,JSON.stringify(node[k])]))});
+        }
+        return {local,fields,edges,originalEdges:edges.map(e=>JSON.stringify(canvas.connections.find(row=>matches(row,e))))};
+    }
+    async function readback(token,capture,valid=()=>true){
+        if(!CanvasAgentContext.accepts(token)||!valid())return null;
+        const {local,fields,edges:edgeChanges,originalEdges}=capture;
+        const revision=canvas.revision;
+        const response=await fetch(CanvasSession.url('/api/canvases/'+encodeURIComponent(token.canvas_id)),{cache:'no-store',headers:{'X-Member-ID':CanvasSession.context.member.id}});
+        if(!response.ok)throw Error('无法回读已保存的画布结果');
+        const snapshot=(await response.json()).canvas;
+        if(!snapshot||!CanvasAgentContext.accepts(token,{canvas_id:snapshot.id??'',workspace_id:snapshot.workspace_id})||!valid()||snapshot.revision<Math.max(revision,canvas.revision))return null;
+        const verified=[];
+        for(const fresh of snapshot.nodes||[]){
+            const entry=local.get(fresh.id);
+            if(!entry||!nodes.includes(entry.node))continue;
+            for(const key of fields)if(key in fresh&&JSON.stringify(entry.node[key])===entry.fields[key])entry.node[key]=structuredClone(fresh[key]);
+            verified.push(fresh);
+        }
+        edgeChanges.forEach((e,i)=>{
+            const current=canvas.connections.find(row=>matches(row,e)),saved=snapshot.connections?.find(row=>matches(row,e));
+            if(JSON.stringify(current)!==originalEdges[i])return;
+            if(saved&&current)Object.assign(current,saved);
+            else if(saved&&nodes.some(n=>n.id===saved.from)&&nodes.some(n=>n.id===saved.to))canvas.connections.push(structuredClone(saved));
+            else if(current)canvas.connections.splice(canvas.connections.indexOf(current),1);
+        });
+        if(verified.length)refreshSmartNodes(verified.map(n=>n.id));
+        return verified;
+    }
     function previewNodes(owner,calls){
         const box=nodeRect(owner),all=nodes.map(n=>({...n})),byId=new Map(all.map(n=>[n.id,n]));
         byId.set('$anchor_node',owner);
@@ -308,6 +380,7 @@ const CanvasAgentTools=(()=>{
             }
         }
         const dirty=new Set([...detachedTargets,...updates.map(a=>objects.get(a.node_id).id),...edges.map(a=>objects.get(a.target_id).id)]);
+        if(owner.agentDraft?.scope&&selection)for(const id of selection.target_node_ids)dirty.add(id);
         for(const id of dirty){
             for(const e of canvas.connections)if(e.from===id&&members.some(n=>n.id===e.to))dirty.add(e.to);
         }
@@ -342,5 +415,5 @@ const CanvasAgentTools=(()=>{
         owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
         return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
-    return {apply,describe,previewNodes,normalizeVideos,expandShots};
+    return {confirmation,captureReadback,readback,apply,describe,previewNodes,normalizeVideos,expandShots};
 })();

@@ -29,7 +29,7 @@ const CanvasDagRunner=(()=>{
             }
         }finally{await reader.cancel();}
     }
-    async function reconcile(frame,items){
+    async function reconcile(frame,items,token){
         const guard=canvasTaskWriteGuard(frame);
         for(const node of items){
             const id=frame.agentReceipts?.[node.id];if(!id)continue;
@@ -37,7 +37,7 @@ const CanvasDagRunner=(()=>{
             const response=await get(id);guard.check();
             if(response.status===404&&!smartPendingTasks(node).length){delete frame.agentReceipts[node.id];scheduleSave();continue;}
             if(!response.ok)throw Error('原任务状态暂时无法确认：'+id);
-            const record=await response.json();guard.check();
+            const record=await response.json();guard.check();if(!CanvasAgentContext.accepts(token,record))throw Error('canvas_mismatch');
             if(record.id!==id||record.canvas_binding?.target_node_id!==node.id)throw Error('原任务回执与分镜不匹配');
             if(record.status==='succeeded'){
                 const outputs=resultMediaUrls(record.result?.[node.generationKind==='video'?'videos':'images']||[]);
@@ -124,7 +124,7 @@ const CanvasDagRunner=(()=>{
         }
         return {frame,prices,total,inputs,internal,batch_id:uid('batch'),queue_order:order};
     }
-    async function run(owner,estimate,valid,changed){
+    async function run(owner,estimate,valid,changed,token){
         if(active.has(owner))throw Error('分镜正在执行');
         const {items,edges,all}=graph(owner),waiting=new Set(items.filter(n=>n.agentState!=='succeeded'));
         const running=new Map();active.add(owner);
@@ -160,7 +160,7 @@ const CanvasDagRunner=(()=>{
             if(snap.entries.length!==1||snap.unknownCount||Number(snap.estimated_credits)!==estimate.prices.get(n.id))throw Error(snap.skipped[0]?.message||'报价或输入已变化，请重新预估');
             checkInputs(n);
             const entry=snap.entries[0];
-            entry.progress=event=>changed(n,event);
+            entry.progress=event=>{if(CanvasAgentContext.accepts(token,event)&&valid())changed(n,event);};
             entry.clientTaskId='canvas_'+(n.generationKind==='video'?'vid':'img')+'_'+crypto.randomUUID().replace(/-/g,'');
             (estimate.frame.agentReceipts||={})[n.id]=entry.clientTaskId;
             record(n,'WAITING_GENERATION',entry.clientTaskId);
@@ -185,15 +185,15 @@ const CanvasDagRunner=(()=>{
                     // The member delivery stream may attach this exact receipt before the poller applies it.
                     if(!(n.images||[]).some(media=>media.url&&media.run?.canvasTaskId===result.entry.clientTaskId)){
                         if(estimate.frame.agentReceipts?.[n.id]!==result.entry.clientTaskId)throw result.entry.failure;
-                        await reconcile(estimate.frame,[n]);
+                        await reconcile(estimate.frame,[n],token);
                         if(n.agentState!=='succeeded')throw result.entry.failure;
                     }
                     n.pendingTasks=smartPendingTasks(n).filter(task=>task.taskId!==result.entry.clientTaskId);
                     n.pending=n.pendingTasks.length;
                 }
                 delivered.set(n.id,JSON.stringify((n.images||[]).map(m=>m.url)));
-                if(editGuard.valid()&&nodes.includes(n)){record(n,'COMPLETED',result.entry.clientTaskId);delete estimate.frame.agentReceipts[n.id];state(n,'succeeded');}
-            }catch(e){if(editGuard.valid()&&nodes.includes(n)){record(n,'FAILED',estimate.frame.agentReceipts?.[n.id]);state(n,'failed',e.message);}}
+                if(CanvasAgentContext.accepts(token)&&editGuard.valid()&&nodes.includes(n)){record(n,'COMPLETED',result.entry.clientTaskId);delete estimate.frame.agentReceipts[n.id];state(n,'succeeded');}
+            }catch(e){if(CanvasAgentContext.accepts(token)&&editGuard.valid()&&nodes.includes(n)){record(n,'FAILED',estimate.frame.agentReceipts?.[n.id]);state(n,'failed',e.message);}}
         }
         for(const n of waiting)if(dependencies.get(n).some(waitingFor))state(n,'waiting_upstream');
         try{
