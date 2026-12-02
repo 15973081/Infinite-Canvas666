@@ -67,12 +67,60 @@ const CanvasAgentTools=(()=>{
             state:node.agentState||((node.images||[]).length?'succeeded':'ready'),error:node.agentError,
             media:(node.images||[]).map(({url,width,height,duration,name})=>({url,width,height,duration,name}))};
     }
+    function previewNodes(owner,calls){
+        const box=nodeRect(owner),all=nodes.map(n=>({...n})),byId=new Map(all.map(n=>[n.id,n]));
+        byId.set('$anchor_node',owner);
+        const created=calls.filter(c=>c.tool==='create_node').map(({args:a})=>{
+            const n={id:a.temp_id,type:a.type==='text'?'smart-prompt':'smart-image',generationKind:a.type,images:[],label:a.title,
+                agentRow:a.lane_row,agentCol:a.stage_col,x:box.x+box.width+140+a.stage_col*380,y:box.y+a.lane_row*320};
+            byId.set(n.id,n);return n;
+        });
+        for(const {tool,args} of calls)if(tool==='move_node'&&byId.has(args.node_id))Object.assign(byId.get(args.node_id),{x:args.x,y:args.y});
+        placeNodes(box,all.filter(n=>n.agentOwner===owner.id),created,calls.filter(c=>c.tool==='connect_nodes').map(c=>c.args),byId,byId,all);
+        return created;
+    }
+    function placeNodes(box,members,created,edges,sources,objects,all){
+        if(created.length){
+            const layout=[...members,...created],rows=[...new Set(layout.map(n=>n.agentRow))].sort((a,b)=>a-b);
+            let bottom=box.y;
+            for(const row of rows){
+                const lane=layout.filter(n=>n.agentRow===row),y=Math.max(box.y+row*320,bottom);
+                for(const n of lane)if(created.includes(n))n.y=y;
+                bottom=Math.max(...lane.map(n=>{const rect=nodeRect(n);return rect.y+rect.height+40;}));
+            }
+        }
+        const pending=new Set(created),occupied=all.filter(n=>!pending.has(n)&&!ShadoxAICanvasFrames.isFrame(n));
+        while(pending.size){
+            for(const target of pending){
+                const upstream=edges.filter(e=>objects.get(e.target_id)===target).map(e=>sources.get(e.source_id));
+                if(upstream.some(n=>pending.has(n)))continue;
+                if(upstream.length){
+                    target.x=Math.max(...upstream.map(n=>n.x+nodeRect(n).width+140));
+                    target.y=Math.max(target.y,...upstream.map(n=>n.y));
+                }
+                const box=ShadoxAICanvasFrames.place({...nodeRect(target),x:target.x,y:target.y},occupied);
+                target.y=box.y;occupied.push(target);pending.delete(target);
+            }
+        }
+    }
+    function checkScope(scope,calls){
+        if(!scope)return;
+        const target=id=>scope.modify.includes(id),known=id=>target(id)||scope.reference.includes(id);
+        for(const {tool,args} of calls){
+            if(Object.hasOwn(CanvasAgentContext.readers,tool)||tool==='answer_user')continue;
+            const ok=tool==='batch_run_subgraph'?[args.root_node_ids,args.target_node_ids].every(ids=>ids?.length&&ids.every(target)):
+                ['connect_nodes','disconnect_nodes'].includes(tool)?known(args.source_id)&&target(args.target_id):
+                ['update_node','move_node'].includes(tool)&&target(args.node_id);
+            if(!ok)throw Error('计划超出本轮显式选择范围，请重新规划');
+        }
+    }
     function apply(owner,calls,refs,previewOnly=false){
         if(!Array.isArray(calls)||!calls.length)throw Error('模型未返回画布操作');
         if(calls.some(c=>['branch_from_node','create_shot_pipeline','update_node_prompt'].includes(c.tool))){
             calls=expandShots(structuredClone(calls));normalizeVideos(calls);
         }
-        const members=nodes.filter(n=>n.agentOwner===owner.id),objects=new Map(members.map(n=>[n.id,n]));
+        checkScope(owner.agentDraft?.scope,calls);
+        const members=nodes.filter(n=>n.agentOwner===owner.id||(!n.agentOwner&&owner.agentDraft?.scope?.modify.includes(n.id))),objects=new Map(members.map(n=>[n.id,n]));
         const sources=new Map([...refs,...members].map(n=>[n.id,n]));
         sources.set('$anchor_node',owner);
         const removed=new Set(calls.filter(c=>c.tool==='delete_node').map(c=>c.args.node_id));
@@ -199,6 +247,12 @@ const CanvasAgentTools=(()=>{
             Object.assign(source,{agentOwner:owner.id,agentState:'ready',agentRow:next.lane_row??next.agentRow??0,agentCol:1});
             members.push(source);objects.set(id,source);
         }
+        const selected=members.filter(n=>!n.agentOwner&&owner.agentDraft?.scope?.modify.includes(n.id));
+        if(selected.length){
+            let frame=nodes.find(n=>n.id===owner.agentFrame);
+            if(!frame)frame=ShadoxAICanvasFrames.create(selected.map(n=>n.id),{label:'分镜出片',skipUndo:true,select:false,allowSingle:true});
+            if(frame){owner.agentFrame=frame.id;for(const n of selected){n.agentOwner=owner.id;n.frameId=frame.id;}}
+        }
         const box=nodeRect(owner),created=[];
         function configure(node,a){
             if(typeof a.prompt==='string'){
@@ -232,29 +286,8 @@ const CanvasAgentTools=(()=>{
             if(primary)n.agentVersionOf=primary.id;
             configure(n,a);created.push(n);objects.set(a.temp_id,n);sources.set(a.temp_id,n);
         }
-        if(created.length){
-            const layout=[...members,...created],rows=[...new Set(layout.map(n=>n.agentRow))].sort((a,b)=>a-b);
-            let bottom=box.y;
-            for(const row of rows){
-                const lane=layout.filter(n=>n.agentRow===row),y=Math.max(box.y+row*320,bottom);
-                for(const n of lane)if(created.includes(n))n.y=y;
-                bottom=Math.max(...lane.map(n=>{const rect=nodeRect(n);return rect.y+rect.height+40;}));
-            }
-        }
         for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
-        const pending=new Set(created),occupied=nodes.filter(n=>!pending.has(n)&&!ShadoxAICanvasFrames.isFrame(n));
-        while(pending.size){
-            for(const target of pending){
-                const upstream=edges.filter(e=>objects.get(e.target_id)===target).map(e=>sources.get(e.source_id));
-                if(upstream.some(n=>pending.has(n)))continue;
-                if(upstream.length){
-                    target.x=Math.max(...upstream.map(n=>n.x+nodeRect(n).width+140));
-                    target.y=Math.max(target.y,...upstream.map(n=>n.y));
-                }
-                const box=ShadoxAICanvasFrames.place({...nodeRect(target),x:target.x,y:target.y},occupied);
-                target.y=box.y;occupied.push(target);pending.delete(target);
-            }
-        }
+        placeNodes(box,members,created,edges,sources,objects,nodes);
         for(const a of updates)configure(objects.get(a.node_id),a);
         for(const a of edges.sort((a,b)=>Number(a.target_port==='end_frame')-Number(b.target_port==='end_frame'))){
             const from=sources.get(a.source_id),to=objects.get(a.target_id);
@@ -278,7 +311,7 @@ const CanvasAgentTools=(()=>{
         for(const id of dirty){
             for(const e of canvas.connections)if(e.from===id&&members.some(n=>n.id===e.to))dirty.add(e.to);
         }
-        for(const n of members)if(dirty.has(n.id))n.agentState='ready';
+        for(const n of members)if(dirty.has(n.id)&&(!owner.agentDraft?.scope||owner.agentDraft.scope.modify.includes(n.id)))n.agentState='ready';
         if(created.length){
             let frame=nodes.find(n=>n.id===owner.agentFrame);
             if(frame)[...created,...rootsToInclude.values()].forEach(n=>n.frameId=frame.id);
@@ -299,9 +332,7 @@ const CanvasAgentTools=(()=>{
             }
             if(frame)ShadoxAICanvasFrames.fitStoryboard(frame);
             render();
-            const before=world.style.transform;
-            fitAllNodesViewport(created,80);
-            if(before&&!matchMedia('(prefers-reduced-motion: reduce)').matches)world.animate([{transform:before},{transform:world.style.transform}],{duration:180,easing:'ease-out'});
+
         }else if(dirty.size){
             refreshSmartNodes([...dirty]);
         }
@@ -311,5 +342,5 @@ const CanvasAgentTools=(()=>{
         owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
         return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
-    return {apply,describe,normalizeVideos,expandShots};
+    return {apply,describe,previewNodes,normalizeVideos,expandShots};
 })();

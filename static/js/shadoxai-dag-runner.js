@@ -10,7 +10,7 @@ const CanvasDagRunner=(()=>{
             return seen;
         }
         const from=reachable(owner.agentRange?.roots,'from','to'),to=reachable(owner.agentRange?.targets,'to','from');
-        return {items:all.filter(n=>from.has(n.id)&&to.has(n.id)&&n.generationKind),edges,all};
+        return {items:all.filter(n=>from.has(n.id)&&to.has(n.id)&&n.generationKind&&(!owner.agentDraft?.scope||owner.agentDraft.scope.modify.includes(n.id))),edges,all};
     }
     async function progress(id,kind,notify,guard){
         const response=await MemberCanvasEdit.send('/api/canvas-'+kind+'-tasks/'+encodeURIComponent(id)+'?events=true',{cache:'no-store'});
@@ -182,11 +182,12 @@ const CanvasDagRunner=(()=>{
                 const [ok]=await result.receipt.completion;
                 if(!ok){
                     if(!result.entry.failure?.inputChanged||!editGuard.valid()||!valid())throw result.entry.failure||Error('生成未完成，请核对原任务');
-                    checkInputs(n);
                     // The member delivery stream may attach this exact receipt before the poller applies it.
-                    if(estimate.frame.agentReceipts?.[n.id]!==result.entry.clientTaskId)throw result.entry.failure;
-                    await reconcile(estimate.frame,[n]);
-                    if(n.agentState!=='succeeded')throw result.entry.failure;
+                    if(!(n.images||[]).some(media=>media.url&&media.run?.canvasTaskId===result.entry.clientTaskId)){
+                        if(estimate.frame.agentReceipts?.[n.id]!==result.entry.clientTaskId)throw result.entry.failure;
+                        await reconcile(estimate.frame,[n]);
+                        if(n.agentState!=='succeeded')throw result.entry.failure;
+                    }
                     n.pendingTasks=smartPendingTasks(n).filter(task=>task.taskId!==result.entry.clientTaskId);
                     n.pending=n.pendingTasks.length;
                 }

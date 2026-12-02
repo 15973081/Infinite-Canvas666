@@ -29,7 +29,7 @@ const CanvasAgentContext=(()=>{
         });
     }
     function references(owner){
-        const selected=new Set([owner.id,...selectedNodeIds(),...(owner.agentDraft?.readNodeIds||[])]);
+        const selected=new Set([owner.id,...(owner.agentDraft?.scope?[...owner.agentDraft.scope.modify,...owner.agentDraft.scope.reference]:selectedNodeIds()),...(owner.agentDraft?.readNodeIds||[])]);
         for(const n of nodes)if(n.agentOwner===owner.id||(window.ShadoxAITags?ShadoxAITags.ids(n).length:n.pinned))selected.add(n.id);
         const roots=new Set(selected);
         for(const e of canvas.connections||[])if(roots.has(e.to)||roots.has(e.from)){selected.add(e.from);selected.add(e.to);}
@@ -53,7 +53,7 @@ const CanvasAgentContext=(()=>{
     }
     function message(owner,goal){
         const context=read(owner);
-        const envelope={goal,context,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
+        const envelope={goal,context,explicit_targets:owner.agentDraft?.scope?.modify,explicit_references:owner.agentDraft?.scope?.reference,viewport_candidates:owner.agentDraft?.viewportCandidates,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
         let text=JSON.stringify(envelope);
         if(text.length<=48000)return text;
         context.totals={nodes:context.index.length,details:context.nodes.length,edges:context.edges.length};
@@ -104,6 +104,7 @@ const CanvasAgentContext=(()=>{
             for(const id of [args.node_id,args.source_id,args.target_id,...(args.root_node_ids||[]),...(args.target_node_ids||[])])if(saved.inputs.some(n=>n.id===id))ids.add(id);
             if(tool==='move_node')moved.add(args.node_id);
         }
+        for(const id of [...(owner.agentDraft?.scope?.modify||[]),...(owner.agentDraft?.scope?.reference||[])])ids.add(id);
         if(owner.agentDraft?.targetId)ids.add(owner.agentDraft.targetId);
         if(!ids.size)for(const n of saved.inputs)ids.add(n.id);
         const relevant=e=>ids.has(e.to);

@@ -690,10 +690,12 @@ function renderSmartNodeHtml(node){
     const isPending = ((pendingCount || isQueued) && imgs.length === 0);
     const singleMediaKind = imgs.length === 1 ? mediaKindForItem(imgs[0]) : isSmartVideoAssetNode(node)?'video':'';
     const body = nodeBodyHtml(node, layout);
+    const deliveryUrl=node.agentDeliveredUrl||(node.agentOwner&&smartNodeForComputation(node.agentOwner)?.assistantMessages?.findLast(m=>m.role==='delivery'&&m.node_id===node.id)?.url);
     const versionButton=node.drawerVersion?`<button type="button" class="reshoot-version-toggle" data-reshoot-version="${escapeAttr(node.id)}" aria-expanded="${!node.drawerFolded}">${escapeHtml(node.label)} · ${node.drawerFolded?'展开':node.drawerActive?'收起':'选中'}</button>`:'';
     if(node.drawerFolded)return `<div class="image-node reshoot-version-slot" data-id="${escapeAttr(node.id)}" style="left:${node.x}px;top:${node.y}px;width:${layout.width}px;height:38px">${versionButton}</div>`;
     return `<div class="image-node ${isEmpty ? 'empty-node' : ''} ${generationKind ? 'generation-node' : ''} ${recoveryOnly ? 'task-recovery-node' : ''} ${isGroup ? 'group-node' : ''} ${isHistory ? 'history-group-node' : ''} ${isPrompt ? 'prompt-smart-node' : ''} ${faceVerified ? 'face-verified' : ''} ${faceVerifying ? 'face-verifying' : ''} ${isNodeSelected(node.id) ? 'selected' : ''} ${smartSelection.nodeId===node.id?'active-node':''} ${(dragState?.groupIds?.includes(node.id) || dragState?.id === node.id) ? 'dragging' : ''} ${node.running || node.agentState==='running' ? 'node-running' : ''} ${isPending ? 'node-pending' : ''}" data-id="${escapeHtml(node.id)}" style="--node-layer:${smartSelection.layer(node.id)};left:${node.x || 0}px;top:${node.y || 0}px;width:${layout.width}px;height:${layout.height}px">
         ${versionButton}
+        ${deliveryUrl&&imgs.some(m=>m.url===deliveryUrl)?'<span class="assistant-delivered-badge" style="position:absolute;right:6px;bottom:6px;z-index:2;background:#16161a;padding:2px 6px;border-radius:5px;pointer-events:none">媒体已交付</span>':''}
         ${!isPrompt ? shadoxaiNodeCaption(node,singleMediaKind==='audio'?'audio':generationKind==='video'||singleMediaKind==='video'?'video':'image',node.localDepth?'视频生成节点-深度':generationKind?generationTitle:singleMediaKind==='video'?'视频节点':singleMediaKind==='audio'?'音频节点':'图像节点') : ''}
         ${isPrompt ? shadoxaiNodeCaption(node,'text','文本生成节点') : ''}
         ${smartNodeToolbarHtml(node)}
@@ -912,6 +914,14 @@ function centerViewportOnWorldPoint(point){
     applyViewport();
 }
 
+function assistantViewportCandidates(panel){
+    const canvasBounds=shell.getBoundingClientRect(),right=Math.min(canvasBounds.right,panel.getBoundingClientRect().left);
+    return nodes.filter(n=>{
+        if(n.hidden||n.label==='创作助手'||n.type==='smart-frame')return false;
+        const rect=document.querySelector('.image-node[data-id="'+CSS.escape(n.id)+'"]')?.getBoundingClientRect();
+        return rect&&rect.left<right&&rect.right>canvasBounds.left&&rect.top<canvasBounds.bottom&&rect.bottom>canvasBounds.top;
+    }).map(n=>n.id);
+}
 function fitAllNodesViewport(subset=null,pad=160){
     const bounds={...smartViewportBounds()};
     const assistant=subset&&document.getElementById('shadoxaiAssistantPanel');

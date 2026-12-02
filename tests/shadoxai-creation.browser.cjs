@@ -488,6 +488,7 @@ for(const outcome of ['text','empty','unavailable'])test('completed batch summar
         owner.agentFrame=frame.id;owner.assistantMessages=[];owner.agentDraft={state:'READY',goal:'生成主视觉',events:[],model:{model:'writer-model',providerId:'writer'}};
         CanvasDagRunner.quote=async()=>({prices:new Map([[image.id,10]]),total:10,frame,queue_order:[image.id]});
         CanvasDagRunner.run=async()=>{
+            window.summaryTestRuns=(window.summaryTestRuns||0)+1;
             image.images.push({url:'/output/watch.png',kind:'image',run:{canvasTaskId:'watch-task'}});
             frame.agentExecution={[image.id]:{task_id:'watch-task'}};image.agentState='succeeded';
         };
@@ -503,6 +504,9 @@ for(const outcome of ['text','empty','unavailable'])test('completed batch summar
         assert.equal(service.calls.length,1);assert.equal(service.calls[0].agent_plan,true);
         assert.match(service.calls[0].completed_summary,/本次新增 1 个产物/);
     }
+    const result=page.locator('[data-delivery]');await result.waitFor();
+    const beforeClick=service.calls.length;await result.click();assert.match(await page.locator('[data-agent-overlay]').textContent(),/媒体已交付/);assert.equal(service.calls.length,beforeClick);assert.equal(await page.evaluate(()=>window.summaryTestRuns),1);
+    if(outcome==='unavailable')await page.getByText('侧栏收尾异常（不影响已交付产物）',{exact:true}).waitFor();
     const saved=await page.evaluate(()=>({ids:nodes.map(n=>n.id),state:nodes.find(n=>n.agentDraft).agentDraft.state}));
     assert.deepEqual(saved,{ids:before,state:'COMPLETED'});
     assert.equal(await page.locator('[data-assistant-insert]').count(),0);assert.deepEqual(errors,[]);
@@ -694,4 +698,33 @@ test('update_node_prompt snaps to approved gateway duration stops',async t=>{
         return [notes,video.runSettings.videoDuration,video.promptDraftText];
     },'ModelC');
     assert.match(values[0][0],/7s 调整为 8s/);assert.deepEqual(values.slice(1),[8,'近景']);
+});
+
+test('explicit image scope survives navigation and previews both roles without changing the graph',async t=>{
+    const {page}=await setup(t);
+    await page.route('**/generation-preview*',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:8}}}));
+    const ids=await page.evaluate(()=>{
+        apiProviders.push({id:'img',has_key:true,image_models:['image-test']});
+        const owner=createPromptNode(0,0,{select:false});owner.label='创作助手';
+        const image=createNode(400,0,[],{generationKind:'image',select:false});image.agentOwner=owner.id;image.label='海岸';Object.assign(image.runSettings,{provider_id:'img',model:'image-test',count:1});
+        const ref=createNode(800,0,[{url:'/monster.png',kind:'image',name:'设定'}],{select:false});ref.label='怪兽设定';
+        const video=createNode(1200,0,[],{generationKind:'video',select:false});video.agentOwner=owner.id;
+        clearSelection();return [image.id,ref.id,video.id];
+    });
+    const service=await textService(page,[JSON.stringify([{tool:'update_node',args:{node_id:ids[0],prompt:'怪兽从海岸浮现'}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    for(const id of ids.slice(0,2)){await page.locator('[data-pick-scope]').click();await page.evaluate(id=>smartSelection.createdNode(id),id);await page.locator('[data-pick-scope]').click();}
+    await page.evaluate(id=>{smartSelection.createdNode(id);fitAllNodesViewport([nodes.find(n=>n.id===id)]);},ids[2]);
+    await page.locator('[data-assistant-input]').fill('先做这张图');await page.locator('[data-assistant-send]').click();
+    await page.locator('[data-view-plan]:visible').waitFor();const envelope=JSON.parse(service.calls[0].message);
+    assert.deepEqual(envelope.explicit_targets,[ids[0]]);assert.deepEqual(envelope.explicit_references,[ids[1]]);
+    await page.getByText('1 次生图 · 预计 8 积分',{exact:true}).waitFor();
+    const denied=await page.evaluate(id=>{
+        const owner=nodes.find(n=>n.agentDraft?.scope);
+        try{CanvasAgentTools.apply(owner,[{tool:'update_node',args:{node_id:id,prompt:'unexpected'}}],[],true);return false;}catch(e){return e.message.includes('超出');}
+    },ids[2]);assert.equal(denied,true);
+    await page.locator('[data-view-plan]').click();const overlay=await page.locator('[data-agent-overlay]').textContent();
+    for(const label of ['海岸','怪兽设定','将运行','仅引用','image_out → image_ref'])assert.ok(overlay.includes(label));
+    assert.equal(await page.evaluate(()=>canvas.connections.length),0);
+    await page.locator('[data-agent-cancel]').click();assert.equal(await page.locator('[data-agent-overlay]').count(),0);
 });
