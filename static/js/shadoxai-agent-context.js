@@ -191,5 +191,17 @@ const CanvasAgentContext=(()=>{
                 status:'WAITING_APPROVAL',retry_policy:'inspect_before_retry'};
         });
     }
-    return {bindCanvas,startRun,accepts,endRun,loadModels,modelSchema,references,read,message,baseline,baselineChange,matchesBaseline,same,steps,readers};
+    function resolveRewrite(scope,goal){
+        const request=goal.trim().replace(/^(?:请帮我|帮我|请)(?:直接)?/u,'');
+        const match=request.match(/^(?:直接)?(?:原位|就地)?(?:改写|修改|替换|更新)([^，。；：:]+)/u)
+            ||request.match(/^(?:把|将)([^，。；：:]+?)(?:的提示词|的内容)?(?:原位|就地)?(?:改为|改成|替换为|更新为)/u);
+        if(!match)return;
+        const selected=scope.reference.filter(id=>{
+            const n=nodes.find(node=>node.id===id);
+            return n?.label&&match[1].includes(n.label);
+        });
+        if(!selected.length&&scope.reference.length===1&&/^(?:这|该|所选|选中)/.test(match[1]))selected.push(scope.reference[0]);
+        if(selected.length===1){scope.reference=scope.reference.filter(id=>id!==selected[0]);scope.modify.push(selected[0]);}
+    }
+    return {resolveRewrite,bindCanvas,startRun,accepts,endRun,loadModels,modelSchema,references,read,message,baseline,baselineChange,matchesBaseline,same,steps,readers};
 })();

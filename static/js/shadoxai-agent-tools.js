@@ -95,7 +95,7 @@ const CanvasAgentTools=(()=>{
             const forward=reachable(batch.root_node_ids,'source_id','target_id'),back=reachable(batch.target_node_ids,'target_id','source_id');
             run.clear();
             for(const id of forward){
-                if(removed.has(id)||!back.has(id)||(draft.scope&&!draft.scope.modify.includes(id)))continue;
+                if(removed.has(id)||!back.has(id)||(draft.scope&&!modify.has(id)))continue;
                 const planned=calls.find(c=>c.tool==='create_node'&&c.args.temp_id===id),node=nodes.find(n=>n.id===id);
                 if(['image','video'].includes(planned?.args.type||node?.generationKind)&&(planned||affected.has(id)||node.agentState!=='succeeded'))run.add(id);
             }
@@ -177,10 +177,11 @@ const CanvasAgentTools=(()=>{
     }
     function checkScope(scope,calls){
         if(!scope)return;
-        const target=id=>scope.modify.includes(id),known=id=>target(id)||scope.reference.includes(id);
+        const derived=new Set(!scope.modify.length?calls.filter(c=>c.tool==='create_node'&&!nodes.some(n=>n.id===c.args.temp_id)).map(c=>c.args.temp_id):[]);
+        const target=id=>scope.modify.includes(id)||derived.has(id),known=id=>target(id)||scope.reference.includes(id);
         for(const {tool,args} of calls){
             if(Object.hasOwn(CanvasAgentContext.readers,tool)||tool==='answer_user')continue;
-            const ok=tool==='batch_run_subgraph'?[args.root_node_ids,args.target_node_ids].every(ids=>ids?.length&&ids.every(target)):
+            const ok=tool==='create_node'?derived.has(args.temp_id):tool==='batch_run_subgraph'?[args.root_node_ids,args.target_node_ids].every(ids=>ids?.length&&ids.every(target)):
                 ['connect_nodes','disconnect_nodes'].includes(tool)?known(args.source_id)&&target(args.target_id):
                 ['update_node','move_node'].includes(tool)&&target(args.node_id);
             if(!ok)throw Error('计划超出本轮显式选择范围，请重新规划');
@@ -356,7 +357,7 @@ const CanvasAgentTools=(()=>{
             Object.assign(n,{label:a.title,agentOwner:owner.id,agentRow:a.lane_row,agentCol:a.stage_col});
             const primary=members.find(m=>!m.agentVersionOf&&m.agentRow===a.lane_row&&m.agentCol===a.stage_col&&m.generationKind===a.type);
             if(primary)n.agentVersionOf=primary.id;
-            configure(n,a);created.push(n);objects.set(a.temp_id,n);sources.set(a.temp_id,n);
+            configure(n,a);if(owner.agentDraft?.scope)(owner.agentDraft.scope.derived||=[]).push(n.id);created.push(n);objects.set(a.temp_id,n);sources.set(a.temp_id,n);
         }
         for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
         placeNodes(box,members,created,edges,sources,objects,nodes);

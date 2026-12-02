@@ -10,7 +10,7 @@ const CanvasDagRunner=(()=>{
             return seen;
         }
         const from=reachable(owner.agentRange?.roots,'from','to'),to=reachable(owner.agentRange?.targets,'to','from');
-        return {items:all.filter(n=>from.has(n.id)&&to.has(n.id)&&n.generationKind&&(!owner.agentDraft?.scope||owner.agentDraft.scope.modify.includes(n.id))),edges,all};
+        return {items:all.filter(n=>from.has(n.id)&&to.has(n.id)&&n.generationKind&&(!owner.agentDraft?.scope||owner.agentDraft.scope.modify.includes(n.id)||owner.agentDraft.scope.derived?.includes(n.id))),edges,all};
     }
     async function progress(id,kind,notify,guard){
         const response=await MemberCanvasEdit.send('/api/canvas-'+kind+'-tasks/'+encodeURIComponent(id)+'?events=true',{cache:'no-store'});

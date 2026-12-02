@@ -720,6 +720,9 @@ test('explicit image scope survives navigation and previews both roles without c
         await page.locator('[data-pick-scope]').click();
         await page.locator('.image-node[data-id="'+id+'"] .node-body').click();
     }
+    assert.equal(await page.locator('.assistant-ref[data-role=reference]').count(),2);
+    await page.locator('.assistant-ref-toggle').first().click();
+    assert.equal(await page.locator('.assistant-ref[data-role=modify]').count(),1);
     assert.equal(await page.locator('[data-scope-tags] img').count(),1);
     await page.evaluate(id=>{smartSelection.createdNode(id);fitAllNodesViewport([nodes.find(n=>n.id===id)]);},ids[2]);
     await page.locator('[data-assistant-input]').fill('先做这张图');await page.locator('[data-assistant-send]').click();
@@ -779,4 +782,54 @@ test('reopening a delivered run restores only its existing summary receipt',asyn
     await page.getByText('已完成海岸镜头。',{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>{const d=nodes.find(n=>n.agentDraft).agentDraft;return [d.media_delivery_status,d.sidebar_summary_status];}),['delivered','succeeded']);
     assert.deepEqual(writes,[]);
+});
+
+test('mention picker filters prompt and media, attaches a deduplicated reference and consumes keyboard actions',async t=>{
+    const {page}=await setup(t);
+    await page.evaluate(()=>{
+        const n=createNode(400,0,[{url:'/monster.png',kind:'image',name:'设定图'}],{select:false});
+        n.label='海岸';n.runPrompt='雨夜海怪';
+    });
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    const field=page.locator('[data-assistant-input]'),menu=page.locator('#assistant-mention-options');
+    await field.fill('@海怪');
+    assert.equal(await menu.locator('[role=option] img').count(),1);
+    await field.press('ArrowDown');await field.press('Enter');
+    assert.equal(await field.inputValue(),'@海岸 ');
+    assert.equal(await page.locator('.assistant-ref[data-role=reference]').count(),1);
+    await field.press('Backspace');
+    assert.equal(await field.inputValue(),'');
+    assert.equal(await page.locator('.assistant-ref').count(),0);
+    await field.fill('参考 @海怪');await field.press('Enter');
+    await field.press('End');await field.pressSequentially('ok');
+    await page.locator('.assistant-ref-remove').click();
+    assert.equal(await field.inputValue(),'参考 ok');
+    assert.equal(await page.locator('.assistant-ref').count(),0);
+    await field.fill('@设定');await field.press('Tab');
+    assert.equal(await page.locator('.assistant-ref').count(),1);
+    await field.fill('@');await field.press('Escape');
+    assert.equal(await menu.isVisible(),false);
+    assert.equal(await field.isVisible(),true);
+    assert.equal(await page.locator('.shadoxai-assistant-user').count(),0);
+});
+
+test('reference-only planning may run a new derivative while the source stays read-only',async t=>{
+    const {page}=await setup(t);
+    const result=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false});
+        const ref=createNode(400,0,[{url:'/source.png',kind:'image'}],{select:false});
+        ref.label='海岸';owner.agentDraft={scope:{reference:[ref.id],modify:[]}};
+        const calls=[
+            {tool:'create_node',args:{temp_id:'new-shot',type:'image',title:'新画面',prompt:'潮水',lane_row:0,stage_col:1}},
+            {tool:'connect_nodes',args:{source_id:ref.id,source_port:'image_out',target_id:'new-shot',target_port:'image_ref'}},
+            {tool:'batch_run_subgraph',args:{root_node_ids:['new-shot'],target_node_ids:['new-shot']}}
+        ];
+        const preview=CanvasAgentTools.confirmation(owner.agentDraft,calls);
+        CanvasAgentTools.apply(owner,calls,[ref]);
+        const scope=structuredClone(owner.agentDraft.scope);CanvasAgentContext.resolveRewrite(scope,'把海岸的提示词改为日落');
+        return {preview:preview.run,run:CanvasDagRunner.graph(owner).items.map(n=>n.label),
+            untouched:!ref.agentOwner,explicitRewrite:scope.modify.includes(ref.id)};
+    });
+    assert.deepEqual(result,{preview:['new-shot'],run:['新画面'],untouched:true,explicitRewrite:true});
 });
