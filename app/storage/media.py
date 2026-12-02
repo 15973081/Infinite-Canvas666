@@ -522,7 +522,8 @@ def browser_url(asset, provider=False):
     path = f"/api/media/{asset['id']}/signed?workspace={quote(current_workspace(), safe='')}&expires={expires}&signature={signature(asset['id'], asset['object_version_id'], expires, member)}"
     if member:
         path += "&member=" + quote(member, safe="")
-    return os.getenv("PUBLIC_BASE_URL", "").rstrip("/") + path if provider else path
+    base = os.getenv("PUBLIC_MEDIA_BASE_URL") or os.getenv("PUBLIC_BASE_URL", "")
+    return base.rstrip("/") + path if provider else path
 
 
 def referenced_ids(value):

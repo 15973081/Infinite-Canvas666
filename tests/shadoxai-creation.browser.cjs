@@ -833,3 +833,27 @@ test('reference-only planning may run a new derivative while the source stays re
     });
     assert.deepEqual(result,{preview:['new-shot'],run:['新画面'],untouched:true,explicitRewrite:true});
 });
+
+test('episode review compiles two real inputs, spoken audio and missing slot diagnostics',async t=>{
+    const {page}=await setup(t);
+    const result=await page.evaluate(()=>{
+        const owner=createPromptNode(0,0,{select:false});owner.label='创作助手';
+        const refs=['球馆','老张'].map((name,i)=>{const n=createNode(i*400,600,[{name:name+'.png',kind:'image',url:'/assets/'+i+'.png'}],{select:false});n.label=name;return n;});
+        const args={type:'video',temp_id:'shot',title:'进场',prompt:'在@图片1的球馆里，@图片2说台词：“踢馆。”',lane_row:0,stage_col:1,
+            reference_slots:refs.map((n,i)=>({slot:'@图片'+(i+1),source_id:n.id,person:i===1}))};
+        const calls=[{tool:'create_node',args}];CanvasAgentTools.apply(owner,calls,refs);
+        const n=nodes.find(n=>n.label==='进场');smartSelection.createdNode(owner.id);render();
+        return {count:canvas.connections.filter(e=>e.to===n.id).length,audio:n.runSettings.videoGenerateAudio,missing:CanvasAgentTools.segmentReview(n).missing};
+    });
+    assert.deepEqual(result,{count:2,audio:true,missing:[]});
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    const review=page.locator('[data-review-rows]');const text=await review.textContent();
+    for(const value of ['进场','@图片1 → 球馆.png','@图片2 → 老张.png','未认证','认证素材','有声'])assert.ok(text.includes(value),text);
+    await page.evaluate(()=>{const original=CanvasDagRunner.quote;window.restoreReviewQuote=()=>{CanvasDagRunner.quote=original;};CanvasDagRunner.quote=async owner=>{
+        const items=CanvasDagRunner.graph(owner).items;return {prices:new Map(items.map(n=>[n.id,14])),total:14,queue_order:items.map(n=>n.id)};
+    };});
+    await page.locator('[data-estimate]').click();assert.match(await review.textContent(),/14 积分/);
+    await page.evaluate(()=>window.restoreReviewQuote());
+    const error=await page.evaluate(async()=>{const n=nodes.find(n=>n.label==='进场');n.promptDraftText+=' @视频1';try{await CanvasDagRunner.quote(nodes.find(o=>o.id===n.agentOwner))}catch(e){return e.message}});
+    assert.match(error,/@视频1/);
+});

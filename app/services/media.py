@@ -1702,10 +1702,16 @@ async def check_volcengine_avatar_task(asset_id: str, project_name: str = "defau
 def volcengine_public_asset_url(url: str) -> str:
     """火山 CreateAsset 要求 URL 公网可访问；本地文件需 PUBLIC_BASE_URL，否则返回 ERR:。"""
     text = str(url or "").strip()
-    if text.startswith("http://") or text.startswith("https://"):
-        return text
-    public = local_asset_public_url(text)
+    public = text if text.startswith(("http://", "https://")) else local_asset_public_url(text)
     if public:
+        import ipaddress
+        host = (urllib.parse.urlsplit(public).hostname or "").lower().rstrip(".")
+        try:
+            local = not ipaddress.ip_address(host).is_global
+        except ValueError:
+            local = not host or host == "localhost" or host.endswith(".localhost")
+        if local:
+            return "ERR:当前素材地址为本地或内网地址，请配置公网隧道域名 PUBLIC_MEDIA_BASE_URL 后再提交认证。"
         return public
     return "ERR:火山要求素材是公网可访问的 http/https URL；请检查存储桶素材及公网访问配置，未启用存储桶时需配置 PUBLIC_BASE_URL/PUBLIC_MEDIA_BASE_URL。"
 

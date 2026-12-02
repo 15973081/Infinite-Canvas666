@@ -48,6 +48,55 @@ const CanvasAgentTools=(()=>{
         }
         return notes;
     }
+    function compileReferences(calls){
+        const result=[...calls];
+        for(const {tool,args} of calls){
+            if(!['create_node','update_node'].includes(tool))continue;
+            const target=args.temp_id||args.node_id;
+            for(const ref of [...(args.reference_slots||[])].sort((a,b)=>Number(a.slot.match(/\d+$/)[0])-Number(b.slot.match(/\d+$/)[0]))){
+                const kind=ref.slot.startsWith('@视频')?'video':'image';
+                if(!result.some(c=>c.tool==='connect_nodes'&&c.args.source_id===ref.source_id&&c.args.target_id===target)&&
+                    !canvas.connections.some(e=>e.kind==='input'&&e.from===ref.source_id&&e.to===target))
+                    result.push({tool:'connect_nodes',args:{source_id:ref.source_id,target_id:target,source_port:kind+'_out',target_port:kind+'_ref'}});
+            }
+        }
+        return result;
+    }
+    function restoreDeclaredEdges(owner,items){
+        const repairs=[];
+        for(const n of items)for(const ref of n.agentReferenceSlots||[]){
+            if(!nodes.some(source=>source.id===ref.source_id)||canvas.connections.some(e=>e.kind==='input'&&e.from===ref.source_id&&e.to===n.id))continue;
+            const kind=ref.slot.startsWith('@视频')?'video':'image';
+            repairs.push({tool:'connect_nodes',args:{source_id:ref.source_id,target_id:n.id,source_port:kind+'_out',target_port:kind+'_ref'}});
+        }
+        if(!repairs.length)return;
+        const range=owner.agentRange,observation=owner.agentObservations;
+        apply(owner,repairs,CanvasAgentContext.references(owner),true);
+        apply(owner,repairs,CanvasAgentContext.references(owner));
+        owner.agentRange=range;owner.agentObservations=observation;scheduleSave();
+    }
+    function segmentReview(node,pending=new Set()){
+        const prompt=node.promptDraftText||node.runPrompt||'';
+        const tokens=[...new Set(prompt.match(/@(?:图片|视频)\d+/g)||[])];
+        const slots=node.agentReferenceSlots||[];
+        const edges=canvas.connections.filter(e=>e.kind==='input'&&e.to===node.id);
+        const media=ShadoxAIReshootReferences.plan(node).resources.filter(r=>['image','video'].includes(r.kind)&&edges.some(e=>e.from===r.nodeId));
+        const entries=media.map(r=>{
+            const source=nodes.find(n=>n.id===r.nodeId),slot='@'+r.alias;
+            const person=r.kind==='image'&&(slots.some(s=>s.source_id===r.nodeId&&s.person)||source?.subjectReference||r.media?.face_auth_status||
+                /人物|人脸|定妆|角色|面部/.test((prompt.split(slot)[1]||'').split(/[@。；]/)[0]?.slice(0,24)||''));
+            const ready=r.kind==='image'&&smartFaceAuthState(smartCurrentFaceAuthRef(r.media)).ready;
+            return {slot,name:r.media?.name||source?.label||r.name,id:r.nodeId,index:r.imageIndex||0,person,ready};
+        });
+        for(const e of edges){
+            const source=nodes.find(n=>n.id===e.from);
+            if(!pending.has(e.from)||source?.images?.length||!['image','video'].includes(source?.generationKind))continue;
+            const prefix=source.generationKind==='image'?'@图片':'@视频';
+            if(!entries.some(r=>r.id===source.id))entries.push({slot:prefix+(entries.filter(r=>r.slot.startsWith(prefix)).length+1),name:source.label+'（待交付）',id:source.id});
+        }
+        const missing=tokens.filter(slot=>!entries.some(r=>r.slot===slot&&slots.filter(s=>s.slot===slot).every(s=>s.source_id===r.id)));
+        return {entries,missing};
+    }
     function expandShots(calls){
         return calls.flatMap(call=>{
             if(call.tool==='update_node_prompt')return [{...call,tool:'update_node'}];
@@ -192,6 +241,7 @@ const CanvasAgentTools=(()=>{
         if(calls.some(c=>['branch_from_node','create_shot_pipeline','update_node_prompt'].includes(c.tool))){
             calls=expandShots(structuredClone(calls));normalizeVideos(calls);
         }
+        calls=compileReferences(calls);
         checkScope(owner.agentDraft?.scope,calls);
         const members=nodes.filter(n=>n.agentOwner===owner.id||(!n.agentOwner&&owner.agentDraft?.scope?.modify.includes(n.id))),objects=new Map(members.map(n=>[n.id,n]));
         const sources=new Map([...refs,...members].map(n=>[n.id,n]));
@@ -303,6 +353,21 @@ const CanvasAgentTools=(()=>{
             if(!previewOnly)owner.agentObservations={edges:duplicateEdges};
             return duplicateEdges;
         }
+        for(const a of [...creates,...updates]){
+            const target=a.temp_id||a.node_id;
+            const incoming=planned.filter(e=>e.kind==='input'&&e.to===target);
+            const tokens=new Set((a.prompt||'').match(/@(?:图片|视频)\d+/g)||[]);
+            for(const token of tokens){
+                const kind=token.startsWith('@图片')?'image':'video';
+                const bound=incoming.flatMap(e=>{
+                    const source=sources.get(e.from)||nodes.find(n=>n.id===e.from);
+                    if(!source)return [];
+                    const media=(source.images||[]).filter(m=>mediaKindForItem(m)===kind);
+                    return media.length?media.map(()=>source.id):!source.images?.length&&source.generationKind===kind?[source.id]:[];
+                });
+                if(Number(token.match(/\d+$/)[0])>bound.length)throw Error((a.title||objects.get(target)?.label||target)+' 缺少引用槽位 '+token);
+            }
+        }
         if(previewOnly)return;
         if(queries.length===calls.length){
             owner.agentObservations={queries};return;
@@ -333,6 +398,11 @@ const CanvasAgentTools=(()=>{
                 else{node.runPrompt=a.prompt;node.promptDraftText=a.prompt;node.promptDraftHtml=escapeHtml(a.prompt);if(node.nativePrompt?.schemaVersion===1)ShadoxAIReshootReferences.setPrompt(node,a.prompt);}
             }
             if(node.runSettings){
+                if(node.generationKind==='video'&&typeof a.params?.generate_audio==='boolean')node.runSettings.videoGenerateAudio=a.params.generate_audio;
+                else if(node.generationKind==='video'&&a.prompt){
+                    if(/静音|无声视频|关闭音轨/.test(a.prompt))node.runSettings.videoGenerateAudio=false;
+                    else if(/台词|对白|旁白|音效|环境音|环境声|配音|有声|声音[：:]|说[：:“]|心跳声|脚步声|碰撞声|\b(dialogue|voiceover|sound effects?|ambient sound)\b/i.test(a.prompt.replace(/无(?:台词|对白|旁白|音效)|没有(?:台词|对白)/g,'')))node.runSettings.videoGenerateAudio=true;
+                }
                 if(a.params?.duration)node.runSettings.videoDuration=a.params.duration;
                 if(a.params?.aspect_ratio){
                     const ratio=a.params.aspect_ratio;
@@ -359,6 +429,9 @@ const CanvasAgentTools=(()=>{
             if(primary)n.agentVersionOf=primary.id;
             configure(n,a);if(owner.agentDraft?.scope)(owner.agentDraft.scope.derived||=[]).push(n.id);created.push(n);objects.set(a.temp_id,n);sources.set(a.temp_id,n);
         }
+        for(const a of [...creates,...updates])if(a.reference_slots){
+            objects.get(a.temp_id||a.node_id).agentReferenceSlots=a.reference_slots.map(r=>({...r,source_id:sources.get(r.source_id)?.id||r.source_id}));
+        }
         for(const a of moves)Object.assign(objects.get(a.node_id),{x:a.x,y:a.y});
         placeNodes(box,members,created,edges,sources,objects,nodes);
         for(const a of updates)configure(objects.get(a.node_id),a);
@@ -379,6 +452,21 @@ const CanvasAgentTools=(()=>{
                     if(ShadoxAIVideoModes.lockedAspect(config))config.videoAspect='adaptive';
                 }else{config.videoReferenceMode='auto';config.videoUseFrameRoles=true;}
             }
+        }
+        for(const a of [...creates,...updates].filter(a=>a.reference_slots?.length)){
+            const node=objects.get(a.temp_id||a.node_id),ordered=[];
+            const resources=ShadoxAIReshootReferences.plan(node).resources;
+            for(const kind of ['image','video']){
+                const group=resources.filter(r=>r.kind===kind);
+                for(const ref of node.agentReferenceSlots){
+                    const i=group.findIndex(r=>r.nodeId===ref.source_id);
+                    if(i<0||!ref.slot.startsWith(kind==='image'?'@图片':'@视频'))continue;
+                    const slot=Number(ref.slot.match(/\d+$/)[0])-1;
+                    if(slot<group.length)group.splice(slot,0,group.splice(i,1)[0]);
+                }
+                ordered.push(...group.map(r=>smartMediaRefKey(r.media)));
+            }
+            node.mediaReferenceOrder=[...new Set([...ordered,...(node.mediaReferenceOrder||[])])];
         }
         const dirty=new Set([...detachedTargets,...updates.map(a=>objects.get(a.node_id).id),...edges.map(a=>objects.get(a.target_id).id)]);
         if(owner.agentDraft?.scope&&selection)for(const id of selection.target_node_ids)dirty.add(id);
@@ -416,5 +504,5 @@ const CanvasAgentTools=(()=>{
         owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
         return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
-    return {confirmation,captureReadback,readback,apply,describe,previewNodes,normalizeVideos,expandShots};
+    return {compileReferences,restoreDeclaredEdges,segmentReview,confirmation,captureReadback,readback,apply,describe,previewNodes,normalizeVideos,expandShots};
 })();

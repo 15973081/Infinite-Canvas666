@@ -9,7 +9,14 @@ class Arguments(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
 
+class ReferenceSlot(Arguments):
+    slot: Annotated[str, Field(pattern=r"^@(图片|视频)[1-9][0-9]*$")]
+    source_id: Annotated[str, Field(min_length=1)]
+    person: bool = False
+
+
 class Parameters(Arguments):
+    generate_audio: bool | None = None
     aspect_ratio: str | None = None
     duration: int | None = Field(default=None, gt=0)
 
@@ -40,9 +47,9 @@ REGISTRY = {
     'disconnect_nodes': ('移除现有分镜输入连线。', fields(source_id=(Name, ...),target_id=(Name, ...))),
     'move_node': ('移动当前工作流节点。', fields(node_id=(Name, ...), x=(float, ...), y=(float, ...))),
     'create_node': ('创建文本、图片生成或视频生成节点。', fields(temp_id=(Name, ...), type=(Literal['text','image','video'], ...),
-        title=(Name, ...), prompt=(Name, ...), lane_row=(Index, ...), stage_col=(Index, ...), provider_id=(Name | None, None), model_id=(Name | None, None), params=(Parameters | None, None))),
+        title=(Name, ...), prompt=(Name, ...), lane_row=(Index, ...), stage_col=(Index, ...), provider_id=(Name | None, None), model_id=(Name | None, None), reference_slots=(list[ReferenceSlot] | None, None), params=(Parameters | None, None))),
     'update_node': ('修改现有分镜的提示词或参数。', fields(node_id=(Name, ...), prompt=(str | None, None),
-        params=(Parameters | None, None), reset_status=(bool | None, None))),
+        reference_slots=(list[ReferenceSlot] | None, None), params=(Parameters | None, None), reset_status=(bool | None, None))),
     'connect_nodes': ('连接两个兼容的节点端口。', fields(source_id=(Name, ...), target_id=(Name, ...),
         source_port=(Literal['text_out','image_out','video_out'], ...), target_port=(Literal['prompt','image_ref','video_ref','start_frame','end_frame'], ...))),
     'batch_run_subgraph': ('安排从根到目标的生成任务，执行权限由用户决定。', fields(root_node_ids=(list[Name], ...),
@@ -53,7 +60,7 @@ REGISTRY = {
 # Both shot shortcuts compile into the same reviewed create/connect operations.
 shot_fields = dict(temp_id=(Name, ...), title=(Name, ...), prompt=(Name, ...),
                   lane_row=(Index, ...), stage_col=(Index, ...), provider_id=(Name | None, None),
-                  model_id=(Name | None, None), params=(Parameters | None, None),
+                  model_id=(Name | None, None), reference_slots=(list[ReferenceSlot] | None, None), params=(Parameters | None, None),
                   source_port=(Literal['image_out', 'video_out'] | None, None))
 REGISTRY.update({
     'create_shot_pipeline': ('创建单镜视频节点，可连接已有参考节点；运行仍需批次审批。', fields(**shot_fields, source_id=(Name | None, None))),

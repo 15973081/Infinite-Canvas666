@@ -168,3 +168,11 @@
 
 .reshoot-version-toggle {position:absolute;right:6px;top:6px;z-index:2;max-width:95%;border:1px solid #ffffff12;border-radius:6px;background:#16161a;color:#e4e4e7;cursor:pointer}
 .reshoot-version-slot .reshoot-version-toggle {inset:0;width:100%;max-width:100%;text-align:left;padding-inline:12px}
+
+.assistant-segment-review {margin-block:6px;padding:6px 8px;border:1px solid #ffffff0f;border-radius:8px;background:#16161a;font-size:11px}
+.assistant-segment-review summary {cursor:pointer}
+.assistant-segment-review [data-review-rows]>div {padding-block:5px;overflow-wrap:anywhere}
+.assistant-segment-review [data-review-rows]>div+div {border-top:1px solid #ffffff0d}
+.assistant-segment-review span {margin-inline:5px}
+.review-active {color:#6ee7b7}
+.review-risk {color:#fbbf24}

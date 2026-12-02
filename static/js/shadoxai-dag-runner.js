@@ -84,18 +84,24 @@ const CanvasDagRunner=(()=>{
         }
         if(rules.total_max_duration!=null&&total>rules.total_max_duration)throw Error(node.label+' 的参考视频总时长 '+total+'s 超过 '+rules.total_max_duration+'s');
     }
+    function requireSlots(node,pending){
+        const {missing}=CanvasAgentTools.segmentReview(node,pending);
+        if(missing.length)throw Error(node.label+' 缺少或错配引用槽位：'+missing.join('、'));
+    }
     async function quote(owner){
         await CanvasAgentContext.loadModels(true);
         const {items}=graph(owner),frame=nodes.find(n=>n.id===owner.agentFrame);
         if(!frame)throw Error('需要包含生成节点的分镜分组');
         await reconcile(frame,items);
         if(!items.length&&owner.agentRange?.targets?.length)throw Error('生成范围内没有可执行节点，请检查根节点到目标节点的连线');
+        CanvasAgentTools.restoreDeclaredEdges(owner,items.filter(n=>n.agentState!=='succeeded'));
         const prices=new Map();
         if(items.some(n=>smartPendingTasks(n).length))throw Error('分镜中有待核对的原任务，请先在生成结果中确认');
         const internal=new Set(items.filter(n=>n.agentState!=='succeeded').map(n=>n.id));
         const inputs=new Map(items.map(n=>[n.id,approvedInputs(n,internal)]));
         for(const n of items){
             if(n.agentState==='succeeded')continue;
+            requireSlots(n,internal);
             await validateVideoInputs(n);
             const upstreamPending=n.generationKind==='video'&&canvas.connections.some(edge=>edge.to===n.id&&items.some(src=>src.id===edge.from&&src.generationKind==='image'&&src.agentState!=='succeeded'));
             if(upstreamPending){
@@ -127,6 +133,8 @@ const CanvasDagRunner=(()=>{
     async function run(owner,estimate,valid,changed,token){
         if(active.has(owner))throw Error('分镜正在执行');
         const {items,edges,all}=graph(owner),waiting=new Set(items.filter(n=>n.agentState!=='succeeded'));
+        CanvasAgentTools.restoreDeclaredEdges(owner,[...waiting]);
+        for(const node of waiting)requireSlots(node,estimate.internal);
         const running=new Map();active.add(owner);
         function state(n,value,message=''){n.agentState=value;n.agentError=message;refreshSmartNodes([n.id]);scheduleSave();changed();}
         let admission=Promise.resolve();
@@ -154,6 +162,7 @@ const CanvasDagRunner=(()=>{
             if(apiProviders.some(p=>p.billing_authority==='server'))await CanvasAgentContext.loadModels(true);
             if(!valid()||!editGuard.valid())return;
             await validateVideoInputs(n);
+            requireSlots(n);
             checkInputs(n);state(n,'running');record(n,'WAITING_TOOL');
             const snap=await ShadoxAIBatchExecution.preview(estimate.frame,[n.id]);
             if(!valid()||!editGuard.valid()){if(editGuard.valid())state(n,'ready');return;}
