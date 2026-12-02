@@ -134,3 +134,35 @@ def test_get_asset_receives_selected_provider_and_project(monkeypatch):
     rpc=AsyncMock(return_value={"Status":"Active"}); monkeypatch.setattr(media,"volcengine_ark_asset_call",rpc)
     assert asyncio.run(media.ensure_volcengine_asset_active("asset://verified","project-b",provider))=="asset://verified"
     rpc.assert_awaited_once_with(client,"GetAsset",{"Id":"verified","ProjectName":"project-b"},provider=provider)
+
+def test_cached_avatar_requires_matching_content_and_project(monkeypatch):
+    from app.storage import media as storage
+    original = registered()
+    copy = {"url": "/assets/new-episode.png", "kind": "image"}
+    monkeypatch.setattr(assets, "postgres_enabled", lambda: True)
+    monkeypatch.setattr(storage, "get_assets", lambda urls, **kwargs: {url: {"sha256": "same"} for url in urls})
+    cached = assets.active_avatar_by_content(library(original), copy, {"id": "volcengine"}, "project-a")
+    assert cached["content_sha256"] == "same" and cached["asset_id"] == "verified"
+    assert not assets.active_avatar_by_content(library(original), copy, {"id": "volcengine"}, "project-b")
+    monkeypatch.setattr(storage, "get_assets", lambda urls, **kwargs: {url: {"sha256": url} for url in urls})
+    assert not assets.active_avatar_by_content(library(original), copy, {"id": "volcengine"}, "project-a")
+
+def test_review_failure_retains_supplier_evidence(monkeypatch):
+    raw = {"Code":"InputImageSensitiveContentDetected.PolicyViolation","Message":"Image rejected. Request ID: req-123"}
+    monkeypatch.setattr(media,"volcengine_ark_asset_call",AsyncMock(return_value={"Status":"Failed","Error":raw}))
+    result=asyncio.run(media.check_volcengine_avatar_task("asset-42"))
+    assert result["status"]=="Failed" and result["provider_error"]["asset_id"]=="asset-42"
+    assert result["provider_error"]["request_id"]=="req-123" and raw["Code"] in result["detail"]
+
+
+def test_rpc_failure_retains_stage_code_and_request_id(monkeypatch):
+    import httpx
+    monkeypatch.setattr(media,"volcengine_access_key_value",lambda _: "test")
+    monkeypatch.setattr(media,"volcengine_secret_key_value",lambda _: "test")
+    client=Mock()
+    client.post=AsyncMock(return_value=httpx.Response(400,json={"ResponseMetadata":{"RequestId":"req-456",
+        "Error":{"Code":"InvalidParameter.DownloadFailed","Message":"Download failed"}}}))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(media.volcengine_ark_asset_call(client,"CreateAsset",{}))
+    assert exc.value.detail["request_id"]=="req-456" and exc.value.detail["action"]=="CreateAsset"
+    assert exc.value.detail["code"]=="InvalidParameter.DownloadFailed"

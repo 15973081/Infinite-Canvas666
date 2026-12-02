@@ -73,7 +73,7 @@ const CanvasAgentContext=(()=>{
                 tasks:smartPendingTasks(n).map(t=>({id:t.taskId,kind:t.kind,paused:t.paused}))};
         });
         return {canvas_id:canvas.id,revision:canvas.revision,workspace_id:window.CanvasSession?.context?.workspace?.id,
-            index:nodes.map(n=>[n.id,n.type,n.label||n.title,(n.text||n.promptDraftText||'').slice(0,100)]),nodes:detail,
+            index:nodes.map(n=>[n.id,n.type,n.label||n.title,(n.text||n.promptDraftText||'').slice(0,100),...(n.images||[]).filter(m=>m.visualMeta&&m.visualMeta.source_url===m.url).map(m=>({assetCategory:m.visualMeta.assetCategory,hasHumanFace:m.visualMeta.hasHumanFace,description:m.visualMeta.description}))]),nodes:detail,
             edges:(canvas.connections||[]).filter(e=>ids.has(e.to)&&ids.has(e.from)),models};
     }
     function message(owner,goal){
@@ -161,13 +161,13 @@ const CanvasAgentContext=(()=>{
         get_canvas(owner){const {canvas_id,revision,workspace_id,index}=read(owner);return {canvas_id,revision,workspace_id,index};},
         get_node_detail(owner,args){
             const node=nodes.find(n=>n.id===args.node_id);if(!node)throw Error('当前画布没有该节点');
-            return {...CanvasAgentTools.describe(node),position:nodeRect(node),tasks:smartPendingTasks(node).map(t=>t.taskId)};
+            return {...CanvasAgentTools.describe(node),visualMeta:node.images?.length===1&&node.visualMeta?.source_url===node.images[0]?.url?node.visualMeta:undefined,position:nodeRect(node),tasks:smartPendingTasks(node).map(t=>t.taskId)};
         },
         inspect_node_result(owner,args){return this.get_node_detail(owner,args);},
-        list_assets(){return nodes.flatMap(n=>(n.images||[]).map((m,index)=>({node_id:n.id,title:n.label||n.title,lane_row:n.agentRow,index,name:m.name,kind:mediaKindForItem(m)})));},
+        list_assets(){return nodes.flatMap(n=>(n.images||[]).map((m,index)=>({node_id:n.id,title:n.label||n.title,lane_row:n.agentRow,index,name:m.name,kind:mediaKindForItem(m),visualMeta:m.visualMeta?.source_url===m.url?m.visualMeta:undefined})));},
         get_asset_metadata(owner,args){
             const node=nodes.find(n=>n.id===args.node_id),item=node?.images?.[args.index];if(!item)throw Error('当前节点没有指定的资产');
-            const {name,url,width,height,duration}=item;return {name,url,width,height,duration,kind:mediaKindForItem(item)};
+            const {name,url,width,height,duration}=item;return {name,url,width,height,duration,kind:mediaKindForItem(item),visualMeta:item.visualMeta?.source_url===url?item.visualMeta:undefined};
         },
         get_generation_result(owner,args){const {state,media,error}=this.get_node_detail(owner,args);return {state,media,error};},
         list_models(owner){return read(owner).models;},

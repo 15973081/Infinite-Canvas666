@@ -34,6 +34,31 @@ def asset_registration_provider(provider_id):
     return provider
 
 
+def active_avatar_by_content(lib, target, provider, project):
+    """Reuse a workspace registration for identical immutable image bytes."""
+    if not postgres_enabled() or target.get("kind", "image") != "image":
+        return None
+    from app.storage.media import get_assets
+    candidates = []
+    for library in lib.get("libraries", []):
+        for category in library.get("categories", []):
+            for item in category.get("items", []):
+                reg = (item.get("registrations") or {}).get("volcengine") or {}
+                if (reg.get("status") == "Active" and reg.get("asset_uri") and
+                        reg.get("provider_id") == provider["id"] and reg.get("project_name") == project):
+                    candidates.append((item, reg))
+    if not candidates:
+        return None
+    refs = {item["url"] for item, _ in candidates} | {target["url"]}
+    assets = get_assets(refs, ready=False)
+    digest = (assets.get(target["url"]) or {}).get("sha256")
+    if digest:
+        for item, reg in candidates:
+            if (assets.get(item["url"]) or {}).get("sha256") == digest and not (assets.get(item["url"]) or {}).get("deleted_at"):
+                return {**reg, "content_sha256": digest}
+    return None
+
+
 async def save_avatar_registration_state(library_id: str, item_id: str, platform: str, values: dict, preserve_cancelled: bool = False):
     async with avatar_status_lock:
         lib = load_asset_library()
@@ -533,6 +558,11 @@ async def register_asset_library_avatar(item_id: str, payload: AssetAvatarRegist
     existing_status = str(existing_reg.get("status") or "")
     if existing_status == "Active" or (existing_status == "Processing" and existing_reg.get("task_id")):
         return {"library": lib, "item": target_item, "skipped": True, "status": existing_status}
+    if platform == "volcengine":
+        cached = active_avatar_by_content(lib, target_item, provider, project_name)
+        if cached:
+            lib, item = await save_avatar_registration_state(payload.library_id, item_id, platform, cached)
+            return {"library": lib, "item": item, "status": "Active", "cached": True}
     job_key = avatar_registration_key(payload.library_id, item_id, platform)
     running_task = avatar_registration_tasks.get(job_key)
     if running_task and not running_task.done():
@@ -593,7 +623,8 @@ async def register_asset_library_avatar(item_id: str, payload: AssetAvatarRegist
     except Exception as exc:
         detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
         await save_avatar_registration_state(payload.library_id, item_id, platform, {
-            "status": "Failed", "detail": str(detail or "认证提交失败"),
+            "status": "Failed", "detail": detail.get("message") if isinstance(detail, dict) else str(detail or "认证提交失败"),
+            "provider_error": detail if isinstance(detail, dict) else None,
         }, preserve_cancelled=True)
         raise
     finally:
@@ -812,9 +843,15 @@ async def check_asset_library_avatar(item_id: str, payload: AssetAvatarRegisterR
             return {"library": latest_lib, "item": latest_item}
         latest_reg["status"] = result["status"]
         latest_reg["detail"] = result.get("detail") or ""
+        latest_reg["provider_error"] = result.get("provider_error")
         if result["status"] == "Active" and result.get("asset_uri"):
             latest_reg["asset_uri"] = result["asset_uri"]
             latest_reg["asset_id"] = result["asset_uri"].replace("asset://", "")
+            if platform == "volcengine" and postgres_enabled():
+                from app.storage.media import get_asset
+                digest = (get_asset(latest_item.get("url")) or {}).get("sha256")
+                if digest:
+                    latest_reg["content_sha256"] = digest
         else:
             latest_reg["asset_uri"] = ""
         latest_regs[platform] = latest_reg

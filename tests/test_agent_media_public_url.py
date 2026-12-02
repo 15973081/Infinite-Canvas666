@@ -33,3 +33,10 @@ def test_planner_accepts_ordered_person_reference_slots():
         "params": {"generate_audio": True},
     })
     assert args.reference_slots[0].person and args.params.generate_audio
+
+def test_durable_vision_resolves_member_media_to_pixels(monkeypatch):
+    from app.services import media
+    monkeypatch.setattr(media, "postgres_enabled", lambda: True)
+    monkeypatch.setattr(media, "bucket_reference_url", lambda *args, **kwargs: "")
+    monkeypatch.setattr(media, "reference_to_data_url", lambda ref, max_size: "data:image/jpeg;base64,test")
+    assert media.media_reference_to_url("/api/media/test/content", 1024).startswith("data:image/jpeg;")

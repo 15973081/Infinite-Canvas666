@@ -53,7 +53,10 @@
                     if(typeof task.result?.text!=='string' || !task.result.text)throw new Error('回复内容待核对，请检查任务记录。');
                     return task;
                 }
-                if(['failed','cancelled','needs_review'].includes(task.status))throw new Error('对话任务未完成，请在管理平台核对原任务；不会自动重新生成。');
+                if(['failed','cancelled','needs_review'].includes(task.status)){
+                    const reason=task.error||task.error_message;
+                    throw Object.assign(new Error((typeof reason==='string'?reason:reason?.message)||'对话任务未完成，请核对原任务。'),{taskStatus:task.status,taskId});
+                }
                 await sleep(1000,signal);
             }
             throw new Error('已停止等待，任务仍保留在服务器，请稍后查看生成结果。');

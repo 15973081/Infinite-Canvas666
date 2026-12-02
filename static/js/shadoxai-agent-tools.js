@@ -83,10 +83,11 @@ const CanvasAgentTools=(()=>{
         const media=ShadoxAIReshootReferences.plan(node).resources.filter(r=>['image','video'].includes(r.kind)&&edges.some(e=>e.from===r.nodeId));
         const entries=media.map(r=>{
             const source=nodes.find(n=>n.id===r.nodeId),slot='@'+r.alias;
-            const person=r.kind==='image'&&(slots.some(s=>s.source_id===r.nodeId&&s.person)||source?.subjectReference||r.media?.face_auth_status||
-                /人物|人脸|定妆|角色|面部/.test((prompt.split(slot)[1]||'').split(/[@。；]/)[0]?.slice(0,24)||''));
+            const image=source?.images?.[r.imageIndex||0],visual=image?.visualMeta?.source_url===image?.url?image?.visualMeta:null;
+            const person=r.kind==='image'&&(visual?visual.hasHumanFace:(slots.some(s=>s.source_id===r.nodeId&&s.person)||source?.subjectReference||r.media?.face_auth_status||
+                /人物|人脸|定妆|角色|面部/.test((prompt.split(slot)[1]||'').split(/[@。；]/)[0]?.slice(0,24)||'')));
             const ready=r.kind==='image'&&smartFaceAuthState(smartCurrentFaceAuthRef(r.media)).ready;
-            return {slot,name:r.media?.name||source?.label||r.name,id:r.nodeId,index:r.imageIndex||0,person,ready};
+            return {slot,name:r.media?.name||source?.label||r.name,id:r.nodeId,index:r.imageIndex||0,person,ready,visual};
         });
         for(const e of edges){
             const source=nodes.find(n=>n.id===e.from);

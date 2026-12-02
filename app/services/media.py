@@ -776,7 +776,7 @@ def media_reference_to_url(value, max_image_size=None):
     public = bucket_reference_url(value, max_image_size=max_image_size)
     if public:
         return public
-    if value.startswith("/output/") or value.startswith("/assets/"):
+    if value.startswith(("/output/", "/assets/")) or (postgres_enabled() and value.startswith("/api/media/")):
         return reference_to_data_url({"url": value}, max_size=max_image_size)
     return value
 
@@ -1617,6 +1617,19 @@ def volcengine_sign_v4_headers(ak: str, sk: str, action: str, body_str: str,
         "Authorization": authorization,
     }
 
+def ark_asset_failure(action, error, request_id="", asset_id=""):
+    code = str(error.get("Code") or error.get("CodeN") or "")
+    reason = str(error.get("Message") or "")
+    if not request_id:
+        match = re.search(r"Request ID:\s*([\w.-]+)", reason, re.I)
+        request_id = match.group(1) if match else ""
+    message = " ".join(part for part in (f"火山 {action} 失败：", code, reason or "供应商未提供详细原因") if part)
+    if request_id and str(request_id) not in message:
+        message += f"（Request ID: {request_id}）"
+    return {"provider": "volcengine", "action": action, "code": code, "reason": reason,
+            "request_id": str(request_id), "asset_id": asset_id, "message": message}
+
+
 async def volcengine_ark_asset_call(client, action: str, body: Dict[str, Any], provider=None) -> Dict[str, Any]:
     """调用一次火山 Ark Assets OpenAPI，返回 Result 内容；出错抛 HTTPException。"""
     provider_id = str((provider or {}).get("id") or "volcengine")
@@ -1627,7 +1640,11 @@ async def volcengine_ark_asset_call(client, action: str, body: Dict[str, Any], p
     body_str = json.dumps(body, ensure_ascii=False)
     headers = volcengine_sign_v4_headers(ak, sk, action, body_str)
     url = f"https://{VOLCENGINE_ARK_ASSET_HOST}/?Action={urllib.parse.quote(action, safe='')}&Version={urllib.parse.quote(VOLCENGINE_ARK_ASSET_VERSION, safe='')}"
-    resp = await client.post(url, headers=headers, content=body_str.encode("utf-8"), timeout=120)
+    try:
+        resp = await client.post(url, headers=headers, content=body_str.encode("utf-8"), timeout=120)
+    except httpx.RequestError as exc:
+        raise HTTPException(502, detail=ark_asset_failure(action, {"Code": type(exc).__name__,
+            "Message": "连接供应商超时" if isinstance(exc, httpx.TimeoutException) else "无法连接供应商"}, asset_id=body.get("Id", ""))) from exc
     try:
         payload = resp.json()
     except Exception:
@@ -1635,9 +1652,7 @@ async def volcengine_ark_asset_call(client, action: str, body: Dict[str, Any], p
     meta = payload.get("ResponseMetadata") if isinstance(payload, dict) else None
     if isinstance(meta, dict) and isinstance(meta.get("Error"), dict):
         err = meta["Error"]
-        code = err.get("Code") or err.get("CodeN") or ""
-        msg = err.get("Message") or ""
-        raise HTTPException(status_code=502, detail=f"火山 {action} 失败：{code} {msg}".strip())
+        raise HTTPException(status_code=502, detail=ark_asset_failure(action, err, meta.get("RequestId") or "", body.get("Id", "")))
     if resp.status_code not in (200, 201):
         raise HTTPException(status_code=502, detail=f"火山 {action} 失败（{resp.status_code}）：{resp.text[:300]}")
     result = payload.get("Result") if isinstance(payload, dict) and isinstance(payload.get("Result"), dict) else None
@@ -1696,7 +1711,8 @@ async def check_volcengine_avatar_task(asset_id: str, project_name: str = "defau
     if status == "Active":
         return {"status": "Active", "asset_uri": f"asset://{asset_id}", "detail": ""}
     if status == "Failed":
-        return {"status": "Failed", "asset_uri": "", "detail": "火山素材处理失败，无法用于推理。"}
+        error = ark_asset_failure("GetAsset", info.get("Error") or {}, asset_id=asset_id)
+        return {"status": "Failed", "asset_uri": "", "detail": error["message"], "provider_error": error}
     return {"status": "Processing", "asset_uri": "", "detail": "火山素材处理中"}
 
 def volcengine_public_asset_url(url: str) -> str:

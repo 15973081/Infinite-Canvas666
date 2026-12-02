@@ -132,7 +132,7 @@ function openShadoxAIAssistant(){
     };
     if(!window.CanvasOverlays.panel(panel,close))return;
     panel.innerHTML=`<header><strong>创作助手</strong><button type="button" data-assistant-close aria-label="关闭创作助手"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></header>
-        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式"><button type="button" data-chat-mode aria-pressed="true">对话模式</button><button type="button" data-agent-mode aria-pressed="false">Agent 出片模式</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label></div>
+        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式"><button type="button" data-chat-mode aria-pressed="true">对话模式</button><button type="button" data-agent-mode aria-pressed="false">Agent 出片模式</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label><label data-vision-label hidden><input type="checkbox" data-auto-vision checked> 自动识图</label></div>
         <section class="assistant-plan" data-agent-card hidden><div data-plan-list></div><output data-plan-cost></output><details class="assistant-segment-review"><summary>分段核对清单</summary><div data-review-rows></div></details><button type="button" data-estimate>预估积分</button><button type="button" data-run disabled>确认执行生成</button><button type="button" data-pause hidden>暂停后续任务</button><button type="button" data-run-cancel>取消后续任务</button><button type="button" data-agent-continue hidden>根据结果继续规划</button></section>
         <section class="assistant-plan" data-agent-preview hidden><strong data-agent-goal></strong><ol></ol><button type="button" data-agent-apply>应用画布修改</button><button type="button" data-agent-cancel>取消计划</button></section>
         <div class="assistant-config">${shadoxaiTextModelControls()}</div>
@@ -735,6 +735,31 @@ function openShadoxAIAssistant(){
         }catch(e){if(active!==r)return;finish(r,'执行失败','error',e.cause?.message||e.message);if(canWrite()&&owner.agentDraft===draft&&draft.state!=='PLANNING'){draft.error={phase:'apply',message:e.message};scheduleSave();}notice.textContent=e.cause?.message||e.message;}
         finally{finish(r,'完成','done');apply.disabled=false;}
     };
+    async function analyzeImages(selection,primary,r,valid){
+        if(!panel.querySelector('[data-auto-vision]').checked)return;
+        const candidates=shadoxaiChatProviders().flatMap(provider=>(provider.chat_models||[]).filter(model=>{
+            const policy=provider.model_policies?.['chat:'+model],caps=provider.capabilities?.[model]||{};
+            return policy?.enabled!==false&&policy?.visible!==false&&(Array.isArray(caps.input_modalities)?caps.input_modalities.includes('image'):
+                model==='deepseek-flash'||/vision|(?:^|[-_])vl(?:$|[-_])/i.test(model));
+        }).map(model=>({model,providerId:provider.id,preferred:[provider.workspace_defaults?.vision,provider.workspace_defaults?.chat].includes(model)})));
+        const route=candidates.find(m=>m.model===primary.model&&m.providerId===primary.providerId)||candidates.find(m=>m.preferred)||candidates[0];
+        const sources=selection?nodes.filter(n=>selection.modify.includes(n.id)||selection.reference.includes(n.id)):nodes.slice();
+        for(const source of sources)for(const image of source.images||[]){
+            if(mediaKindForItem(image)!=='image'||!image.url||image.visualMeta?.source_url===image.url)continue;
+            if(!route){phase('未配置视觉模型，按素材索引规划…');return;}
+            const url=image.url,index=source.images.indexOf(image);
+            phase('正在识图 · '+(source.label||image.name||'图片'));
+            await runShadoxAITextTask(source,{...route,images:[url],agentPlan:true,message:'观察这张图片的像素，提取资产类别、是否有人脸以及中文内容描述。',
+                systemPrompt:'只调用 answer_user，text 为 JSON 对象。assetCategory 取 character、scene、prop、storyboard_frame 之一；hasHumanFace 为布尔值，只判断画面中是否有清晰可见的人脸；description 是一句中文画面描述。不识别人物身份。'},
+                meta=>{const current=source.images[index];current.visualMeta={...meta,source_url:url};if(source.images.length===1)source.visualMeta=current.visualMeta;},
+                ()=>active===r&&valid()&&source.images[index]?.url===url,text=>{
+                    const calls=JSON.parse(text),reply=calls.find(c=>c.tool==='answer_user')?.args?.text||'';
+                    const m=JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));
+                    if(!['character','scene','prop','storyboard_frame'].includes(m.assetCategory)||typeof m.hasHumanFace!=='boolean'||typeof m.description!=='string'||!m.description.trim())throw Error('识图结果缺少有效分类、人脸标记或描述');
+                    return {assetCategory:m.assetCategory,hasHumanFace:m.hasHumanFace,description:m.description.slice(0,240)};
+                },optionsFor(r));
+        }
+    }
     function drawReview(){
         const root=card.querySelector('[data-review-rows]');
         const items=CanvasDagRunner.graph(owner).items.filter(n=>n.agentState!=='succeeded');
@@ -747,6 +772,7 @@ function openShadoxAIAssistant(){
             for(const ref of entries){
                 const line=document.createElement('div');
                 line.textContent=ref.slot+' → '+ref.name;
+                if(ref.visual){const label=document.createElement('span');label.textContent=({character:'人物',scene:'场景',prop:'道具',storyboard_frame:'分镜画面'})[ref.visual.assetCategory]+(ref.visual.hasHumanFace?' · 含人脸':'');line.append(label);}
                 if(ref.ready||ref.person){
                     const badge=document.createElement('span');
                     badge.className=ref.ready?'review-active':'review-risk';
@@ -852,14 +878,73 @@ function openShadoxAIAssistant(){
         if(next&&!owner)owner=nodes.find(n=>['PLANNING','WAITING_APPROVAL','PAUSED','RUNNING'].includes(n.agentDraft?.state));
         if(next&&owner){owner=storyboardOwner()||owner;draw();}
         panel.querySelector('[data-scope-controls]').hidden=!next;agentMode=next;mode.setAttribute('aria-pressed',String(next));chatMode.setAttribute('aria-pressed',String(!next));
-        panel.querySelector('[data-auto-label]').hidden=!next;drawPlan();if(next)void recoverSummary(owner?.agentDraft);
+        panel.querySelector('[data-vision-label]').hidden=!next;panel.querySelector('[data-auto-label]').hidden=!next;drawPlan();if(next)void recoverSummary(owner?.agentDraft);
     }
     mode.onclick=()=>changeMode(true);chatMode.onclick=()=>changeMode(false);
+    async function authenticateFaces(target,valid){
+        const segments=CanvasDagRunner.graph(target).items.filter(n=>n.agentState!=='succeeded'&&n.runSettings?.videoProvider==='volcengine'&&/seedance|c-dance/i.test(n.runSettings.videoModel||''));
+        for(const segment of segments)for(const ref of CanvasAgentTools.segmentReview(segment).entries){
+            if(!ref.visual?.hasHumanFace||ref.ready)continue;
+            try{await registerFaceAsset(ref,valid);}
+            catch(error){
+                if(valid()){
+                    target.agentObservations={...target.agentObservations,last_call_failure:{
+                        stage:'asset_verification',node_id:ref.id,image_index:ref.index,name:ref.name,status:error.authStatus||'call_failed',
+                        message:error.message,http_status:error.httpStatus,provider_error:error.providerError}};
+                    scheduleSave();
+                }
+                throw error;
+            }
+        }
+    }
+    function isAssetVerificationRequest(text){
+        if(/^\/(?:素材认证|查询素材认证)(?:\s|$)/u.test(text))return true;
+        const clauses=text.split(/[，。；、\n]/u);
+        const requestsAuth=clauses.some(c=>/(?:提交|申请|做|进行|完成|过|执行).*(?:人脸|人物|素材).*(?:认证|验证)/u.test(c)&&!/(?:不要|不需要|别|无需|是否|怎么|如何|为什么)/u.test(c));
+        return requestsAuth&&!clauses.some(c=>/(?:生成|制作|重拍).*(?:视频|图片|短片)/u.test(c)&&!/(?:不要|无需|不生成|别)/u.test(c));
+    }
+    async function registerFaceAsset(ref,valid,queryOnly=false){
+        const source=nodes.find(n=>n.id===ref.id),image=source?.images?.[ref.index];
+        const current=()=>valid()&&nodes.includes(source)&&source.images[ref.index]?.url===image.url&&source.images[ref.index]?.visualMeta?.source_url===image.url;
+        if(!current())throw Error('人物参考已变化，请重新预估');
+        if(smartFaceAuthState(image).ready)return 'Active（已认证）';
+        const provider=apiProviders.find(p=>p.id==='volcengine');
+        if(!CanvasAssetAuth.registrationReady(provider))throw Error('请先配置火山引擎素材认证 AK/SK');
+        cost.textContent='正在核对人物认证 · '+ref.name;
+        await loadAssetLibrary();
+        const libraries=assetLibraries(),linked=smartAssetItemLocation(image.asset_item_id);
+        const library=libraries.find(l=>l.id===linked?.libraryId)||libraries.find(l=>!l.readonly&&l.categories?.some(c=>!c.readonly&&['image','media'].includes(c.type||'image')));
+        const category=library?.categories.find(c=>c.id===linked?.categoryId)||library?.categories.find(c=>!c.readonly&&['image','media'].includes(c.type||'image'));
+        if(!category)throw Error('请先创建可编辑的图片素材分组');
+        if(!current())throw Error('人物参考已变化，请重新预估');
+        if(queryOnly&&!linked?.item?.registrations?.volcengine?.task_id)throw Error('没有可查询的认证任务');
+        const {item,libraryId}=queryOnly?linked:await ensureSmartImageAsset(source,ref.index,{libraryId:library.id,categoryId:category.id});
+        let action=queryOnly?'avatar-status':'register-avatar';
+        for(let i=0;i<101;i++){
+            if(!current())throw Error('认证等待已结束，请重新预估');
+            const data=await smartAvatarRequest('/api/asset-library/items/'+encodeURIComponent(item.id)+'/'+action,libraryId,provider.id);
+            if(!current())throw Error('人物参考已变化，请重新预估');
+            setAssetLibraryFromResponse(data);
+            const reg=data.item?.registrations?.volcengine;
+            if(reg?.status==='Active'){
+                const live=source.images[ref.index];live.asset_item_id=item.id;live.asset_library_id=libraryId;live.asset_uris=smartAuthenticatedUris(data.item);live.face_auth_status='Active';
+                if(!smartFaceAuthState(live,provider).ready)throw Error('人物认证引用与当前供应商不匹配');
+                refreshSmartNodes([source.id]);scheduleSave();return 'Active';
+            }
+            if(reg?.status==='Failed'||reg?.status==='Cancelled'){
+                const live=source.images[ref.index];live.face_auth_status=reg.status;live.asset_uris={};
+                refreshSmartNodes([source.id]);scheduleSave();throw Object.assign(Error(reg.detail||'认证未通过'),{providerError:reg.provider_error,assetId:reg.task_id,authStatus:reg.status});
+            }
+            if(i===100)throw Error(ref.name+' 仍在审核，请稍后重新预估');
+            action='avatar-status';await new Promise(resolve=>setTimeout(resolve,3000));
+        }
+    }
     async function price(){
         if(owner?.agentDraft?.state==='CANCELLED')throw Error('此计划已取消，请重新规划');
         if(pricing)throw Error('正在更新报价');
         pricing=true;estimate.disabled=true;quotation=null;run.disabled=true;cost.textContent='正在预估…';
         try{
+            const target=owner;await authenticateFaces(target,()=>owner===target&&canWrite()&&panel.isConnected);
             quotation=await CanvasDagRunner.quote(owner);
             owner.agentObservations={...owner.agentObservations,batch:{batch_id:quotation.batch_id,queue_order:quotation.queue_order,estimated_credits:quotation.total}};
             scheduleSave();cost.textContent='预计 '+quotation.total+' 积分';run.disabled=!quotation.prices.size;
@@ -1019,7 +1104,7 @@ function openShadoxAIAssistant(){
                 owner=scope?nodes.find(n=>n.label==='创作助手'&&!scope.reference.includes(n.id)):selectedNode();
                 if(!owner){const point=viewportCenter();owner=createPromptNode(point.x,point.y,{select:false});owner.label='创作助手';}
             }
-            if(agentMode&&(pricing||CanvasDagRunner.busy(owner)||owner.agentDraft?.state==='PLANNING'))throw Error('请先查询或取消当前任务');
+            if(agentMode&&(pricing||CanvasDagRunner.busy(owner)||(owner.agentDraft?.state==='PLANNING'&&!isAssetVerificationRequest(input))))throw Error('请先查询或取消当前任务');
             const history=owner.assistantMessages||[];
             owner.assistantMessages=[...history,{role:'user',content:input}];
             r=runtime('正在理解指令与读取画布…');scheduleSave();
@@ -1030,7 +1115,33 @@ function openShadoxAIAssistant(){
             if(agentMode){
                 mode.disabled=true;quotation=null;run.disabled=true;
                 await CanvasAgentContext.loadModels(true);if(!valid())throw Error('画布编辑状态已变化');
-                if(owner.agentDraft?.state==='PLANNING')throw Error('已有待确认的规划任务，请先查询或取消原计划');
+                if(owner.agentDraft?.state==='PLANNING'&&!isAssetVerificationRequest(input))throw Error('已有待确认的规划任务，请先查询或取消原计划');
+                await analyzeImages(scope,model,r,valid);
+                if(isAssetVerificationRequest(input)){
+                    const report=[],failures=[];
+                    const selected=scope?[...scope.modify,...scope.reference]:null;
+                    const current=()=>active===r&&!r.controller.signal.aborted&&valid()&&CanvasAgentContext.accepts(r.binding);
+                    for(const source of nodes.filter(n=>!selected||selected.includes(n.id))){
+                        for(const [index,image] of (source.images||[]).entries()){
+                            if(mediaKindForItem(image)!=='image'||(scope?.media?.[source.id]&&scope.media[source.id].url!==image.url))continue;
+                            const name=(source.label||source.id)+(source.images.length>1?' #'+(index+1):'');
+                            if(!image.visualMeta||image.visualMeta.source_url!==image.url){report.push(name+'：缺少识图结果');continue;}
+                            if(!image.visualMeta.hasHumanFace){report.push(name+'：无人脸，跳过');continue;}
+                            phase('火山引擎素材认证 · '+name);
+                            try{report.push(name+'：'+await registerFaceAsset({id:source.id,index,name},current,input.startsWith('/查询素材认证')));}
+                            catch(error){if(!current())throw error;
+                                failures.push({node_id:source.id,image_index:index,name,status:error.authStatus||'call_failed',message:error.message,
+                                    asset_id:error.assetId||error.providerError?.asset_id,http_status:error.httpStatus,provider_error:error.providerError});
+                                report.push(name+'：'+error.message);}
+                        }
+                    }
+                    if(!current())return;
+                    owner.agentObservations={...owner.agentObservations,asset_verification:{run_id:r.binding.run_id,results:report,failures}};
+                    owner.assistantMessages.push({role:'assistant',agentReply:true,content:report.join('\n')||'没有可认证的图片'});
+                    field.value='';status.textContent='';draw();scheduleSave();
+                    if(failures.length)finish(r,'认证结束 · '+failures.length+' 项未通过或调用失败','error',failures.map(f=>f.name+'：'+f.message).join('\n'));
+                    return;
+                }
                 const draft={id:'canvas_llm_'+crypto.randomUUID().replace(/-/g,''),state:'PLANNING',goal:input,model,round:1,events:[{state:'CREATED',at:Date.now()},{state:'PLANNING',at:Date.now()}]};
                 draft.run_id=r.binding.run_id;draft.conversation_id=owner.id;draft.canvas_id=r.binding.canvas_id;draft.scope=scope;draft.viewportCandidates=viewportCandidates;
                 if(locked)draft.targetId=locked.id;
@@ -1049,6 +1160,8 @@ function openShadoxAIAssistant(){
             if(agentMode&&owner?.agentDraft?.state==='PLANNING'&&(error.rejected||r?.tools.length)){
                 owner.agentDraft.state='FAILED';scheduleSave();
             }
+            if(r&&agentMode&&canWrite())owner.agentObservations={...owner.agentObservations,last_call_failure:{run_id:r.binding.run_id,task_id:error.taskId,
+                status:error.taskStatus||'call_failed',message:error.cause?.message||error.message}};
             if(r)finish(r,'请求失败','error',error.cause?.message||error.message);
             drawPlan();status.textContent=error.cause?.message||error.message||'创作助手请求失败';
         }

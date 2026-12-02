@@ -857,3 +857,25 @@ test('episode review compiles two real inputs, spoken audio and missing slot dia
     const error=await page.evaluate(async()=>{const n=nodes.find(n=>n.label==='进场');n.promptDraftText+=' @视频1';try{await CanvasDagRunner.quote(nodes.find(o=>o.id===n.agentOwner))}catch(e){return e.message}});
     assert.match(error,/@视频1/);
 });
+test('Agent routes uncached images to vision and reuses pixel descriptions in subsequent plans',async t=>{
+    const {page}=await setup(t);
+    const face={assetCategory:'character',hasHumanFace:true,description:'穿黑衣的人物'},scene={assetCategory:'scene',hasHumanFace:false,description:'有台球桌的房间'};
+    const reply=v=>JSON.stringify([{tool:'answer_user',args:{text:typeof v==='string'?v:JSON.stringify(v)}}]);
+    const service=await textService(page,[reply(face),reply(scene),reply('已识图'),reply('缓存已读')]);
+    await page.evaluate(()=>{
+        apiProviders.push({id:'visual',has_key:true,chat_models:['custom-vision'],capabilities:{'custom-vision':{input_modalities:['text','image']}}});
+        for(const [i,title] of ['甲','乙'].entries()){
+            const n=createNode(i*400,0,[{kind:'image',url:'/input-'+i+'.png',name:title}],{select:false});n.label=title;
+        }
+        clearSelection();
+    });
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    for(const text of ['描述画布素材','再描述一次']){
+        await page.locator('[data-assistant-input]').fill(text);await page.locator('[data-assistant-send]').click();
+        await page.waitForFunction(()=>!document.querySelector('[data-assistant-input]').value);
+    }
+    assert.deepEqual(service.calls.map(c=>c.model),['custom-vision','custom-vision','writer-model','writer-model']);
+    assert.deepEqual(service.calls.slice(0,2).map(c=>c.images.length),[1,1]);
+    const meta=await page.evaluate(()=>nodes.filter(n=>['甲','乙'].includes(n.label)).map(n=>n.visualMeta));
+    assert.deepEqual(meta.map(m=>m.hasHumanFace),[true,false]);assert.ok(service.calls[2].message.includes('有台球桌的房间'));
+});

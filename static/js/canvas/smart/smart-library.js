@@ -647,7 +647,12 @@ function quickSmartAvatarProvider(){
 async function smartAvatarRequest(path, libraryId, providerId){
     const request = async () => {
         const response = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({library_id:libraryId, provider_id:providerId})});
-        if(!response.ok) throw new Error(await responseErrorMessage(response, '素材认证失败'));
+        if(!response.ok){
+            const error=new Error(await responseErrorMessage(response.clone(), '素材认证失败'));
+            const body=await response.json().catch(()=>null);
+            if(body?.detail?.provider)error.providerError=body.detail;
+            error.httpStatus=response.status;throw error;
+        }
         return response.json();
     };
     // Guard only the library snapshot; the caller still processes the item receipt.

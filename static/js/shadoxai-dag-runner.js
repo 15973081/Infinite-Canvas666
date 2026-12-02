@@ -85,7 +85,10 @@ const CanvasDagRunner=(()=>{
         if(rules.total_max_duration!=null&&total>rules.total_max_duration)throw Error(node.label+' 的参考视频总时长 '+total+'s 超过 '+rules.total_max_duration+'s');
     }
     function requireSlots(node,pending){
-        const {missing}=CanvasAgentTools.segmentReview(node,pending);
+        const {entries,missing}=CanvasAgentTools.segmentReview(node,pending);
+        if(node.runSettings?.videoProvider==='volcengine'&&/seedance|c-dance/i.test(node.runSettings.videoModel||'')){
+            const face=entries.find(r=>r.visual?.hasHumanFace&&!r.ready);if(face)throw Error(face.name+' 尚未通过人物素材认证，请重新预估');
+        }
         if(missing.length)throw Error(node.label+' 缺少或错配引用槽位：'+missing.join('、'));
     }
     async function quote(owner){
