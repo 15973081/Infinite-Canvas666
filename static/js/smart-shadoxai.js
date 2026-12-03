@@ -190,9 +190,30 @@ function bindSmartStudioNode(el,node){
     });
 }
 
+function openAssistantSequence(owner,scope){
+    const ids=scope?[...scope.modify,...scope.reference]:null;
+    let sources=ids?ids.map(id=>nodes.find(n=>n.id===id)):nodes.filter(n=>n.agentOwner===owner.id&&n.generationKind==='video');
+    sources=sources.filter(n=>n&&n.images?.some(item=>mediaKindForItem(item)==='video'));
+    if(!sources.length)throw Error('请从画布选择要顺序拼接的已交付视频。');
+    if(sources.some(n=>n.images.filter(item=>mediaKindForItem(item)==='video').length!==1))
+        throw Error('镜头含多个视频版本，请先将需要的版本放到独立视频节点。');
+    if(!ids)sources.sort((a,b)=>(a.agentRow??Infinity)-(b.agentRow??Infinity)||String(a.label).localeCompare(String(b.label),'zh',{numeric:true}));
+    const ordered=sources.map(n=>n.id);
+    let editor=nodes.find(n=>n.type==='smart-editor'&&n.sequenceOwner===owner.id&&JSON.stringify(n.inputNodeIds)===JSON.stringify(ordered));
+    if(!editor){
+        const x=Math.max(...sources.map(n=>n.x+(n.w||320)))+360;
+        editor=createSmartStudioNode('editor',{x,y:sources[0].y+150},{select:false});
+        editor.sequenceOwner=owner.id;editor.title='剪辑台 · 顺序拼接';
+        for(const source of sources)connectInputNode(source.id,editor.id);
+        render();scheduleSave();
+    }
+    return openSmartStudio(editor.id).then(()=>sources.length);
+}
+
 function smartStudioResources(owner, all=false){
     const incoming = new Set((canvas.connections || []).filter(edge=>edge.to===owner.id || edge.target===owner.id).map(edge=>edge.from || edge.source));
-    return nodes.filter(node=>node!==owner && (all || incoming.has(node.id))).flatMap(node=>(node.images || []).map((item,index)=>({
+    const sources=!all&&owner.sequenceOwner?[...incoming].map(id=>nodes.find(n=>n.id===id)).filter(Boolean):nodes;
+    return sources.filter(node=>node!==owner && (all || incoming.has(node.id))).flatMap(node=>(node.images || []).map((item,index)=>({
         id:node.id+':'+index,name:item.name || node.title || '素材',
         kind:node.type==='smart-model'?'model':mediaKindForItem(item),url:displayMediaUrl(item),previewUrl:shadoxaiMediaPoster(item)
     }))).filter(item=>['image','video','audio','model'].includes(item.kind));

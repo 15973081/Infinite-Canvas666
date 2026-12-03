@@ -15,6 +15,12 @@ function bindShadoxAITextModels(root){
         root.querySelector('[data-creation-model]').innerHTML=models.map(model=>`<option value="${escapeAttr(model)}">${escapeHtml(model)}</option>`).join('');
     });
 }
+function assistantSequenceIntent(input){
+    const text=input.trim();
+    if(/(?:不要|不用|取消|别)(?:再|去)?(?:拼接|合并|剪辑)|[?？]|怎么|如何|能否|能不能/.test(text))return false;
+    return /^(?:编辑一下|打开剪辑台|进入剪辑台)[。！! ]*$/.test(text)||
+        /剪辑拼贴到一起|拼接|顺着拼|顺片|拼成一个|合并成(?:一条|一个)(?:视频|文件|成片)/.test(text);
+}
 function shadoxaiTextModelValue(root){
     const providerId=root.querySelector('[data-creation-provider]')?.value,model=root.querySelector('[data-creation-model]')?.value;
     if(!shadoxaiChatProviders().some(provider=>provider.id===providerId&&provider.chat_models.includes(model)))throw new Error('请选择已配置的文本供应商和模型');
@@ -157,7 +163,7 @@ function openShadoxAIAssistant(){
     const messages=panel.querySelector('.shadoxai-assistant-messages');
     const statusLine=panel.querySelector('footer [role=status]');
     function syncSend(){
-        send.disabled=!active&&(busy||!field.value.trim()||!shadoxaiChatProviders().some(p=>p.id===provider.value&&p.chat_models.includes(modelSelect.value)));
+        send.disabled=!active&&(busy||!field.value.trim()||(!(agentMode&&assistantSequenceIntent(field.value))&&!shadoxaiChatProviders().some(p=>p.id===provider.value&&p.chat_models.includes(modelSelect.value))));
         for(const control of panel.querySelectorAll('[data-scope-controls] button'))control.disabled=!!active||busy;
         send.classList.toggle('is-running',!!active);
         send.innerHTML=CanvasAgentTrace.icon(active?'stop':'send',active?12:14)+(active?'停止':'发送');
@@ -1109,7 +1115,9 @@ function openShadoxAIAssistant(){
         const valid=()=>(!r||r.seq===requestSeq)&&panel.isConnected&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch;
         try{
             if(!valid())throw new Error('编辑资格已变化，请重新打开助手');
-            const input=panel.querySelector('[data-assistant-input]').value.trim(),model=shadoxaiTextModelValue(panel);
+            const input=panel.querySelector('[data-assistant-input]').value.trim();
+            const sequence=agentMode&&assistantSequenceIntent(input);
+            const model=sequence?null:shadoxaiTextModelValue(panel);
             if(!input)throw new Error('请先填写创作要求');
             const imageOnly=/(?:先|只).*(?:图片|画面|生图)/.test(input);
             const content=imageOnly?(owner?.agentDraft?.contentGoal||owner?.assistantMessages?.filter(m=>m.role==='user').at(-1)?.content):input;
@@ -1148,10 +1156,16 @@ function openShadoxAIAssistant(){
                 owner=scope?nodes.find(n=>n.label==='创作助手'&&!scope.reference.includes(n.id)):selectedNode();
                 if(!owner){const point=viewportCenter();owner=createPromptNode(point.x,point.y,{select:false});owner.label='创作助手';}
             }
-            if(agentMode&&(pricing||CanvasDagRunner.busy(owner)||(owner.agentDraft?.state==='PLANNING'&&!isAssetVerificationRequest(input))))throw Error('请先查询或取消当前任务');
+            if(agentMode&&(pricing||CanvasDagRunner.busy(owner)||(owner.agentDraft?.state==='PLANNING'&&!sequence&&!isAssetVerificationRequest(input))))throw Error('请先查询或取消当前任务');
             const history=owner.assistantMessages||[];
             owner.assistantMessages=[...history,{role:'user',content:input}];
             r=runtime('正在理解指令与读取画布…');scheduleSave();
+            if(sequence){
+                const count=await openAssistantSequence(owner,scope);
+                if(!valid())return;
+                owner.assistantMessages.push({role:'assistant',agentReply:true,content:'剪辑台已打开，使用 '+count+' 段原视频。可预览时间线，再点「导出到画布」保存整片。'});
+                field.value='';status.textContent='';draw();scheduleSave();return;
+            }
             const references=()=>[owner,...nodes.filter(node=>(window.ShadoxAITags?ShadoxAITags.ids(node).length:node.pinned)&&node!==owner)];
             const signature=()=>JSON.stringify(references().map(node=>({id:node.id,text:node.text||'',prompt:node.promptDraftText||'',images:(node.images||[]).map(mediaItemForStorage)})));
             const pinned=references(),snapshot=signature();
