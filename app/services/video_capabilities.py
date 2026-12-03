@@ -40,6 +40,7 @@ class VideoInputs(ContractFields):
 
 class Capability(ContractFields):
     output_duration: OutputDuration | None = None
+    duration_max_by_resolution: dict[str, int] | None = None
     input_video_rules: VideoInputs | None = None
     aspect_ratios: list[str] | None = None
     edit_input_min_duration: float | None = Field(None, gt=0)

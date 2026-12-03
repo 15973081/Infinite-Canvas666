@@ -1,4 +1,9 @@
 {
+  "api-dfe9075f": {
+    "wan-3.0": "GRSAI_WAN_3_0",
+    "minimax-h3": "GRSAI_MINIMAX_H3",
+    "agnes-video-2.5": "GRSAI_AGNES_VIDEO_2_5"
+  },
   "volcengine": {
     "doubao-seedance-2-5-260628": {"default": "PIXDANCE_2_5", "draft": "PIXDANCE_2_5_DRAFT"},
     "doubao-seedance-2-0-260128": "PIXDANCE_2",

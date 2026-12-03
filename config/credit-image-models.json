@@ -1,5 +1,8 @@
 {
   "api-dfe9075f": {
+    "gpt-image-2.6": "GRSAI_GPT_IMAGE_2_6",
+    "gpt-image-2.6-sunburst": "GRSAI_GPT_IMAGE_2_6_SUNBURST",
+    "gpt-image-2.6-flare": "GRSAI_GPT_IMAGE_2_6_FLARE",
     "gpt-image-2.5": "GPT_IMAGE_2_5_FLARE",
     "gpt-image-2.5-sunburst": "GPT_IMAGE_2_5_SUNBURST",
     "gpt-image-2": "GPT_IMAGE_2",

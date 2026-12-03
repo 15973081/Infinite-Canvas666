@@ -379,7 +379,7 @@ function isVolcengineSeedance25VideoNode(node){
 }
 
 function videoNodeDurationRange(node){
-    return window.VideoDurationPolicy.bounds(apiProviders.find(p=>p.id===resolveVideoProviderId(node.apiProvider||'comfly')),node.model);
+    return window.VideoDurationPolicy.bounds(apiProviders.find(p=>p.id===resolveVideoProviderId(node.apiProvider||'comfly')),node.model,undefined,node.resolution);
 }
 
 function normalizeVideoNodeSelection(node){

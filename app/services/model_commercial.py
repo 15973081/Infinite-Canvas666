@@ -143,7 +143,7 @@ def enforce(provider, kind, request):
     if output:
         if request.get('duration') == -1 and spec.get('supports_auto_duration'):
             return
-        rule = {**rule, 'duration_min':output['min'], 'duration_max':output['max'], 'allowed_durations':output.get('allowed')}
+        rule = {**rule, 'duration_min':output['min'], 'duration_max':min(output['max'], (spec.get('duration_max_by_resolution') or {}).get(specification(kind, request), output['max'])), 'allowed_durations':output.get('allowed')}
     if kind == 'video' and rule.get('allowed_durations') and request.get('duration') not in rule['allowed_durations']:
         raise HTTPException(400, '视频时长不在模型允许的档位中')
     if kind == 'video' and 'duration_min' in rule:

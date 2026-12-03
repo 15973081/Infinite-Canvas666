@@ -1,9 +1,9 @@
 /* Shared duration policy; provider-specific limits belong to their adapters. */
 (function(root){
     const apimart=typeof module==='object'&&module.exports ? require('./apimart-video-policy.js') : root.ApimartVideoPolicy;
-    function bounds(provider,model,defaults={min:1,max:60,auto:false}){
+    function bounds(provider,model,defaults={min:1,max:60,auto:false},resolution){
         const contract=provider?.capabilities?.[model],output=contract?.output_duration;
-        if(output)return {...output,configured:true,auto:contract.supports_auto_duration===true};
+        if(output)return {...output,max:Math.min(output.max,contract.duration_max_by_resolution?.[String(resolution).toLowerCase()]??output.max),configured:true,auto:contract.supports_auto_duration===true};
         // Older manual composer configurations can carry administrator range restrictions.
         const rule=provider?.model_policies?.['video:'+model];
         const configured=Number.isSafeInteger(rule?.duration_min)&&Number.isSafeInteger(rule?.duration_max);

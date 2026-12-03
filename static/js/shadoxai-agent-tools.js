@@ -30,7 +30,8 @@ const CanvasAgentTools=(()=>{
             if(!choice)continue;
             let wanted=args.params?.duration;
             if(requested&&oneShot)wanted=Number(requested[1]);
-            const output=c=>c.provider.capabilities?.[c.model]?.output_duration;
+            const output=c=>c.provider.capabilities?.[c.model]?.output_duration &&
+                VideoDurationPolicy.bounds(c.provider,c.model,undefined,args.params?.resolution||config?.videoResolution);
             const fits=c=>{
                 const spec=output(c);
                 return spec&&spec.min<=wanted&&wanted<=spec.max&&(!spec.allowed||spec.allowed.includes(wanted));

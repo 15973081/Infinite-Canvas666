@@ -18,7 +18,9 @@ DEFAULTS = Path(__file__).resolve().parents[2] / 'config' / 'credit-policy-defau
 LIMIT = 1_000_000_000
 MODE = 'active'
 MEDIA_RULE_CODES = {'SEEDANCE_1_0_PRO', 'SEEDANCE_1_0_LITE', 'MEDIAKIT_VIDEO_UPSCALE',
-                    'MEDIAKIT_SMART_ERASE', 'MEDIAKIT_SMART_ERASE_PRO', 'MEDIAKIT_VIDEO_UNDERSTAND'}
+                    'MEDIAKIT_SMART_ERASE', 'MEDIAKIT_SMART_ERASE_PRO', 'MEDIAKIT_VIDEO_UNDERSTAND',
+                    'GRSAI_WAN_3_0', 'GRSAI_MINIMAX_H3', 'GRSAI_AGNES_VIDEO_2_5',
+                    'GRSAI_GPT_IMAGE_2_6', 'GRSAI_GPT_IMAGE_2_6_SUNBURST', 'GRSAI_GPT_IMAGE_2_6_FLARE'}
 
 
 def defaults():

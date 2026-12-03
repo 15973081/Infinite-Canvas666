@@ -274,7 +274,7 @@ function isSeedance20VideoModel(model=settings.videoModel){
 }
 
 function smartVideoDurationRange(value=settings){
-    return window.VideoDurationPolicy.bounds((apiProviders||[]).find(p=>p.id===(value.videoProvider||'comfly')),value.videoModel);
+    return window.VideoDurationPolicy.bounds((apiProviders||[]).find(p=>p.id===(value.videoProvider||'comfly')),value.videoModel,undefined,value.videoResolution);
 }
 
 function smartVideoResolutions(value=settings){
@@ -2106,7 +2106,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,inputBin
             ...(runSettings.videoDraft?{draft:true,resolution:'480p'}:{})
         };
         if(runSettings.videoDraft&&!SeedanceDrafts.supported((apiProviders||[]).find(p=>p.id===runSettings.videoProvider),runSettings.videoModel))throw Error('当前模型或厂商不支持样片模式，请关闭样片模式或重新选择模型');
-        if(runSettings.videoOutputFormat&&!options.draftSource)payload.output_format=runSettings.videoOutputFormat;
+        if(targetPlatform==='volcengine'&&isSeedance25VideoModel(runSettings.videoModel)&&runSettings.videoOutputFormat&&!options.draftSource)payload.output_format=runSettings.videoOutputFormat;
         if(options.preview)return payload;
         if(inputBinding){payload.canvas_target=await inputBinding.prepare();inputBinding.beginSubmission();}
         const taskId = options.taskId || uid('canvas_vid');

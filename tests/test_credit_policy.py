@@ -5,8 +5,8 @@ from app.services.credit_policy import defaults, normalize, topup_quote, model_q
 
 def test_imported_rules_are_complete_and_valid():
     config = normalize(defaults())
-    assert len(config['rules']) == 84
-    assert len({r['modelCode'] for r in config['rules']}) == 84
+    assert len(config['rules']) == 90
+    assert len({r['modelCode'] for r in config['rules']}) == 90
 
 
 @pytest.mark.parametrize('amount,base,gift,total', [

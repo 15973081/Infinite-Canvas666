@@ -48,7 +48,7 @@ def test_image_quote_snapshot_keeps_rule_and_activity_time_for_partial_success()
 
 def test_image_mapping_is_explicit_and_invalid_rules_or_specs_reject():
     mapping = image_credits.bindings()
-    assert set(mapping['api-dfe9075f']) == set(PRICES)
+    assert set(mapping['api-dfe9075f']) == set(PRICES) | {'gpt-image-2.6', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'}
     assert 'api-dfe9075f-copy' not in mapping and 'nano-banana-2' not in mapping['api-dfe9075f']
     request = {'provider_id':'api-dfe9075f','model':'gpt-image-2'}
     for changes in [{'size':'unsupported'}, {'quality':'unsupported'}]:

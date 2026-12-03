@@ -29,6 +29,15 @@ def prepare_quote(config, request, *, input_metadata=(), now=None):
         raise HTTPException(400, {'code': 'credit_media_rule_unavailable', 'model_code': code})
     videos = [v for v in request.get('videos', []) if v]
     input_seconds = sum(item['seconds'] or 0 for item in input_metadata)
+    if code.startswith('GRSAI_'):
+        from app.providers.registry import get_api_provider_exact
+        from app.services.model_commercial import enforce
+        provider = get_api_provider_exact(request['provider_id'])
+        enforce(provider, 'video', request)
+        limits = provider['capabilities'][request['model']].get('input_video_rules') or {}
+        maximum = limits.get('total_max_duration')
+        if maximum is not None and input_seconds > maximum:
+            raise HTTPException(400, f'参考视频合计 {input_seconds} 秒，模型上限为 {maximum} 秒')
     tool = request.get('provider_id') == 'mediakit'
     understand = tool and request['model'] == 'video-understand-router'
     automatic = False
@@ -101,6 +110,16 @@ def review(conn, row, reason, message, actual=None):
         (reason, message, Jsonb(metadata), row['id'])).fetchone()
 
 
+def settlement_duration(snapshot, result):
+    if str(snapshot['rule']['modelCode']).startswith('GRSAI_'):
+        usage = (result.get('raw') or {}).get('usage') or {}
+        billed = usage.get('duration')
+        if type(billed) in (int, float) and 0 < billed <= 86400:
+            return billed
+        return None
+    return video_duration.output_seconds(result)
+
+
 def settle(conn, row):
     if row['kind'] not in {'video', 'llm'} or row['status'] not in {'succeeded','failed','cancelled'}:
         return row
@@ -119,7 +138,7 @@ def settle(conn, row):
     else:
         if not result.get('videos'):
             return review(conn, row, 'credit_output_missing', '任务缺少已落盘视频，等待人工核查。')
-        duration = video_duration.output_seconds(result)
+        duration = settlement_duration(snapshot, result)
         if duration is None:
             return review(conn, row, 'credit_output_duration_missing', '视频结果已保留，但无法核验输出时长；积分保持冻结。')
         info = result.get('video_info') or {}

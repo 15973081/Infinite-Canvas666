@@ -1627,7 +1627,7 @@ function setDynamicSetting(key, value){
         settings.videoAspect = 'adaptive';
         if(settings.videoTaskMode === 'edit') settings.videoDuration = -1;
     }
-    if(['videoDuration','videoModel','videoProvider','videoTaskMode'].includes(key)) settings.videoDuration=window.VideoDurationPolicy.clamp(settings.videoDuration,smartVideoDurationRange());
+    if(['videoDuration','videoModel','videoProvider','videoTaskMode','videoResolution'].includes(key)) settings.videoDuration=window.VideoDurationPolicy.clamp(settings.videoDuration,smartVideoDurationRange());
     if(key === 'videoMultimodal' && settings.videoMultimodal) settings.videoUseFrameRoles = false;
     if(key === 'videoUseFrameRoles' && settings.videoUseFrameRoles) settings.videoMultimodal = false;
     if(key === 'comfyMode') applyRecentSmartSettingsForCurrentMode();

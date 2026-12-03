@@ -379,6 +379,40 @@ def provider_supports_avatar(provider) -> bool:
 IMAGE_TASK_SUCCESS_STATUSES = {"SUCCESS", "SUCCESSFUL", "SUCCEED", "SUCCEEDED", "COMPLETED", "COMPLETE", "DONE", "FINISHED", "OK", "READY"}
 IMAGE_TASK_FAILED_STATUSES = {"FAILURE", "FAILED", "FAIL", "ERROR", "ERRORED", "CANCELED", "CANCELLED", "TIMEOUT", "REJECTED", "EXPIRED"}
 
+def is_grsai_provider(provider):
+    return urllib.parse.urlsplit((provider or {}).get("base_url") or "").hostname in {"grsaiapi.com", "grsai.dakka.com.cn"}
+
+
+async def fetch_grsai_result(client, provider, task_id):
+    response = await client.get(video_api_root(provider) + "/v1/api/result",
+                                params={"id": task_id}, headers=api_headers(provider=provider))
+    if response.status_code == 404:
+        raise polling_error({"error_code": "HTTP_404"}, task_id,
+                            "GrsAI 未找到该任务。请核对任务 ID；终态结果仅可在生成结束后两小时内查询。",
+                            response.headers)
+    if response.status_code not in (200, 400):
+        response.raise_for_status()
+    raw = response.json()
+    if not isinstance(raw, dict) or raw.get("id") != task_id:
+        response.raise_for_status()
+        raise HTTPException(502, "GrsAI 查询结果的任务 ID 不匹配")
+    status = raw.get("status")
+    if status in ("violation", "failed"):
+        error = polling_error({**raw, "error_code": raw.get("error_code") or status}, task_id,
+                              raw.get("error") or status, response.headers)
+        if status == "violation":
+            error.media_failure["retryable"] = False
+        raise error
+    response.raise_for_status()
+    if status == "running":
+        return {**raw, "results": []}
+    if status != "succeeded" or not isinstance(raw.get("results"), list) or not any(
+        isinstance(item, dict) and item.get("url") for item in raw["results"]
+    ):
+        raise HTTPException(502, "GrsAI 查询未返回有效终态或媒体地址")
+    return raw
+
+
 def image_task_url_for_provider(provider, task_id):
     task_id = urllib.parse.quote(str(task_id), safe="")
     base_url = (provider.get("base_url") if provider else AI_BASE_URL).rstrip("/")
@@ -402,6 +436,8 @@ def image_task_fail_reason(payload):
     return task_data.get("fail_reason") or task_data.get("message") or error.get("message") or (payload.get("message") if isinstance(payload, dict) else "") or "生图任务失败"
 
 async def fetch_image_task_payload(client, task_id, provider=None):
+    if is_grsai_provider(provider):
+        return await fetch_grsai_result(client, provider, task_id)
     task_url = image_task_url_for_provider(provider, task_id)
     response = await client.get(task_url, headers=api_headers(provider=provider))
     response.raise_for_status()
@@ -2502,7 +2538,7 @@ async def generate_ai_image(prompt, size, quality, model, reference_images=None,
         try:
             return extract_image(raw), raw
         except HTTPException:
-            task_id = extract_task_id(raw)
+            task_id = raw.get("id") if is_grsai_provider(provider) and raw.get("status") == "running" else extract_task_id(raw)
             if not task_id:
                 raise
         from app.storage.image_receipts import submitted
@@ -2618,6 +2654,8 @@ def video_submit_url_candidates(provider, base_url):
     return [f"{base_url}/v1/videos/generations", f"{base_url}/v2/videos/generations"]
 
 def video_task_url_candidates(provider, base_url, task_id, submit_url=""):
+    if submit_url == f"{base_url}/v1/api/generate":
+        return [f"{base_url}/v1/api/result?{urllib.parse.urlencode({'id': task_id})}"]
     if is_agnes_provider(provider):
         quoted_id = urllib.parse.quote(str(task_id), safe="")
         return [
@@ -2678,7 +2716,7 @@ def humanize_video_task_failure(reason) -> str:
         )
     return f"视频生成任务失败：{text}"
 
-async def wait_for_video_task(client, provider, task_id, submit_url=""):
+async def wait_for_video_task(client, provider, task_id, submit_url="", on_progress=None):
     base_url = video_api_root(provider)
     if not base_url:
         raise HTTPException(status_code=400, detail=f"{provider.get('name') or provider['id']} 未配置 Base URL")
@@ -2688,6 +2726,15 @@ async def wait_for_video_task(client, provider, task_id, submit_url=""):
     last_payload = {}
     while time.monotonic() < deadline:
         await asyncio.sleep(delay)
+        if is_grsai_provider(provider):
+            last_payload = await fetch_grsai_result(client, provider, task_id)
+            if last_payload["status"] == "succeeded":
+                return last_payload
+            progress = last_payload.get("progress")
+            if on_progress and type(progress) is int and 0 <= progress <= 100:
+                on_progress(progress)
+            delay = min(delay * 1.6, 12)
+            continue
         raw = None
         last_error = None
         for task_url in task_urls:

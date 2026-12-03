@@ -284,6 +284,9 @@
             if(range.min>range.max)return [];
             defaults=capability.resolutions;
         }
+        if(kind==='video' && !capability && provider.capabilities?.[model] && Array.isArray(rule?.resolutions)){
+            return [...new Set([...defaults, ...rule.resolutions])].filter(value=>rule.resolutions.includes(value.toLowerCase()));
+        }
         return defaults.filter(value => !Array.isArray(rule?.resolutions) || rule.resolutions.includes(value.toLowerCase()));
     }
 

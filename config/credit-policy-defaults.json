@@ -2680,6 +2680,160 @@
       "activityStartTime": null,
       "activityEndTime": null,
       "enabled": true
+    },
+    {
+      "modelCode": "GRSAI_WAN_3_0",
+      "modelName": "wan-3.0",
+      "nodeType": "GENERATE_VIDEO",
+      "billingType": "TASK_PARAMS",
+      "basePrice": 0,
+      "pricingConfig": {
+        "selectedParams": [
+          "resolution"
+        ],
+        "combinationPrices": {
+          "480P": 2.475,
+          "720P": 4.95,
+          "1080P": 9.9
+        },
+        "isPerSecond": true,
+        "isInputVideoPerSecond": true,
+        "videoInputSecondPrices": {
+          "480P": 2.475,
+          "720P": 4.95,
+          "1080P": 9.9
+        }
+      },
+      "discountType": "NONE",
+      "discountRate": null,
+      "returnDiscountedPrice": false,
+      "activityStartTime": null,
+      "activityEndTime": null,
+      "enabled": true
+    },
+    {
+      "modelCode": "GRSAI_MINIMAX_H3",
+      "modelName": "minimax-h3",
+      "nodeType": "GENERATE_VIDEO",
+      "billingType": "TASK_PARAMS",
+      "basePrice": 0,
+      "pricingConfig": {
+        "selectedParams": [
+          "resolution"
+        ],
+        "combinationPrices": {
+          "480P": 0.75,
+          "768P": 1.05,
+          "1080P": 2.25
+        },
+        "isPerSecond": true
+      },
+      "discountType": "NONE",
+      "discountRate": null,
+      "returnDiscountedPrice": false,
+      "activityStartTime": null,
+      "activityEndTime": null,
+      "enabled": true
+    },
+    {
+      "modelCode": "GRSAI_AGNES_VIDEO_2_5",
+      "modelName": "agnes-video-2.5",
+      "nodeType": "GENERATE_VIDEO",
+      "billingType": "TASK_PARAMS",
+      "basePrice": 0,
+      "pricingConfig": {
+        "selectedParams": [
+          "resolution"
+        ],
+        "combinationPrices": {
+          "720P": 1.5,
+          "1080P": 2.55,
+          "2K": 3.45
+        },
+        "isPerSecond": true,
+        "isInputVideoPerSecond": true,
+        "videoInputSecondPrices": {
+          "720P": 1.5,
+          "1080P": 2.55,
+          "2K": 3.45
+        }
+      },
+      "discountType": "NONE",
+      "discountRate": null,
+      "returnDiscountedPrice": false,
+      "activityStartTime": null,
+      "activityEndTime": null,
+      "enabled": true
+    },
+    {
+      "modelCode": "GRSAI_GPT_IMAGE_2_6",
+      "modelName": "gpt-image-2.6",
+      "nodeType": "GENERATE_IMAGE",
+      "billingType": "TASK_PARAMS",
+      "basePrice": 0,
+      "pricingConfig": {
+        "selectedParams": [
+          "resolution"
+        ],
+        "combinationPrices": {
+          "1K": 0.45
+        },
+        "isPerSecond": false
+      },
+      "discountType": "NONE",
+      "discountRate": null,
+      "returnDiscountedPrice": false,
+      "activityStartTime": null,
+      "activityEndTime": null,
+      "enabled": true
+    },
+    {
+      "modelCode": "GRSAI_GPT_IMAGE_2_6_SUNBURST",
+      "modelName": "gpt-image-2.6-sunburst",
+      "nodeType": "GENERATE_IMAGE",
+      "billingType": "TASK_PARAMS",
+      "basePrice": 0,
+      "pricingConfig": {
+        "selectedParams": [
+          "resolution"
+        ],
+        "combinationPrices": {
+          "1K": 1.8,
+          "2K": 1.8,
+          "4K": 1.8
+        },
+        "isPerSecond": false
+      },
+      "discountType": "NONE",
+      "discountRate": null,
+      "returnDiscountedPrice": false,
+      "activityStartTime": null,
+      "activityEndTime": null,
+      "enabled": true
+    },
+    {
+      "modelCode": "GRSAI_GPT_IMAGE_2_6_FLARE",
+      "modelName": "gpt-image-2.6-flare",
+      "nodeType": "GENERATE_IMAGE",
+      "billingType": "TASK_PARAMS",
+      "basePrice": 0,
+      "pricingConfig": {
+        "selectedParams": [
+          "resolution"
+        ],
+        "combinationPrices": {
+          "1K": 1.5,
+          "2K": 1.5,
+          "4K": 1.5
+        },
+        "isPerSecond": false
+      },
+      "discountType": "NONE",
+      "discountRate": null,
+      "returnDiscountedPrice": false,
+      "activityStartTime": null,
+      "activityEndTime": null,
+      "enabled": true
     }
   ]
 }

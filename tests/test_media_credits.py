@@ -3,6 +3,25 @@ import pytest
 from fastapi import HTTPException
 from app.services import credit_policy, media_credits, video_duration
 
+
+@pytest.mark.parametrize('resolution,seconds,valid', [
+    ('1080p', 10, True), ('1080p', 11, False),
+    ('768p', 15, True), ('768p', 16, False),
+])
+def test_resolution_specific_duration_before_freeze(monkeypatch, resolution, seconds, valid):
+    model = 'minimax-h3'
+    provider = {'capabilities': {model: {
+        'output_duration': {'min': 1, 'max': 15, 'default': 5},
+        'duration_max_by_resolution': {'1080p': 10},
+    }}}
+    monkeypatch.setattr('app.providers.registry.get_api_provider_exact', lambda _: provider)
+    request = dict(provider_id='api-dfe9075f', model=model, duration=seconds, resolution=resolution)
+    if valid:
+        assert media_credits.prepare_quote(credit_policy.defaults(), request)['quote']['credits'] > 0
+    else:
+        with pytest.raises(HTTPException, match='时长'):
+            media_credits.prepare_quote(credit_policy.defaults(), request)
+
 CASES = [
     ('volcengine','doubao-seedance-2-5-260628',{},210),
     ('volcengine','doubao-seedance-2-5-260628',{'draft':True,'resolution':'480p'},95),
@@ -77,7 +96,7 @@ def test_media_policy_merges_only_missing_new_rules_and_preserves_customizations
         def fetchone(self):return {'config':config,'version':7}
     merged=credit_policy.read(Conn())
     assert merged['version']==7 and merged['config']['creditsPerCNY']==23
-    assert len(merged['config']['rules'])==84 and config==original
+    assert len(merged['config']['rules'])==90 and config==original
     custom=next(r for r in merged['config']['rules'] if r['modelCode']=='MEDIAKIT_SMART_ERASE')
     custom.update(basePrice=13,enabled=False)
     config['rules'].append(custom)

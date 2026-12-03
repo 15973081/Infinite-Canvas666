@@ -369,6 +369,44 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
     api_key = provider_env_key_value(provider["id"])
     if not api_key:
         raise HTTPException(status_code=400, detail=f"未配置 {provider.get('name') or provider['id']} 的 API Key，请在 API 平台管理中填写。")
+    if is_grsai_provider(provider) and payload.model in {'wan-3.0', 'minimax-h3', 'agnes-video-2.5'}:
+        resolution = (payload.resolution or '720p').lower()
+        ratio = payload.aspect_ratio
+        if payload.model == 'minimax-h3':
+            ratio = {'16:9': 'landscape', '9:16': 'portrait'}.get(ratio)
+            if not ratio or payload.videos or (resolution == '1080p' and payload.duration > 10):
+                raise HTTPException(400, 'MiniMax H3 仅支持横屏或竖屏，不支持参考视频，1080p 最长 10 秒')
+        body = dict(model=payload.model, prompt=payload.prompt, duration=payload.duration,
+                    aspectRatio=ratio, resolution=resolution, replyType='async')
+        def media_ref(value):
+            if value.startswith(('/api/media/', '/assets/', '/output/')):
+                return bucket_reference_url(value) or reference_to_data_url({'url': value})
+            return value
+        for ref in payload.images:
+            if ref.role in ('first_frame', 'last_frame'):
+                body['firstFrame' if ref.role == 'first_frame' else 'lastFrame'] = media_ref(ref.url)
+            else:
+                body.setdefault('images', []).append(media_ref(ref.url))
+        if payload.audios:
+            body['audios'] = [media_ref(url) for url in payload.audios]
+        if payload.videos:
+            body['videos'] = [{'url': media_ref(url)} for url in payload.videos]
+        if payload.seed is not None:
+            body['seed'] = payload.seed
+        submit_url = f'{base_url}/v1/api/generate'
+        async with httpx.AsyncClient(timeout=VIDEO_POLL_TIMEOUT, **httpx_provider_kwargs(provider)) as client:
+            response = await client.post(submit_url, headers=api_headers(provider=provider), json=body)
+            response.raise_for_status()
+            raw = response.json()
+            if raw.get('status') == 'failed' or not raw.get('id'):
+                raise HTTPException(502, raw.get('error') or 'GrsAI 未返回视频任务 ID')
+            task_id = raw['id']
+            if on_submitted:
+                on_submitted(task_id, submit_url, 'video')
+            if raw.get('status') != 'succeeded':
+                progress = (lambda value: _update_video_task_record(payload.client_task_id, progress=value)) if payload.client_task_id else None
+                raw = await wait_for_video_task(client, provider, task_id, submit_url, on_progress=progress)
+            return await _finish_canvas_video(payload, provider, raw, task_id)
     is_apimart = is_apimart_provider(provider)
     is_volcengine = is_volcengine_provider(provider)
     video_pricing = _volcengine_video_pricing(payload, provider) if is_volcengine else None
@@ -907,6 +945,9 @@ async def resume_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
                 raw = await wait_for_agnes_video_task(
                     client, provider, upstream_task_id, requested_model
                 )
+            elif is_grsai_provider(provider):
+                raw = await wait_for_video_task(client, provider, upstream_task_id, submit_url,
+                    on_progress=lambda value: _update_video_task_record(task_id, progress=value))
             else:
                 raw = await wait_for_video_task(
                     client, provider, upstream_task_id, submit_url
