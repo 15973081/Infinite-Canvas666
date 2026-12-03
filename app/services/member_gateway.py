@@ -229,7 +229,7 @@ def permissions(path, method):
         return ('asset.read',)
     if path in {'/api/canvas-workflows/export', '/api/smart-canvas/group-export'} and method == 'POST':
         return ('canvas.export', 'asset.read')
-    if path in {'/api/canvas-workflows/import', '/api/canvas-workflows/export-to-library', '/api/smart-canvas/video-trim'} and method == 'POST':
+    if path in {'/api/canvas-workflows/import', '/api/canvas-workflows/export-to-library', '/api/smart-canvas/video-trim', '/api/smart-canvas/timeline-concat'} and method == 'POST':
         return ('canvas.create', 'asset.upload', 'asset.read')
     return None
 

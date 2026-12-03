@@ -975,3 +975,31 @@ test('bound review receipts recover video and exclude it from DAG and batch admi
     assert.deepEqual(result,['needs_review','succeeded',[],0,'already_delivered']);
     assert.equal(submissions.length,0);
 });
+test('sidebar opens only the selected video and assembles five shots without planning or generation',async t=>{
+    const {page,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
+    const sources=Array.from({length:5},(_,i)=>'/clip-'+i+'.webm');
+    const incoming=[];
+    await page.route('**/clip-*.webm',r=>r.fulfill({path:path.resolve('tests/fixtures/smart-preview.webm'),contentType:'video/webm'}));
+    await page.route('**/api/smart-canvas/timeline-concat',r=>{incoming.push(r.request().postDataJSON().urls);return r.fulfill({json:{kind:'video',url:'/clip-result.webm',name:'episode.mp4'}})});
+    await page.evaluate(urls=>{
+        const owner=nodes[0];owner.label='创作助手';owner.assistantMessages=[];
+        for(const [i,url] of urls.entries()){
+            const n=createNode(200+i*400,160,[{url,kind:'video',name:'镜头'+i}],{generationKind:'video',select:false});
+            n.label='镜头'+i;n.agentOwner=owner.id;n.agentRow=i;
+        }
+        focusShadoxAINode(owner);
+    },sources);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    await page.evaluate(()=>{const n=nodes.find(n=>n.label==='镜头2');smartSelection.createdNode(n.id);});
+    const send=async text=>{await page.locator('[data-assistant-input]').fill(text);await page.locator('[data-assistant-send]').click();};
+    await send('编辑一下');
+    await page.waitForFunction(()=>nodes.some(n=>n.type==='smart-editor'&&n.studioDocument?.clips?.length===1));
+    await page.frameLocator('.shadoxai-editor-overlay iframe').getByRole('button',{name:'关闭编辑器'}).click();
+    await page.waitForFunction(()=>!smartStudioSession);
+    assert.equal(await page.evaluate(()=>nodes.find(n=>n.type==='smart-editor').inputNodeIds[0]===nodes.find(n=>n.label==='镜头2').id),true);
+    await page.evaluate(()=>clearSelection());
+    await send('把这 5 条按顺序拼接成一集，不需要调用模型');
+    await page.waitForFunction(()=>nodes.some(n=>n.sequenceResultId&&n.studioDocument?.clips?.length===5));
+    assert.deepEqual(incoming,[sources]);assert.equal(submissions.length,0);
+});

@@ -1217,7 +1217,7 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
             if payload.agent_plan and not payload.completed_summary:
                 from app.services.canvas_agent import conversation, tools
                 upstream_messages.extend(conversation(payload.agent_rounds))
-                req_body.update(tools=tools(), tool_choice='required')
+                req_body.update(tools=tools(), tool_choice='auto')
             if _is_apimart:
                 req_body["stream"] = False   # APIMart 默认流式，强制关闭
             from app.storage.submission import paid_post
@@ -1246,10 +1246,12 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
         if payload.agent_plan and not payload.completed_summary:
             data = unwrap_apimart_response(raw)
             calls = data['choices'][0]['message'].get('tool_calls') or []
-            if not calls:
-                raise ValueError('当前模型没有返回工具调用，请选择支持工具调用的对话模型')
-            from app.services.canvas_agent import decode_calls
-            text = decode_calls(calls)
+            if calls:
+                from app.services.canvas_agent import decode_calls
+                text = decode_calls(calls)
+            else:
+                from app.services.canvas_agent import text_reply
+                text = text_reply(data['choices'][0], text)
         if payload.completed_summary and not (unwrap_apimart_response(raw).get('choices') or [{}])[0].get('message', {}).get('content'):
             text = ''
         billing_outcome = 'succeeded' if text else 'uncertain'
@@ -1697,6 +1699,12 @@ async def export_smart_canvas_group(payload: SmartCanvasGroupExportRequest):
     if count <= 0:
         raise HTTPException(status_code=404, detail="没有可导出的内容")
     return {"ok": True, "folder": target_dir, "count": count}
+
+
+@router.post("/api/smart-canvas/timeline-concat")
+def timeline_concat(payload: TimelineConcatRequest):
+    from app.services.timeline_concat import assemble
+    return assemble(payload.urls)
 
 
 @router.post("/api/smart-canvas/video-trim")

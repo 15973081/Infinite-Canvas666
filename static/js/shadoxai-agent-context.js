@@ -180,7 +180,7 @@ const CanvasAgentContext=(()=>{
     };
     function steps(calls){
         if(!Array.isArray(calls)||!calls.length)throw Error('模型没有返回执行步骤');
-        const names={get_canvas_outline:'读取画布与模型规格',list_assets:'查看画布资产',get_asset_metadata:'读取素材属性',get_generation_result:'查看已交付结果',get_canvas:'查看画布',get_node_detail:'读取节点',list_models:'列出模型',get_model_schema:'读取模型参数',inspect_workflow:'查看工作流',move_node:'移动节点',delete_node:'删除节点',disconnect_nodes:'断开连接',create_node:'创建',connect_nodes:'连接',update_node:'修改',inspect_node_result:'查看结果',batch_run_subgraph:'安排生成'};
+        const names={assemble_timeline_concat:'无损顺片',open_timeline_editor:'打开剪辑台',get_canvas_outline:'读取画布与模型规格',list_assets:'查看画布资产',get_asset_metadata:'读取素材属性',get_generation_result:'查看已交付结果',get_canvas:'查看画布',get_node_detail:'读取节点',list_models:'列出模型',get_model_schema:'读取模型参数',inspect_workflow:'查看工作流',move_node:'移动节点',delete_node:'删除节点',disconnect_nodes:'断开连接',create_node:'创建',connect_nodes:'连接',update_node:'修改',inspect_node_result:'查看结果',batch_run_subgraph:'安排生成'};
         const producers=new Map(calls.map((c,i)=>[c.tool==='create_node'?c.args?.temp_id:null,'step-'+(i+1)]));
         return calls.map(({tool,args:a},index)=>{
             if(!Object.hasOwn(names,tool)||!a||typeof a!=='object')throw Error('计划含有不支持的工具');

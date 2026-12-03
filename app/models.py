@@ -125,6 +125,10 @@ class CanvasVideoRequest(BaseModel):
     draft_source_task_id: str = Field(default="", max_length=96)
 
 
+class TimelineConcatRequest(BaseModel):
+    urls: list[str] = Field(min_length=1, max_length=100)
+
+
 class SmartCanvasVideoTrimRequest(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
     start_seconds: float = Field(default=0, ge=0, le=86400)
@@ -704,7 +708,7 @@ __all__ = [
 
     "AIReference",
     "OnlineImageRequest", "ImageTaskQueryRequest",
-    "CanvasVideoRequest", "SmartCanvasVideoTrimRequest", "TempShUploadRequest", "CloudVideoUploadRequest",
+    "CanvasVideoRequest", "TimelineConcatRequest", "SmartCanvasVideoTrimRequest", "TempShUploadRequest", "CloudVideoUploadRequest",
     "ApiProviderPayload",
     "ChatRequest",  "CanvasLLMRequest", "CanvasLLMTaskRequest", "CanvasAudioTaskRequest", "CanvasAudioVoiceFavorite", "CanvasAudioVoiceRegistration", "CanvasAudioVoiceDelete", "CanvasModelTaskRequest", "CanvasMediaKitTaskRequest",
     "ConversationCreateRequest",

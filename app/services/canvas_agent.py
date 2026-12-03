@@ -32,6 +32,8 @@ def fields(**spec):
 
 NODE = fields(node_id=(Name, ...))
 REGISTRY = {
+    'assemble_timeline_concat': ('将已有视频按 node_ids 顺序无损顺片，打开剪辑台并回写成片。单独调用。', fields(node_ids=(list[Name], ...))),
+    'open_timeline_editor': ('携带选中视频打开原生剪辑台供用户编辑。单独调用。', fields(node_ids=(list[Name], ...))),
     'answer_user': ('仅在用户只需查询结果或需要澄清时，以自然语言回答。用户要求制作且有足够信息时应规划节点。', fields(text=(Name, ...))),
     'get_canvas_outline': ('读取画布索引及视频模型的输入与输出时长规则。', Arguments),
     'get_canvas': ('读取当前画布、版本和节点索引。', Arguments),
@@ -112,3 +114,13 @@ def conversation(rounds):
             messages.append({'role':'assistant','content':None,'tool_calls':calls})
             messages.extend(results)
     return messages
+
+
+def text_reply(choice, text):
+    message = choice.get('message') or {}
+    if (not message.get('content') or choice.get('finish_reason') in {'length', 'tool_calls', 'content_filter'}
+            or message.get('function_call') or not any(ch.isalnum() for ch in text)
+            or '\ufffd' in text or any(ord(ch)<32 and ch not in '\t\r\n' for ch in text)
+            or text.lstrip().startswith(('[{', '{"tool"', '```json'))):
+        raise ValueError('规划回复为空、无效或未完整返回')
+    return json.dumps([{'tool':'answer_user','args':{'text':text}}], ensure_ascii=False)

@@ -305,9 +305,9 @@ def test_canvas_agent_worker_sends_function_definitions_and_preserves_tool_argum
 
     async def respond(client, url, **kwargs):
         request = kwargs['json']
-        assert request['tool_choice'] == 'required'
+        assert request['tool_choice'] == 'auto'
         assert {t['function']['name'] for t in request['tools']} == {
-            'create_node', 'connect_nodes', 'update_node', 'batch_run_subgraph', 'inspect_node_result',
+            'assemble_timeline_concat','open_timeline_editor','create_node', 'connect_nodes', 'update_node', 'batch_run_subgraph', 'inspect_node_result',
             'get_canvas_outline','branch_from_node','create_shot_pipeline','update_node_prompt',
             'list_assets','get_asset_metadata','get_generation_result','answer_user','get_canvas','get_node_detail','list_models','get_model_schema','inspect_workflow','move_node','delete_node','disconnect_nodes'}
         return httpx.Response(200, request=httpx.Request('POST', url), json={
@@ -408,12 +408,14 @@ def test_completed_agent_summary_is_successful_and_sidebar_only(world, outcome):
     assert not document.get('task_result_version')
 
 
-def test_agent_planning_still_requires_tool_calls(world):
+def test_agent_planning_accepts_text_reply(world):
     _, _, lease, body = prepared(world, 'smart')
     body['agent_plan'] = True
     admitted = submit(world, body, lease)
     calls = []
     with patch.object(httpx.AsyncClient, 'post', supplier(calls)):
         task = execute(world, admitted.json()['task_id'])
-    assert calls[0]['tool_choice'] == 'required'
-    assert task['status'] == 'needs_review' and not task['result']
+    assert calls[0]['tool_choice'] == 'auto'
+    assert task['status'] == 'succeeded'
+    import json
+    assert json.loads(task['result']['text']) == [{'tool':'answer_user','args':{'text':REPLY}}]

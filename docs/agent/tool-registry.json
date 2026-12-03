@@ -1508,5 +1508,75 @@
       "title": "ToolArguments",
       "type": "object"
     }
+  },
+  "assemble_timeline_concat": {
+    "description": "将已有视频按 node_ids 顺序无损顺片，打开剪辑台并回写成片。单独调用。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Node Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "node_ids"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "editor_id": {
+          "type": "string"
+        },
+        "node_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "open_timeline_editor": {
+    "description": "携带选中视频打开原生剪辑台供用户编辑。单独调用。",
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "node_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Node Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "node_ids"
+      ],
+      "title": "ToolArguments",
+      "type": "object"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "editor_id": {
+          "type": "string"
+        },
+        "node_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

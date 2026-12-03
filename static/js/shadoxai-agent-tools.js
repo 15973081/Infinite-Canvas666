@@ -506,5 +506,36 @@ const CanvasAgentTools=(()=>{
         owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};
         return [...removed].map(id=>'已删除 '+id).concat(detached.map(e=>'已断开 '+e.from+' → '+e.to),[...created.map(n=>n.label),...updates.map(a=>'已更新 '+objects.get(a.node_id).label),...inspections.map(id=>JSON.stringify(describe(sources.get(id))))]).join('\n')||'已准备执行分镜';
     }
-    return {compileReferences,restoreDeclaredEdges,segmentReview,confirmation,captureReadback,readback,apply,describe,previewNodes,normalizeVideos,expandShots};
+    const timelineTools={
+        open_timeline_editor:async(owner,sources)=>({editor:await openAssistantSequence(owner,sources)}),
+        async assemble_timeline_concat(owner,sources,valid){
+            const editor=await openAssistantSequence(owner,sources);
+            if(!valid())throw Error('画布编辑状态已变化');
+            const urls=sources.map(n=>n.images.find(m=>mediaKindForItem(m)==='video').url);
+            const previous=nodes.find(n=>n.id===editor.sequenceResultId&&n.images?.length);
+            if(previous&&JSON.stringify(editor.sequenceUrls)===JSON.stringify(urls))return {editor,result:previous};
+            const response=await MemberCanvasEdit.send('/api/smart-canvas/timeline-concat',{method:'POST',
+                headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})});
+            if(!response.ok)throw Error(await responseErrorMessage(response,'无损顺片导出失败'));
+            const media=await response.json();
+            if(!valid()||!nodes.includes(editor))throw Error('画布编辑状态已变化');
+            pushUndo();
+            const result=createNode(editor.x+editor.w+100,editor.y,[media],{skipUndo:true,select:false});
+            result.label='整集顺片';editor.studioPreview=media;editor.sequenceResultId=result.id;editor.sequenceUrls=urls;
+            connectInputNode(editor.id,result.id);render();scheduleSave();
+            return {editor,result};
+        }
+    };
+    async function runTimeline(tool,owner,nodeIds,scope,valid){
+        if(!Object.hasOwn(timelineTools,tool)||!valid())throw Error('剪辑请求已失效');
+        const locked=scope?[...scope.modify,...scope.reference]:null;
+        const ids=nodeIds??locked;
+        if(ids&&(!ids.length||new Set(ids).size!==ids.length||ids.some(id=>locked&&!locked.includes(id))))throw Error('请确认剪辑片段及顺序');
+        const sources=ids?ids.map(id=>nodes.find(n=>n.id===id)):nodes.filter(n=>n.agentOwner===owner.id&&n.generationKind==='video')
+            .sort((a,b)=>(a.agentRow??Infinity)-(b.agentRow??Infinity)||String(a.label).localeCompare(String(b.label),'zh',{numeric:true}));
+        if(!sources.length||sources.some(n=>!n||n.images?.filter(m=>mediaKindForItem(m)==='video').length!==1))throw Error('请选择各含一个已交付视频的节点');
+        const {editor,result}=await timelineTools[tool](owner,sources,valid);
+        return {tool,editor_id:editor.id,node_ids:sources.map(n=>n.id),result_node_id:result?.id};
+    }
+    return {runTimeline,compileReferences,restoreDeclaredEdges,segmentReview,confirmation,captureReadback,readback,apply,describe,previewNodes,normalizeVideos,expandShots};
 })();
