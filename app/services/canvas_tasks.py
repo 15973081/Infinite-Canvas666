@@ -124,7 +124,7 @@ def save_canvas_task(task: Dict[str, Any], request_payload: Optional[Dict[str, A
                                  (current_workspace(), target['canvas_id'])).fetchone()
             stored = save(task, request_payload)
             record_task(stored)
-            if stored.get('status') == 'succeeded':
+            if stored.get('status') == 'succeeded' or (stored.get('status') == 'needs_review' and stored.get('type') == 'video'):
                 from app.services.canvas_task_results import deliver_completed
                 deliver_completed(conn, stored['id'])
             if stored.get("status") == "succeeded" and stored.get("type") == "online-image":

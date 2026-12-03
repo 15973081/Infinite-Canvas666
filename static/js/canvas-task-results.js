@@ -9,6 +9,12 @@
             entry.lease?.generation===generation && entry.lease?.canEdit && !win.CanvasSession?.paused &&
             win.CanvasSession?.context?.member?.id===member && win.CanvasSession?.context?.workspace?.id===workspace);
     }
+    function boundReview(node,record){
+        if(record?.status!=='needs_review'||!node||record.canvas_binding?.target_node_id!==node.id)return false;
+        const outputs=record.result?.videos;
+        return Array.isArray(outputs)&&outputs.length>0&&outputs.every(value=>node.images?.some(item=>
+            item.kind==='video'&&item.run?.canvasTaskId===record.id&&item.url===(typeof value==='string'?value:value?.url)));
+    }
     function pending() {
         const error=new Error('画布或编辑资格已变化，已提交任务的结果保留在生成结果列表。');
         error.resultPending=true;return error;
@@ -66,7 +72,7 @@
                             if(!present(item))continue;
                             if((record.id || record.task_id)!==item.id || record.canvas_id && record.canvas_id!==item.canvasId ||
                                 record.canvas_binding?.canvas_id && record.canvas_binding.canvas_id!==item.canvasId)throw new Error('task scope mismatch');
-                            const status=['succeeded','failed','needs_review','cancelled'].includes(record.status) ? record.status :
+                            const status=boundReview(item.node,record)?'succeeded':['succeeded','failed','needs_review','cancelled'].includes(record.status) ? record.status :
                                 ['queued','pending','submitting','submitted','running','polling','saving','finalizing','processing'].includes(record.status) ? 'running' : 'checking';
                             update(item,status);
                             if(status==='succeeded'){
@@ -159,7 +165,7 @@
         const ms=Math.round((end-start)*1000);
         return Number.isSafeInteger(ms) && ms>0 ? ms : null;
     }
-    const api={capture,guard,pending,recovery,elapsed,validateDeliveries,clearPending,mergeDeliveries};
+    const api={boundReview,capture,guard,pending,recovery,elapsed,validateDeliveries,clearPending,mergeDeliveries};
     if(typeof module==='object' && module.exports) module.exports=api;
     else window.CanvasTaskResults=api;
 })();

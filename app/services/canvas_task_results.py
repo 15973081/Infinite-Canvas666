@@ -85,7 +85,10 @@ def deliver_completed(conn, task_id, *, only_pending=False):
     """
     workspace = current_workspace()
     task = conn.execute('SELECT * FROM tasks WHERE workspace_id=%s AND id=%s', (workspace, task_id)).fetchone()
-    if not task or task['status'] != 'succeeded' or not task['canvas_id'] or task['kind'] not in {'online-image', 'video', 'llm', 'audio', 'model'}:
+    if not task or not task['canvas_id'] or task['kind'] not in {'online-image', 'video', 'llm', 'audio', 'model'}:
+        return False
+    billing_review = task['kind'] == 'video' and task['status'] == 'needs_review' and task.get('error_code') == 'credit_actual_exceeds_hold'
+    if task['status'] != 'succeeded' and not billing_review:
         return False
     if task['kind'] == 'llm':
         for record in (task, task.get('request') or {}, task.get('legacy_metadata') or {}):
@@ -107,7 +110,7 @@ def deliver_completed(conn, task_id, *, only_pending=False):
         return False
     items = outputs(conn, task)
     if not items:
-        if only_pending:
+        if only_pending or billing_review:
             return False  # Historical remote/missing assets need separate repair.
         raise ValueError('Successful task outputs are not ready for canvas delivery')
     request = task.get('request') or {}

@@ -73,6 +73,15 @@
         const guard=canvasTaskWriteGuard(frame),origin=canvas,selection=stamp(frame),result=plan(subset?members(frame).filter(id=>subset.includes(id)):members(frame)),entries=[];
         for(const item of result.candidates){
             const node=nodes.find(node=>node.id===item.nodeId);
+            const delivered=boundVideoTaskId(node);
+            if(delivered){
+                const response=await CanvasApi.getCanvasVideoTaskRequest(delivered);
+                guard.check();
+                if(!response.ok && response.status!==404)throw Error('无法核对原视频任务');
+                if(response.ok && CanvasTaskResults.boundReview(node,await response.json())){
+                    result.skipped.push({nodeId:node.id,reason:'already_delivered',message:'视频已交付，积分待复核'});continue;
+                }
+            }
             try{const binding=smartTaskInputBinding(node,node,canvasTaskWriteGuard(node)),request=await prepare(node,item.kind);binding.check();const input_sha256=await CanvasTaskBindings.graphFingerprint(smartTaskInputDocument(),node.id,node.id);binding.check();entries.push({...item,node,request,binding,input_sha256});}
             catch(error){result.skipped.push({nodeId:item.nodeId,reason:'invalid',message:error.message});}
         }

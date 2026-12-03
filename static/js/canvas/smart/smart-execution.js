@@ -2284,7 +2284,13 @@ async function pollSmartCanvasTask(taskId, kind='image',options={}){
     if(!taskId) throw new Error('生成失败');
     const taskKind = ['video','audio','model'].includes(kind) ? kind : 'image';
     const pollKey = `${taskKind}:${taskId}`;
-    const accept=task=>{options.inputBinding?.verify(task,taskId);return options.returnRecord ? task : task.result||{};};
+    const delivered=task=>taskKind==='video' && task.id===taskId && task.canvas_binding?.canvas_id===canvas.id &&
+        CanvasTaskResults.boundReview(nodes.find(n=>n.id===task.canvas_binding.target_node_id),task);
+    const accept=task=>{
+        if(!validResult())throw window.CanvasTaskResults.pending();
+        if(!delivered(task))options.inputBinding?.verify(task,taskId);
+        return options.returnRecord ? task : task.result||{};
+    };
     if(activeSmartTaskPolls.has(pollKey)) return accept(await activeSmartTaskPolls.get(pollKey));
     const promise = (async () => {
         let unavailableSince = 0;
@@ -2320,8 +2326,20 @@ async function pollSmartCanvasTask(taskId, kind='image',options={}){
             let task;
             try {task=await response.json();}
             catch(error){error.resultPending=true;throw error;}
+            if(validResult() && delivered(task))return task;
             if(!validResult() || (window.CanvasSession?.enabled && task.canvas_edit_generation!==window.MemberCanvasEdit.active?.lease.generation)){
                 const error=new Error('结果将保留在生成结果列表，由当前编辑者加入。');error.resultPending=true;throw error;
+            }
+            if(taskKind==='video' && task.status==='needs_review' && task.id===taskId && task.canvas_binding?.canvas_id===canvas.id){
+                const target=nodes.find(n=>n.id===task.canvas_binding.target_node_id);
+                if(target && !CanvasTaskResults.boundReview(target,task) && task.result?.videos?.length){
+                    const origin=canvas,response=await CanvasApi.getCanvasTaskDeliveriesRequest(origin.id,origin.task_result_version||0);
+                    if(response.ok && canvas===origin && validResult()){
+                        const deliveries=await response.json();
+                        if(canvas===origin && validResult())smartTaskRecovery().mergeDeliveries(deliveries);
+                    }
+                }
+                if(CanvasTaskResults.boundReview(target,task))return task;
             }
             options.inputBinding?.verify(task,taskId);
             if(task.status === 'succeeded') return task;
@@ -2484,6 +2502,10 @@ async function resumeSmartPendingNode(node){
     }
 }
 
+function boundVideoTaskId(node){
+    return node.generationKind==='video' && node.images?.findLast(item=>item.kind==='video'&&item.run?.canvasTaskId)?.run.canvasTaskId;
+}
+
 function smartTaskResultState(){
     const current=smartTaskResultState.current;
     if(current?.canvas===canvas)return current;
@@ -2493,6 +2515,7 @@ function smartTaskResultState(){
 async function commitSmartStudioTaskResult(node,record,kind,binding,{recovered=false,valid=()=>true,prepareResult,applyResult}={}){
     const origin=canvas,state=smartTaskResultState(),guard=canvasTaskWriteGuard(node),taskId=record.id;
     const outputs=kind==='llm'?(typeof record.result?.text==='string'&&record.result.text?[record.result.text]:[]):resultMediaUrls(record.result?.[kind==='audio'?'audios':kind==='image'?'images':kind==='video'?'videos':'models']||[]);
+    if(window.CanvasTaskResults.boundReview(node,record))return;
     if(record.status!=='succeeded'||!['audio','model','llm','image','video'].includes(kind)||!outputs.length||kind==='llm'&&!applyResult)throw window.CanvasTaskResults.pending();
     if(state.busy.has(taskId))throw window.CanvasTaskResults.pending();
     state.busy.add(taskId);

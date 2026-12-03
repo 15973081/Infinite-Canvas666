@@ -958,3 +958,20 @@ test('copyright repair previews a rewritten prompt for the failed shot and requi
     assert.equal(await page.evaluate(id=>nodes.find(n=>n.id===id).promptDraftText,ids[0]),'原提示词');
     assert.match(await page.locator('[data-agent-preview]').innerText(),/原创人物/);
 });
+test('bound review receipts recover video and exclude it from DAG and batch admission',async t=>{
+    const {page,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
+    const id='canvas_vid_reviewed',url='/output/clip.mp4';
+    await page.route('**/api/canvas-video-tasks/'+id,r=>r.fulfill({json:{id,status:'needs_review',canvas_edit_generation:1,
+        canvas_binding:{canvas_id:'canvas-test',target_node_id:'video'},result:{videos:[url]}}}));
+    await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:10}}}));
+    const result=await page.evaluate(async({id,url})=>{
+        const [owner,,video]=nodes;owner.agentFrame=batchFrame.id;video.agentOwner=owner.id;
+        video.images=[{kind:'video',url,run:{canvasTaskId:id}}];video.agentState='ready';
+        const task=await pollSmartCanvasTask(id,'video',{returnRecord:true});
+        const quote=await CanvasDagRunner.quote(owner);
+        const batch=await ShadoxAIBatchExecution.preview(batchFrame,[video.id]);
+        return [task.status,video.agentState,quote.queue_order,batch.entries.length,batch.skipped[0].reason];
+    },{id,url});
+    assert.deepEqual(result,['needs_review','succeeded',[],0,'already_delivered']);
+    assert.equal(submissions.length,0);
+});
