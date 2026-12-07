@@ -176,3 +176,5 @@
 .assistant-segment-review span {margin-inline:5px}
 .review-active {color:#6ee7b7}
 .review-risk {color:#fbbf24}
+.assistant-asset-choice {display:flex;align-items:center;gap:8px;width:100%;text-align:left}
+.assistant-asset-choice img {width:48px;height:36px;flex:none;object-fit:cover;border-radius:5px}

@@ -1003,3 +1003,113 @@ test('sidebar opens only the selected video and assembles five shots without pla
     await page.waitForFunction(()=>nodes.some(n=>n.sequenceResultId&&n.studioDocument?.clips?.length===5));
     assert.deepEqual(incoming,[sources]);assert.equal(submissions.length,0);
 });
+
+test('full script pages and unnamed assets become a confirmed visual brief; edits stay scoped',async t=>{
+    const {page,errors}=await setup(t),paid=[];
+    await page.route(/\/api\/canvas-(video|image)-tasks/,r=>{paid.push(r.request().url());return r.abort();});
+    const ids=await page.evaluate(()=>{
+        const script=createSmartStudioNode('storyboard',{x:0,y:0});
+        script.storyboardConfig={script:'第一场 老张入店\n'+'球厅里的对话。'.repeat(850)+'\n第二场 比赛开始\n最后一场 收杆'};
+        script.storyboardConfig.script+='。'.repeat(200);
+        const ids=Array.from({length:10},(_,i)=>{
+            const url='/assets/ref'+i+'.png',description=['中年男子','旧球厅','商业球厅'][i]||'球杆';
+            return createNode(i*400,500,[{kind:'image',url,name:'未命名',visualMeta:{source_url:url,description,assetCategory:i===0?'character':i<3?'scene':'prop',hasHumanFace:i===0}}],{select:false}).id;
+        });
+        clearSelection();return ids;
+    });
+    const assets=[{name:'老张',category:'character',candidates:[ids[0]]},{name:'KK 球厅',category:'scene',candidates:ids.slice(1,3)}];
+    const propose=shots=>JSON.stringify([{tool:'propose_visual_story',args:{style:'横屏 16:9，暖色写实漫剧',assets,shots:shots.map(title=>({title,composition:title+'，人物半身构图',assets:['老张','KK 球厅']}))}}]);
+    const service=await textService(page,[propose(['入店','开球']),propose(['收杆'])]);
+    const open=async()=>{await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();};
+    const send=async text=>{await page.locator('[data-assistant-input]').fill(text);await page.locator('[data-assistant-send]').click();};
+    await open();await send('先看这批图和剧本，做成暖色漫剧，有拿不准的问我，先不出图');
+    await page.locator('.assistant-asset-choice').first().waitFor();assert.equal(await page.locator('.assistant-asset-choice').count(),2);
+    assert(service.calls.every(c=>c.visual_story&&c.agent_plan));
+    assert.equal(service.calls.map(c=>JSON.parse(c.message).script_part).join(''),await page.evaluate(()=>nodes.find(n=>n.type==='smart-storyboard').storyboardConfig.script));
+    await page.evaluate(()=>saveCanvas({force:true}));await page.reload();
+    await page.waitForFunction(()=>nodes.some(n=>n.agentDraft?.state==='AWAITING_ASSET'));
+    await page.evaluate(()=>{
+        apiProviders=[{id:'writer',enabled:true,has_key:true,chat_models:['writer-model']}];
+        Object.defineProperty(MemberCanvasEdit,'canSave',{get(){return this.canEdit;}});
+        Object.defineProperty(MemberCanvasEdit.active.lease,'revision',{get(){return canvas.revision;}});
+    });await open();
+    await page.locator('.assistant-asset-choice').filter({hasText:'商业球厅'}).click();
+    await page.locator('[data-agent-apply]').click();
+    await page.waitForFunction(()=>nodes.filter(n=>n.visualShot).length===3);
+    await page.waitForFunction(()=>!document.querySelector('[data-assistant-send].is-running'));
+    await page.evaluate(()=>saveCanvas({force:true}));await page.reload();
+    await page.waitForFunction(()=>nodes.some(n=>n.visualSetting));
+    await page.evaluate(()=>{
+        apiProviders=[{id:'writer',enabled:true,has_key:true,chat_models:['writer-model']}];
+        Object.defineProperty(MemberCanvasEdit,'canSave',{get(){return this.canEdit;}});
+        Object.defineProperty(MemberCanvasEdit.active.lease,'revision',{get(){return canvas.revision;}});
+    });await open();
+    const shots=()=>page.evaluate(()=>nodes.filter(n=>n.visualShot).map(n=>n.promptDraftText));
+    const before=await shots();
+    assert.equal(await page.evaluate(()=>CanvasVisualStory.settings().bindings['KK 球厅']),ids[2]);
+    assert.equal(await page.evaluate(()=>canvas.connections.filter(e=>e.from===CanvasVisualStory.settings().bindings['KK 球厅']&&e.target_port==='image_ref').length),3);
+    await send('第 3 镜换成夜景');await page.locator('[data-agent-apply]').waitFor();
+    assert.equal(await page.evaluate(()=>nodes.find(n=>n.agentDraft).agentDraft.calls.length),1);
+    await page.locator('[data-agent-apply]').click();await page.waitForFunction(()=>nodes.some(n=>n.visualShot?.exception==='夜景'));
+    const after=await shots();assert.deepEqual(after.slice(0,2),before.slice(0,2));assert.match(after[2],/夜景/);
+    await page.waitForFunction(()=>!document.querySelector('[data-assistant-send].is-running'));
+    if(await page.locator('[data-task-expand]').isVisible())await page.locator('[data-task-expand]').click();
+    await page.getByRole('checkbox',{name:'锁定本镜定调'}).first().check();
+    if(await page.locator('[data-task-expand]').isVisible())await page.locator('[data-task-expand]').click();
+    await send('整集改成冷色');await page.locator('[data-agent-apply]').click();
+    await page.waitForFunction(()=>CanvasVisualStory.settings().style.includes('冷色'));
+    const cool=await shots();assert.equal(cool[0],before[0]);assert.match(cool[1],/冷色写实漫剧/);assert.match(cool[2],/夜景/);
+    assert.equal(paid.length,0);
+    assert.deepEqual(errors,[]);
+});
+
+test('one instruction uses edited visual settings and confirmed IDs without another choice',async t=>{
+    const {page}=await setup(t);
+    const ids=await page.evaluate(()=>{
+        const owner=createPromptNode(20,20);owner.label='创作助手';
+        const script=createSmartStudioNode('storyboard',{x:0,y:150});script.storyboardConfig={script:'第一场 球厅。老张擦拭球杆。'};
+        const add=()=>createNode(300,100,[{kind:'image',url:'/asset/'+crypto.randomUUID()+'.png',name:'未命名'}],{select:false}).id;
+        const first=add(),second=add();
+        CanvasVisualStory.write(owner,{style:'暖色',bindings:{球厅:first}});
+        const card=CanvasVisualStory.card();card.text='横屏 16:9，柔和暖光\n球厅 → '+second;
+        smartSelection.createdNode(owner.id);return [first,second];
+    });
+    const service=await textService(page,[JSON.stringify([{tool:'propose_visual_story',args:{style:'横屏 16:9，柔和暖光',
+        assets:[{name:'球厅',category:'scene',candidates:ids}],shots:[{title:'擦杆',composition:'柜台前半身近景',assets:['球厅']}]}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-auto-vision]').uncheck();
+    await page.locator('[data-assistant-input]').fill('按剧本一次拆完整本分镜，沿用本片设定，先不出图');
+    await page.locator('[data-assistant-send]').click();await page.locator('[data-agent-apply]').waitFor();
+    assert.equal(await page.locator('.assistant-asset-choice').count(),0);
+    assert.deepEqual(JSON.parse(service.calls[0].message).visual_setting,{style:'横屏 16:9，柔和暖光',bindings:{球厅:ids[1]}});
+    await page.locator('[data-agent-apply]').click();await page.waitForFunction(()=>nodes.some(n=>n.visualShot));
+    assert.deepEqual(await page.evaluate(()=>{const shot=nodes.find(n=>n.visualShot);return [shot.runSettings.ratio,shot.agentReferenceSlots[0].source_id];}),['wide',ids[1]]);
+    await page.waitForFunction(()=>!document.querySelector('[data-assistant-send].is-running'));
+    const id=await page.evaluate(()=>nodes.find(n=>n.visualShot).id);
+    await page.locator('[data-assistant-input]').fill('按同一份剧本重新拆镜，保留全片风格');
+    await page.locator('[data-assistant-send]').click();await page.locator('[data-agent-apply]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>nodes.find(n=>n.agentDraft).agentDraft.calls.filter(c=>c.tool==='create_node'||c.tool==='update_node').map(c=>[c.tool,c.args.node_id])),[['update_node',id]]);
+
+});
+
+test('a visual direction agreed in conversation is saved before a script exists',async t=>{
+    const {page}=await setup(t);
+    await page.evaluate(()=>{
+        const owner=createPromptNode(100,100);owner.label='创作助手';
+        owner.assistantMessages=[{role:'user',content:'球厅想要老照片的感觉'},{role:'assistant',agentReply:true,content:'建议全片画风为暖色写实漫剧，灯下保留木纹。'}];
+        smartSelection.createdNode(owner.id);
+    });
+    const service=await textService(page,[JSON.stringify([{tool:'propose_visual_story',args:{style:'暖色写实漫剧，灯下保留木纹',assets:[],shots:[]}}])]);
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();
+    await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-assistant-input]').fill('确认，就按刚才的方案');
+    await page.locator('[data-assistant-send]').click();
+    await page.waitForFunction(()=>nodes.some(n=>n.visualSetting));
+    assert.match(service.calls[0].messages.at(-1).content,/灯下保留木纹/);
+    const result=await page.evaluate(()=>{
+        const card=CanvasVisualStory.card(),owner=nodes.find(n=>n.label==='创作助手');
+        const context=JSON.parse(CanvasAgentContext.message(owner,'继续创作'));
+        return [card.visualBrief.style,context.visual_setting.style,nodes.filter(n=>n.generationKind==='image').length];
+    });
+    assert.deepEqual(result,['暖色写实漫剧，灯下保留木纹','暖色写实漫剧，灯下保留木纹',0]);
+});

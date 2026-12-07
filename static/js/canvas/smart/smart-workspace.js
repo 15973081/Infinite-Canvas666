@@ -2423,6 +2423,7 @@ function bindPromptNodeControls(el, node){
         if(isSmartCanvasLocked()){textEl.value = node.text || ''; return;}
         if(!changed){pushUndo();changed=true;}
         node.text = event.target.value;
+        if(node.visualSetting)node.visualBrief=CanvasVisualStory.parse(node.text);
         scheduleSave();
     };
     textEl.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape')textEl.blur();});

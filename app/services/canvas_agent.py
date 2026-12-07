@@ -31,7 +31,22 @@ def fields(**spec):
 
 
 NODE = fields(node_id=(Name, ...))
+class VisualAsset(Arguments):
+    name: Name
+    category: Literal['character','scene','prop','storyboard_frame']
+    candidates: list[Name]
+    needs_confirmation: bool = False
+
+
+class VisualShot(Arguments):
+    title: Name
+    composition: Name
+    assets: list[Name]
+
+
 REGISTRY = {
+    'propose_visual_story': ('按剧本原文提出视觉基调、素材候选和分镜草案，仅供核对。', fields(
+        style=(Name, ...), assets=(list[VisualAsset], ...), shots=(list[VisualShot], ...))),
     'assemble_timeline_concat': ('将已有视频按 node_ids 顺序无损顺片，打开剪辑台并回写成片。单独调用。', fields(node_ids=(list[Name], ...))),
     'open_timeline_editor': ('携带选中视频打开原生剪辑台供用户编辑。单独调用。', fields(node_ids=(list[Name], ...))),
     'answer_user': ('仅在用户只需查询结果或需要澄清时，以自然语言回答。用户要求制作且有足够信息时应规划节点。', fields(text=(Name, ...))),
@@ -71,9 +86,11 @@ REGISTRY.update({
 })
 
 
-def tools():
+def tools(visual_story=False):
     result = []
     for name, (description, args) in REGISTRY.items():
+        if (name == 'propose_visual_story') != visual_story:
+            continue
         schema = args.model_json_schema()
         definitions = schema.pop('$defs', {})
 
@@ -90,11 +107,11 @@ def tools():
     return result
 
 
-def decode_calls(calls):
+def decode_calls(calls, visual_story=False):
     actions = []
     for call in calls:
         name = call['function']['name']
-        if name not in REGISTRY:
+        if name not in REGISTRY or (name == 'propose_visual_story') != visual_story:
             raise ValueError('模型请求了未开放的画布工具')
         args = REGISTRY[name][1].model_validate_json(call['function']['arguments'])
         actions.append({'tool': name, 'args': args.model_dump(exclude_none=True), **({'tool_call_id':call['id']} if call.get('id') else {})})

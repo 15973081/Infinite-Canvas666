@@ -50,6 +50,7 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
         const payload={message:request.message,system_prompt:request.systemPrompt||'',model:request.model,provider_id:request.providerId,
             messages:(request.messages||[]).filter(m=>['user','assistant'].includes(m.role)&&m.content&&!(m.role==='assistant'&&CanvasAgentTrace.legacy(m.content))).slice(-100).map(({role,content})=>({role,content})),images:request.images||[],videos:request.videos||[]};
         if(request.agentPlan){payload.agent_plan=true;payload.agent_rounds=request.rounds||[];}
+        if(request.visualStory)payload.visual_story=true;
         if(request.completedSummary)payload.completed_summary=request.completedSummary;
         if(request.videoSampling)payload.video_sampling=request.videoSampling;
         if(request.videoFrames)payload.video_frames=request.videoFrames;
@@ -124,7 +125,7 @@ function openShadoxAIPins(){
     return window.ShadoxAITags.openPins();
 }
 function openShadoxAIAssistant(){
-    const pendingPlan=nodes.find(n=>['WAITING_APPROVAL','PLANNING'].includes(n.agentDraft?.state));
+    const pendingPlan=nodes.find(n=>['WAITING_APPROVAL','PLANNING','AWAITING_ASSET'].includes(n.agentDraft?.state));
     if(isSmartCanvasLocked()&&!pendingPlan)return toast('请先开始编辑画布');
     const origin=canvas,epoch=window.MemberCanvasEdit?.active?.lease?.epoch;
     const panel=document.createElement('aside');panel.id='shadoxaiAssistantPanel';panel.className='shadoxai-assistant-panel';panel.setAttribute('aria-label','创作助手');
@@ -232,9 +233,12 @@ function openShadoxAIAssistant(){
             const trace=item.trace||((item.role==='assistant')&&CanvasAgentTrace.legacy(item.content));
             if(item.role==='status'&&item.reason)return '<details class="assistant-tool-trace is-error"><summary>'+CanvasAgentTrace.icon('error',13)+'<span>'+escapeHtml(item.label)+'</span><time>'+escapeHtml(item.elapsed)+'</time></summary><pre>'+escapeHtml(item.reason)+'</pre></details>';
             if(item.role==='status')return '<div class="assistant-runtime is-'+escapeAttr(item.state)+'">'+CanvasAgentTrace.icon(item.state,14)+'<span>'+escapeHtml(item.label)+'</span><time>'+escapeHtml(item.elapsed)+'</time></div>';
+            if(item.visualBriefId){
+                return '<article class="shadoxai-assistant-assistant"><p>'+escapeHtml(item.content)+'</p><button type="button" data-agent-focus="'+escapeAttr(item.visualBriefId)+'">定位本片视觉设定</button></article>';
+            }
             if(item.role==='delivery')return '<article class="assistant-delivery"><span>媒体已交付 · '+escapeHtml(item.label)+'</span><button type="button" data-delivery="'+escapeAttr(item.node_id)+'" data-media-url="'+escapeAttr(item.url)+'">查看结果</button></article>';
             if(trace)return CanvasAgentTrace.render({...item,trace,index});
-            return `<article class="shadoxai-assistant-${item.role}">${item.role==='user'?'':'<strong>创作助手</strong>'}<p>${escapeHtml(item.content)}</p>${item.role==='assistant'&&!item.agentReply&&item.content?.trim()?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`;}).join('')||`<div class="assistant-empty"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h7"/></svg></span><strong>创作助手</strong><p>引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p></div>`;if(active){root.insertAdjacentHTML('beforeend',CanvasAgentTrace.render({trace:active.tools,state:'running'}));root.append(active.el);}root.scrollTo({top:root.scrollHeight,behavior:'smooth'});
+            return `<article class="shadoxai-assistant-${item.role}">${item.role==='user'?'':'<strong>创作助手</strong>'}<p>${escapeHtml(item.content)}</p>${item.role==='assistant'&&!item.agentReply&&item.content?.trim()?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`;}).join('')||`<div class="assistant-empty"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h7"/></svg></span><strong>创作助手</strong><p>引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p></div>`;if(active){root.insertAdjacentHTML('beforeend',CanvasAgentTrace.render({trace:active.tools,state:'running'}));root.append(active.el);}visualChoices();root.scrollTo({top:root.scrollHeight,behavior:'smooth'});
     };
     const mode=panel.querySelector('[data-agent-mode]'),card=panel.querySelector('[data-agent-card]');
     const auto=panel.querySelector('[data-auto-run]'),run=card.querySelector('[data-run]'),pause=card.querySelector('[data-pause]'),estimate=card.querySelector('[data-estimate]'),cost=card.querySelector('output');
@@ -496,13 +500,18 @@ function openShadoxAIAssistant(){
         if(!view){view=document.createElement('button');view.dataset.viewPlan='';preview.append(view);}
         view.hidden=draft.state!=='WAITING_APPROVAL';view.textContent=overlay?.isConnected&&overlayDraft===draft?'关闭预览':'在画布中查看本次改动';
         view.onclick=()=>{if(overlay?.isConnected&&overlayDraft===draft){clearOverlay();view.textContent='在画布中查看本次改动';}else{focusPlan(draft);view.textContent='关闭预览';}};
-        const change=CanvasAgentContext.baselineChange(draft.baseline,owner,draft.calls);
-        if(change){apply.textContent='按新输入重新规划';preview.querySelector('strong').textContent=change;}
+        const change=(draft.visualPlan&&visualInputChange(draft.visualPlan))||CanvasAgentContext.baselineChange(draft.baseline,owner,draft.calls);
+        if(change||draft.visualPlan&&!CanvasAgentContext.same(draft.visualPlan.previous,CanvasVisualStory.settings())){apply.textContent='按新输入重新规划';preview.querySelector('strong').textContent=change||'本片视觉设定已编辑';}
         if(!canWrite())apply.textContent='重新取得编辑权';
         if(draft.state==='PLANNING'){preview.querySelector('ol').replaceChildren();return;}
         preview.querySelector('ol').replaceChildren(...CanvasAgentContext.steps(draft.calls).map(step=>{
             const li=document.createElement('li');li.textContent=step.description;
             const a=step.input,params=a.params||{};
+            if(draft.visualPlan&&step.task_type==='update_node'){
+                const n=nodes.find(n=>n.id===a.node_id);
+                li.textContent='修改 '+(n?.label||a.node_id);
+                const before=document.createElement('p');before.textContent='原提示词：'+(n?.promptDraftText||'');li.append(before);
+            }
             const prompts=step.task_type==='batch_run_subgraph'?(a.target_node_ids||[]).map(id=>promptPreview(draft,id)):[];
             for(const text of [a.prompt,...prompts,params.aspect_ratio,params.duration===undefined?null:params.duration+' 秒',step.task_type==='move_node'?'('+a.x+', '+a.y+')':null]){
                 if(text){const line=document.createElement('p');line.textContent=text;li.append(line);}
@@ -533,6 +542,117 @@ function openShadoxAIAssistant(){
         if(draft.state!=='TIMELINE')return;
         try{await executeTimeline(draft.calls[0],draft.scope,valid);if(valid())draft.state='COMPLETED';}
         catch(error){draft.state='FAILED';throw error;}
+    }
+    function visualInputChange(project){
+        const script=project.scriptIds?.[0];
+        if(script){
+            const n=nodes.find(n=>n.id===script);
+            if(!n||CanvasVisualStory.scriptText(n)!==project.originalScript)return '剧本原文已修改，请重新拆解';
+        }
+        for(const id of Object.values(project.bindings||{})){
+            const url=project.sources?.[id];
+            if(url&&!nodes.find(n=>n.id===id)?.images?.some(m=>m.url===url))return '已选参考图发生变化，请重新盘点';
+        }
+        return '';
+    }
+    function visualPlan(project,draft){
+        const changed=visualInputChange(project);if(changed)throw Error(changed);
+        const {calls,shots}=project.calls?project:CanvasVisualStory.compile(owner,project);
+        if(!calls.length){
+            if(project.style){pushUndo();CanvasVisualStory.write(owner,project);draft.state='COMPLETED';return;}
+            throw Error('剧本尚未得到分镜，请补充分场内容');
+        }
+        if(draft.scope){
+            const mapped=Object.values(project.bindings);
+            draft.scope.reference=[...new Set([...draft.scope.reference,...mapped.filter(id=>!draft.scope.modify.includes(id))])];
+            if(!draft.scope.modify.length){
+                const existing=shots.filter(s=>s.id).map(s=>s.id);
+                if(existing.length===shots.length)draft.scope.modify=existing;
+                else draft.scope.derived=existing;
+            }
+        }
+        draft.visualPlan={scriptIds:project.scriptIds,originalScript:project.originalScript,sources:project.sources,global:project.global,style:project.style,bindings:project.bindings,shots,previous:CanvasVisualStory.settings()};
+        draft.readNodeIds=[...new Set([...Object.values(project.bindings),...(project.scriptIds||[])])];
+        draft.calls=calls;
+        CanvasAgentTools.apply(owner,calls,CanvasAgentContext.references(owner),true);
+        draft.node_update_confirmation=CanvasAgentTools.confirmation(draft,calls);
+        draft.state='WAITING_APPROVAL';draft.baseline=CanvasAgentContext.baseline(owner);
+    }
+    function visualChoices(){
+        const pending=owner?.agentDraft?.visualPending;
+        if(!pending?.questions?.length||owner.agentDraft.state!=='AWAITING_ASSET')return;
+        const question=pending.questions[0],box=document.createElement('article');
+        const title=document.createElement('strong');title.textContent='请选择「'+question.name+'」的参考图';box.append(title);
+        for(const id of question.options){
+            const node=nodes.find(n=>n.id===id),media=node?.images?.find(m=>mediaKindForItem(m)==='image');
+            if(!media)continue;
+            const button=document.createElement('button');button.type='button';button.className='assistant-asset-choice';
+            button.setAttribute('aria-label',question.name+'：'+(media.visualMeta?.description||node.label||id));
+            button.append(referenceThumbnail(media,node),document.createTextNode(media.visualMeta?.description||node.label||id));
+            button.onclick=()=>{
+                const draft=owner.agentDraft;
+                if(!canWrite()||busy||draft.visualPending!==pending)return;
+                try{
+                    if(!CanvasAgentContext.same(pending.previous,CanvasVisualStory.settings()))throw Error('视觉设定已变化，请重新盘点');
+                    if(!nodes.includes(node)||!node.images.includes(media)||media.url!==pending.sources[id])throw Error('参考图已更换，请重新盘点');
+                    const changed=visualInputChange(pending);if(changed)throw Error(changed);
+                    const next={...pending,bindings:{...pending.bindings,[question.name]:id},questions:pending.questions.slice(1)};
+                    if(!next.questions.length)visualPlan(next,draft);
+                    pushUndo();CanvasVisualStory.write(owner,next);
+                    if(draft.visualPlan)draft.visualPlan.previous=CanvasVisualStory.settings();
+                    if(next.questions.length){next.previous=CanvasVisualStory.settings();draft.visualPending=next;}
+                    else delete draft.visualPending;
+                    scheduleSave();draw();drawPlan();
+                }catch(error){statusLine.textContent=error.message;}
+            };box.append(button);
+        }
+        messages.append(box);
+    }
+    async function readVisualScript(script,goal,scope,model,r,valid,scopedImages){
+        const text=script?CanvasVisualStory.scriptText(script):'',parts=script?CanvasVisualStory.pages(text):[''],previous=CanvasVisualStory.settings();
+        const inventory=CanvasAgentContext.readers.list_assets().filter(a=>a.kind==='image'&&(!scopedImages||scope.reference.includes(a.node_id)||scope.modify.includes(a.node_id)||Object.values(previous?.bindings||{}).includes(a.node_id)))
+            .map(({node_id,index,title,name,visualMeta})=>({node_id,index,title,name,visualMeta:visualMeta&&{
+                assetCategory:visualMeta.assetCategory,hasHumanFace:visualMeta.hasHumanFace,description:visualMeta.description}}));
+        const sources=Object.fromEntries(inventory.map(a=>[a.node_id,nodes.find(n=>n.id===a.node_id).images[a.index].url]));
+        const history=(owner.assistantMessages||[]).slice(0,-1).filter(m=>['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-8)
+            .map(m=>({role:m.role,content:m.content.slice(0,1600)}));
+        const project={style:'',candidates:Object.create(null),uncertain:[],characters:[],shots:[],scriptIds:script?[script.id]:[],originalScript:text,sources,previous};
+        for(const [index,part] of parts.entries()){
+            phase('正在拆解剧本 '+(index+1)+' / '+parts.length);
+            await runShadoxAITextTask(owner,{...model,agentPlan:true,visualStory:true,messages:history,systemPrompt:'仅调用 propose_visual_story。按原文顺序拆为逐镜静帧画面。composition 写本镜人物动作、构图和光影，不重复全片画风。style 保留用户确认的色调、画幅与质感。assets 使用剧本角色和场景名，对照素材像素描述与用户明确指定的绑定。多个合理候选全部列出；即使只有一张候选但身份或场景未能确定，也标记 needs_confirmation，由用户点图；不要根据未命名文件名猜身份。只为本段实际需要的素材提问。shots.assets 按引用顺序填写对应名称。不得生成媒体。',message:JSON.stringify({goal,mode:script?'按剧本拆镜':'仅记录用户明确的视觉设定和素材对应，shots 返回空数组',script_part:part,part:index+1,total:parts.length,visual_setting:previous,style:project.style,inventory,previous_shot:project.shots.at(-1)})},calls=>{
+                const proposal=calls.length===1&&calls[0].tool==='propose_visual_story'&&calls[0].args;
+                if(!proposal?.style?.trim()||(script&&!proposal.shots?.length))throw Error('本段未返回完整分镜，尚未应用草案');
+                if(!project.style)project.style=proposal.style;
+                for(const asset of proposal.assets){
+                    if(asset.candidates.some(id=>!Object.hasOwn(sources,id)))throw Error('规划引用了素材清单之外的图片');
+                    if(asset.candidates.some(id=>inventory.filter(a=>a.node_id===id).length>1))throw Error(asset.name+' 的候选节点包含多张图片，请将所需图片单独放为一个节点后再确认');
+                    const list=project.candidates[asset.name]||[];
+                    project.candidates[asset.name]=[...new Set([...list,...asset.candidates])];
+                    if(asset.needs_confirmation)project.uncertain.push(asset.name);
+                    if(asset.category==='character')project.characters.push(asset.name);
+                }
+                if(script)project.shots.push(...proposal.shots);
+            },()=>valid()&&active===r&&(!script||(nodes.includes(script)&&CanvasVisualStory.scriptText(script)===text))&&CanvasAgentContext.same(previous,CanvasVisualStory.settings()),JSON.parse,optionsFor(r));
+        }
+        if(/替换|换成|改用|改为|更换/.test(goal)){
+            project.replaceNames=Object.keys(project.candidates).filter(name=>goal.includes(name));
+            for(const name of project.replaceNames){
+                const picked=project.candidates[name].filter(id=>scope?.reference.includes(id));
+                if(picked.length)project.candidates[name]=picked;
+            }
+        }
+        Object.assign(project,CanvasVisualStory.resolve(project));
+        const draft={id:r.binding.run_id,run_id:r.binding.run_id,goal,scope,model,events:[],state:'AWAITING_ASSET'};
+        owner.agentDraft=draft;
+        const groups=new Map();
+        for(const asset of inventory){
+            const kind=({character:'人物',scene:'场景',prop:'道具',storyboard_frame:'分镜画面'})[asset.visualMeta?.assetCategory]||'未识图';
+            groups.set(kind,(groups.get(kind)||0)+1);
+        }
+        const counts=Array.from(groups,([kind,count])=>kind+' '+count+' 张').join('、');
+        const inventoryText=Object.entries(project.candidates).map(([name,ids])=>name+' · '+(project.bindings[name]?'已匹配':ids.length?'待选择':'缺少参考图')).join('，');
+        owner.assistantMessages.push({role:'assistant',agentReply:true,content:(script?'已拆解 '+project.shots.length+' 镜。':'本片视觉设定：'+project.style+'。')+(counts?'素材盘点：'+counts+'。':'')+inventoryText});
+        if(project.questions.length)draft.visualPending=project;else visualPlan(project,draft);
     }
     function acceptPlan(calls,draft){
         try{return acceptPlanCalls(calls,draft);}
@@ -572,7 +692,7 @@ function openShadoxAIAssistant(){
         }
         calls=CanvasAgentTools.expandShots(calls).map(c=>c.tool==='connect_nodes'&&['start_frame','end_frame'].includes(c.args.target_port)
             ? {...c,args:{...c.args,target_port:'image_ref'}} : c);
-        calls=CanvasAgentTools.compileReferences(calls);
+        calls=CanvasAgentTools.compileReferences(CanvasVisualStory.inherit(calls,draft.scope));
         const wantsVideo=/(制作|生成|出片|开始生成|渲染|做).*(视频|短片)|开始生成/i.test(draft.goal)&&!/(只建图|只.*创建.*节点|不.*生成)/.test(draft.goal);
         const videos=calls.filter(c=>c.tool==='create_node'&&c.args.type==='video');
         if(wantsVideo){
@@ -698,7 +818,7 @@ function openShadoxAIAssistant(){
         try{
             await CanvasAgentContext.loadModels(true);
             if(active!==r||!canWrite()||owner.agentDraft!==draft)return;
-            const change=CanvasAgentContext.baselineChange(draft.baseline,owner,draft.calls);
+            const change=(draft.visualPlan&&visualInputChange(draft.visualPlan))||CanvasAgentContext.baselineChange(draft.baseline,owner,draft.calls);
             if(change){showPreview();throw Error(change+'，请按新输入重新规划');}
             if(draft.state==='PLANNING'){
                 const response=await CanvasApi.getCanvasLLMTaskRequest(draft.id);
@@ -735,6 +855,8 @@ function openShadoxAIAssistant(){
                 if(draft.state==='OBSERVED'){draft.model||=shadoxaiTextModelValue(panel);await planTurn(draft,()=>active===r&&canWrite());}
                 notice.textContent='';scheduleSave();draw();drawPlan();return;
             }
+            if(draft.visualPlan?.global&&draft.visualPlan.shots.some(s=>nodes.find(n=>n.id===s.id)?.visualShot?.locked))throw Error('有镜头已锁定，请重新规划全片改调');
+            if(draft.visualPlan&&!CanvasAgentContext.same(draft.visualPlan.previous,CanvasVisualStory.settings()))throw Error('视觉设定已编辑，请按最新内容重新规划');
             await showTools(draft.calls,r);
             if(active!==r||!canWrite()||!CanvasAgentContext.accepts(r.binding))return;
             CanvasAgentTools.apply(owner,draft.calls,CanvasAgentContext.references(owner),true);
@@ -746,6 +868,14 @@ function openShadoxAIAssistant(){
             draft.state=draft.calls.some(c=>c.tool==='batch_run_subgraph')?'READY':'COMPLETED';(draft.events||=[]).push({state:draft.state,at:Date.now()});delete draft.baseline;
             const obs=owner.agentObservations,counters={};
             draft.createdNodeIds=Object.fromEntries((obs.nodes||[]).map(n=>[n.temp_id,n.node_id]));
+            if(draft.visualPlan){
+                CanvasVisualStory.write(owner,draft.visualPlan);
+                delete draft.visualPlan.originalScript;delete draft.visualPlan.scriptIds;delete draft.visualPlan.sources;
+                for(const shot of draft.visualPlan.shots){
+                    const n=nodes.find(n=>n.id===(shot.id||draft.createdNodeIds[shot.temp]));
+                    if(n)n.visualShot={...n.visualShot,scriptId:shot.scriptId,scriptIndex:shot.scriptIndex,composition:shot.composition,assets:shot.assets,exception:shot.exception||'',lastPrompt:n.promptDraftText};
+                }
+            }
             const trace=CanvasAgentTrace.round(draft.calls,draft.calls.map(c=>{
                 const lists={create_node:obs.nodes,connect_nodes:obs.edges,update_node:obs.updates,move_node:obs.moves,disconnect_nodes:obs.disconnected,delete_node:obs.deleted,inspect_node_result:obs.results};
                 if(Object.hasOwn(lists,c.tool)){const i=counters[c.tool]||0;counters[c.tool]=i+1;return lists[c.tool]?.[i];}
@@ -771,6 +901,7 @@ function openShadoxAIAssistant(){
             draft.tool_sync_status='synced';
             if(draft.calls.some(c=>c.tool==='batch_run_subgraph')&&CanvasDagRunner.graph(owner).items.length){
                 await price();if(active===r&&canWrite()&&!draft.repairIds&&auto.checked&&!draft.calls.some(c=>['delete_node','disconnect_nodes'].includes(c.tool)))await execute();
+            }else if(draft.visualPlan){owner.assistantMessages.push({role:'assistant',agentReply:true,visualBriefId:CanvasVisualStory.card()?.id,content:'已保存本片视觉设定及 '+draft.visualPlan.shots.length+' 镜提示词。'});scheduleSave();draw();
             }else if(draft.state==='COMPLETED'){
                 const names=(obs.nodes||[]).map(entry=>nodes.find(n=>n.id===entry.node_id)?.label).filter(Boolean);
                 await finalReply(draft,completionSummary(names,0,r.start));
@@ -878,6 +1009,12 @@ function openShadoxAIAssistant(){
                 const line=document.createElement('p'),event=liveStatus.get(n.id);
                 line.textContent=n.label+' · '+(n.agentState==='running'&&phases[event?.status]||states[n.agentState]||'就绪')+(n.agentError?' · '+n.agentError:'');
                 group.append(line);
+                if(n.visualShot){
+                    const label=document.createElement('label'),lock=document.createElement('input');
+                    lock.type='checkbox';lock.checked=Boolean(n.visualShot.locked);lock.disabled=!canWrite();
+                    lock.onchange=()=>{if(!canWrite()||busy){lock.checked=Boolean(n.visualShot.locked);return;}pushUndo();n.visualShot.locked=lock.checked;scheduleSave();};
+                    label.append(lock,document.createTextNode('锁定本镜定调'));group.append(label);
+                }
                 if(n.agentState==='failed'&&!smartPendingTasks(n).length){
                     const retry=document.createElement('button');retry.type='button';retry.textContent='AI 改写并重试';
                     retry.onclick=()=>{field.value='请针对节点 '+n.id+' 修正提示词或参数，保留原意并符合生成服务规范。调用 update_node，然后仅计划重跑该节点及其未完成的下游。错误信息：'+n.agentError;field.dispatchEvent(new Event('input'));send.click();};
@@ -1170,8 +1307,16 @@ function openShadoxAIAssistant(){
                 }
                 if(match||candidates.length===1){locked=match||candidates[0];owner=nodes.find(n=>n.id===locked.agentOwner);setTarget(locked);}
             }
+            if(agentMode&&!scope?.modify.length&&/全片|整集|第\s*\d+\s*镜|剧本/.test(input)){
+                const visualOwner=CanvasVisualStory.card()?.visualOwner;
+                owner=nodes.find(n=>n.id===visualOwner)||owner;
+            }
+            if(agentMode&&/拆镜|剧本|视觉设定|全片画风/.test(input)&&owner&&owner.label!=='创作助手'&&!owner.agentFrame){
+                owner=nodes.find(n=>n.id===owner.agentOwner)||nodes.find(n=>n.label==='创作助手')||null;
+            }
             if(!owner||!nodes.includes(owner)){
-                owner=scope?nodes.find(n=>n.label==='创作助手'&&!scope.reference.includes(n.id)):selectedNode();
+                owner=scope?nodes.find(n=>n.label==='创作助手'&&!scope.reference.includes(n.id)):
+                    agentMode&&/拆镜|剧本|视觉设定|全片画风/.test(input)?null:selectedNode();
                 if(!owner){const point=viewportCenter();owner=createPromptNode(point.x,point.y,{select:false});owner.label='创作助手';}
             }
             if(agentMode&&(pricing||CanvasDagRunner.busy(owner)||(owner.agentDraft?.state==='PLANNING'&&!sequence&&!isAssetVerificationRequest(input))))throw Error('请先查询或取消当前任务');
@@ -1193,13 +1338,36 @@ function openShadoxAIAssistant(){
                 mode.disabled=true;quotation=null;run.disabled=true;
                 await CanvasAgentContext.loadModels(true);if(!valid())throw Error('画布编辑状态已变化');
                 if(owner.agentDraft?.state==='PLANNING'&&!isAssetVerificationRequest(input))throw Error('已有待确认的规划任务，请先查询或取消原计划');
+                if(owner.agentDraft?.state==='AWAITING_ASSET'){
+                    if(/取消|放弃/.test(input)){owner.agentDraft.state='CANCELLED';delete owner.agentDraft.visualPending;}
+                    else owner.assistantMessages.push({role:'assistant',agentReply:true,content:'本轮剧本已读完，请点选下方待确认的参考图，或发送「取消」结束这份草案。'});
+                    field.value='';scheduleSave();draw();drawPlan();return;
+                }
                 const lastBatch=owner.lastMediaBatch;
                 const repair=lastBatch&&/重跑|重试|修好|修复.*(?:失败|重)/.test(input);
                 if(lastBatch&&!repair&&/失败|没成功|未成功/.test(input)&&/哪|为什么|原因|怎么回事|多少/.test(input)){
                     owner.assistantMessages.push({role:'assistant',agentReply:true,content:mediaBatchSummary(lastBatch.results)});
                     field.value='';draw();scheduleSave();return;
                 }
-                if(!repair)await analyzeImages(scope,model,r,valid);
+                const scripts=nodes.filter(n=>CanvasVisualStory.scriptText(n).trim());
+                const revise=/拆镜|拆解|按剧本/.test(input)?null:CanvasVisualStory.revision(owner,input,scope);
+                if(revise){
+                    const draft={id:r.binding.run_id,run_id:r.binding.run_id,goal:input,scope,model,events:[]};
+                    owner.agentDraft=draft;visualPlan(revise,draft);field.value='';scheduleSave();draw();drawPlan();return;
+                }
+                const breakdown=/剧本|全本拆镜|全本分镜|按分场拆镜/.test(input);
+                const priorReply=history.filter(m=>m.role==='assistant'&&m.content).at(-1)?.content||'';
+                const confirmsStyle=/^(?:可以|确认|就按|就用|采用|定下来)/.test(input)&&/全片|画风|风格|基调|视觉设定/.test(priorReply);
+                const settingOnly=(confirmsStyle||/视觉设定|全片画风|全片风格|定妆照对应|素材对应关系/.test(input)&&!/建议|怎么选|比较|备选|可以吗|[？?]/.test(input))&&!breakdown;
+                const visualRequest=(scripts.length&&breakdown&&/拆|做成|分镜|盘点|定调|制作|先看|生成|编排/.test(input)||settingOnly)&&!isAssetVerificationRequest(input);
+                const scopedImages=scope&&[...scope.reference,...scope.modify].some(id=>nodes.find(n=>n.id===id)?.images?.some(m=>mediaKindForItem(m)==='image'));
+                if(!repair)await analyzeImages(visualRequest&&!scopedImages?null:scope,model,r,valid);
+                if(visualRequest){
+                    const selected=scripts.filter(n=>scope?.reference.includes(n.id)||scope?.modify.includes(n.id)||selectedNodeIds().includes(n.id));
+                    const script=selected.length===1?selected[0]:scripts.length===1?scripts[0]:null;
+                    if(breakdown&&!script)throw Error('画布有多份剧本，请从画布选择本次要拆解的分镜脚本');
+                    await readVisualScript(settingOnly?null:script,input,scope,model,r,valid,scopedImages);field.value='';scheduleSave();draw();drawPlan();return;
+                }
                 if(isAssetVerificationRequest(input)){
                     const report=[],failures=[];
                     const selected=scope?[...scope.modify,...scope.reference]:null;

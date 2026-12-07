@@ -1217,7 +1217,7 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
             if payload.agent_plan and not payload.completed_summary:
                 from app.services.canvas_agent import conversation, tools
                 upstream_messages.extend(conversation(payload.agent_rounds))
-                req_body.update(tools=tools(), tool_choice='auto')
+                req_body.update(tools=tools(payload.visual_story), tool_choice='required' if payload.visual_story else 'auto')
             if _is_apimart:
                 req_body["stream"] = False   # APIMart 默认流式，强制关闭
             from app.storage.submission import paid_post
@@ -1248,7 +1248,9 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
             calls = data['choices'][0]['message'].get('tool_calls') or []
             if calls:
                 from app.services.canvas_agent import decode_calls
-                text = decode_calls(calls)
+                text = decode_calls(calls, payload.visual_story)
+            elif payload.visual_story:
+                raise ValueError('视觉拆镜未返回结构化草案')
             else:
                 from app.services.canvas_agent import text_reply
                 text = text_reply(data['choices'][0], text)

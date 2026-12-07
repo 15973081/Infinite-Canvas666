@@ -419,7 +419,7 @@ function openSmartStoryboard(node){
     draw();
     modal.addEventListener('input',event=>{const field=event.target.dataset.field;if(field){const shot=shots[Number(event.target.dataset.shot)];shot[field]=field==='duration'?Math.max(.1,Number(event.target.value)||5):event.target.value;if(['prompt','videoPrompt'].includes(field)){shot.promptStatus='completed';delete shot.promptError;}}});
     modal.addEventListener('input',event=>{const field=event.target.dataset.assetField;if(field)assets[Number(event.target.dataset.assetIndex)][field]=event.target.value;});
-    const save=()=>{if(!valid())return false;pushUndo();node.shots=shots;if(node.storyboardAssets||assets.length)node.storyboardAssets=assets;render();scheduleSave();return true;};
+    const save=()=>{if(!valid())return false;pushUndo();node.storyboardConfig={...node.storyboardConfig,script:modal.querySelector('[data-story-script]').value,style:modal.querySelector('[data-story-style]').value};node.shots=shots;if(node.storyboardAssets||assets.length)node.storyboardAssets=assets;render();scheduleSave();return true;};
     modal.addEventListener('click',async event=>{
         const button=event.target.closest('button');if(!button)return;
         if(button.hasAttribute('data-story-close')){save();modal.remove();return;}

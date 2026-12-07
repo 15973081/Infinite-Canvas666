@@ -229,7 +229,7 @@ const CanvasAgentTools=(()=>{
     function checkScope(scope,calls){
         if(!scope)return;
         const derived=new Set(!scope.modify.length?calls.filter(c=>c.tool==='create_node'&&!nodes.some(n=>n.id===c.args.temp_id)).map(c=>c.args.temp_id):[]);
-        const target=id=>scope.modify.includes(id)||derived.has(id),known=id=>target(id)||scope.reference.includes(id);
+        const target=id=>scope.modify.includes(id)||scope.derived?.includes(id)||derived.has(id),known=id=>target(id)||scope.reference.includes(id);
         for(const {tool,args} of calls){
             if(Object.hasOwn(CanvasAgentContext.readers,tool)||tool==='answer_user')continue;
             const ok=tool==='create_node'?derived.has(args.temp_id):tool==='batch_run_subgraph'?[args.root_node_ids,args.target_node_ids].every(ids=>ids?.length&&ids.every(target)):

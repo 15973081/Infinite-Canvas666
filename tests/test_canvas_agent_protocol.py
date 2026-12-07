@@ -60,3 +60,17 @@ def test_new_model_contract_drives_admission():
     learned = merge(synced, {'input_video_rules':{'total_max_duration':12}}, 'learned_from_gateway')
     refreshed = merge(learned, {'input_video_rules':{'total_max_duration':25,'max_count':2}}, 'synced')
     assert refreshed['input_video_rules'] == {'total_max_duration':12,'max_count':2}
+
+def test_visual_story_planning_accepts_only_drafts_and_preserves_candidate_order():
+    from app.models import CanvasLLMRequest
+    args = {'style': '暖色漫剧', 'assets': [{'name': '球厅', 'category': 'scene', 'candidates': ['b', 'a'], 'needs_confirmation': True}],
+            'shots': [{'title': '入店', 'composition': '门口全景', 'assets': ['球厅']}]}
+    call = {'function': {'name': 'propose_visual_story', 'arguments': json.dumps(args)}}
+    assert [t['function']['name'] for t in tools(True)] == ['propose_visual_story']
+    assert json.loads(decode_calls([call], True))[0]['args'] == args
+    with pytest.raises(ValueError):
+        decode_calls([call])
+    with pytest.raises(ValueError):
+        decode_calls([{'function': {'name': 'batch_run_subgraph', 'arguments': '{}'}}], True)
+    with pytest.raises(ValidationError):
+        CanvasLLMRequest(message='分镜', visual_story=True)

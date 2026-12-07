@@ -83,7 +83,7 @@ const CanvasAgentContext=(()=>{
         for(const ref of reference_nodes){const media=scope.media?.[ref.node_id];if(media)ref.media={url:media.url,kind:media.kind,name:media.name};}
         const viewport_nodes=reference_nodes.length?[]:owner.agentDraft?.viewportCandidates||[];
         const claimed=new Set([...reference_nodes.map(n=>n.node_id),...viewport_nodes]);
-        const envelope={goal,context,last_media_batch:owner.lastMediaBatch,repair_node_ids:owner.agentDraft?.repairIds,canvas_id:canvas.id,conversation_id:owner.id,run_id:owner.agentDraft?.run_id,
+        const envelope={goal,context,visual_setting:CanvasVisualStory.settings(),last_media_batch:owner.lastMediaBatch,repair_node_ids:owner.agentDraft?.repairIds,canvas_id:canvas.id,conversation_id:owner.id,run_id:owner.agentDraft?.run_id,
             reference_nodes,viewport_nodes,context_nodes:context.nodes.map(n=>n.id).filter(id=>!claimed.has(id)),explicit_targets:owner.agentDraft?.scope?.modify,explicit_references:owner.agentDraft?.scope?.reference,viewport_candidates:owner.agentDraft?.viewportCandidates,existingEdges:context.edges.map(e=>[e.from,e.source_port,e.to,e.target_port])};if(owner.agentDraft?.contentGoal)envelope.content_intent=owner.agentDraft.contentGoal;if(owner.agentDraft?.targetId)envelope.target_node_id=owner.agentDraft.targetId;if(!owner.agentDraft?.rounds?.length)envelope.observations=owner.agentObservations;
         let text=JSON.stringify(envelope);
         if(text.length<=48000)return text;

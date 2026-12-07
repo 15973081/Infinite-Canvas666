@@ -419,3 +419,25 @@ def test_agent_planning_accepts_text_reply(world):
     assert task['status'] == 'succeeded'
     import json
     assert json.loads(task['result']['text']) == [{'tool':'answer_user','args':{'text':REPLY}}]
+
+def test_visual_story_worker_offers_only_draft_tool_and_keeps_all_scene_text(world):
+    import json
+    _, _, lease, body = prepared(world, 'smart')
+    body.update(agent_plan=True, visual_story=True, message='第一场 开球\n'+'球厅。'*1500+'\n末场 收杆')
+    receipt = submit(world, body, lease)
+    assert receipt.status_code == 200, receipt.text
+    draft = {'style': '暖色', 'assets': [], 'shots': [{'title': '收杆', 'composition': '球厅全景', 'assets': []}]}
+
+    async def respond(client, url, **kwargs):
+        request = kwargs['json']
+        assert request['messages'][-1]['content'] == body['message']
+        assert [t['function']['name'] for t in request['tools']] == ['propose_visual_story']
+        assert request['tool_choice'] == 'required'
+        return httpx.Response(200, request=httpx.Request('POST', url), json={
+            'choices': [{'message': {'content': None, 'tool_calls': [{'type': 'function', 'function': {
+                'name': 'propose_visual_story', 'arguments': json.dumps(draft)}}]}}], 'usage': USAGE})
+
+    with patch.object(httpx.AsyncClient, 'post', respond):
+        task = execute(world, receipt.json()['task_id'])
+    assert task['status'] == 'succeeded', task
+    assert json.loads(task['result']['text']) == [{'tool': 'propose_visual_story', 'args': draft}]
