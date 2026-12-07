@@ -63,7 +63,7 @@ const CanvasSeriesPlan=(()=>{
         if(!Array.isArray(value?.shots)||!value.shots.length||!Array.isArray(value.assets))throw Error('分镜稿缺少镜头或资产表');
         const shots=value.shots.map((s,index)=>{
             if(!(Number.isFinite(s.seconds)&&s.seconds>0)||!['scene','framing','subject','action'].every(k=>typeof s[k]==='string'&&s[k].trim())||!Array.isArray(s.assets))throw Error('第 '+(index+1)+' 镜缺少时长、场景、景别、主体、动作或素材引用');
-            return {scene:s.scene,framing:s.framing,subject:s.subject,action:s.action,dialogue:s.dialogue||'',lighting:s.lighting||'',seconds:s.seconds,assets:s.assets,count:1};
+            return {scene:s.scene,continuity:s.continuity_group||'',framing:s.framing,subject:s.subject,action:s.action,dialogue:s.dialogue||'',lighting:s.lighting||'',seconds:s.seconds,assets:s.assets,count:1};
         });
         return normalize(shots,value.assets);
     }
@@ -78,70 +78,151 @@ const CanvasSeriesPlan=(()=>{
             const cols=table[header],id=cols.findIndex(c=>/^(镜号|镜头号|镜头编号)$/.test(c)),duration=cols.findIndex(c=>c.includes('时长')),scene=cols.findIndex(c=>/场景|场次/.test(c));
             const rows=table.slice(header+1).filter(r=>r.length>1&&!r.every(c=>/^:?-+:?$/.test(c)));
             if(rows.length&&rows.every(r=>r.length===cols.length&&r[id]&&/^\d+(?:\.\d+)?(?:\s*(?:s|秒))?$/i.test(r[duration])&&parseFloat(r[duration])>0)){
-                return normalize(rows.map(r=>({raw:r.join(' | '),scene:r[scene]||'',count:1,seconds:parseFloat(r[duration]),fixed:true,
-                    assets:assets.filter(a=>r.some(c=>c.includes(a.name))).map(a=>a.name)})),assets);
+                const light=cols.findIndex(c=>/光照|时段|光线/.test(c));
+                const continuity=cols.findIndex(c=>/对白组|情绪段|衔接组/.test(c));
+                const refs=cols.flatMap((c,i)=>/参考资产|参考图|角色|人物|场景|地点/.test(c)?[{i,type:/场景|地点/.test(c)?'scene':/角色|人物/.test(c)?'character':'prop'}]:[]);
+                const shots=rows.map(r=>{
+                    const used=refs.flatMap(({i,type})=>names(r[i]).map(name=>({name,type})));
+                    assets.push(...used);
+                    return {raw:r.join(' | '),scene:r[scene]||'',lighting:r[light]||'',continuity:r[continuity]||'',count:1,seconds:parseFloat(r[duration]),fixed:true,
+                        assets:[...new Set([...used.map(a=>a.name),...assets.filter(a=>r.some(c=>c.includes(a.name))).map(a=>a.name)])]};
+                });
+                return {imported:true,...normalize(shots,assets)};
             }
         }
-        const make=(raw,seconds,count,scene)=>({raw,seconds,count,scene,assets:assets.filter(a=>raw.includes(a.name)||scene.includes(a.name)).map(a=>a.name),fixed:true});
+        let location='',cast='',lighting='',continuity='';
+        const context=line=>{
+            if(/^(场景|地点|场次)\s*[:：]/.test(line)){location=line;cast='';lighting='';continuity='';return true;}
+            if(/^(光照|时段|光线)\s*[:：]/.test(line)){lighting=line.replace(/^[^:：]+[:：]\s*/,'');return true;}
+            if(/^(对白组|情绪段|衔接组)\s*[:：]/.test(line)){continuity=line.replace(/^[^:：]+[:：]\s*/,'');return true;}
+            if(/^(角色|人物)\s*[:：]/.test(line)){cast=line;return true;}
+            return false;
+        };
+        const make=(raw,seconds,count)=>({raw,seconds,count,scene:location,cast,lighting,continuity,fixed:true});
         const marks=[...source.matchAll(marker)],shots=[];
         if(marks.length){
             const prefix=source.slice(0,marks[0].index).trim();
-            if(prefix.split('\n').some(l=>l&&!/^(?:#|场景|地点|角色|人物|场次)/.test(l)))return null;
+            if(prefix.split('\n').some(l=>l.trim()&&!context(l.trim())&&!l.startsWith('#')))return null;
             for(const [i,m] of marks.entries()){
                 const raw=source.slice(m.index+m[0].length,marks[i+1]?.index).trim();
                 if(!raw||!Number(m[1])||!Number(m[2]))return null;
-                const lines=raw.split('\n'),subshots=[];
-                for(const line of lines){
+                const subshots=[],locations=new Set(),lights=new Set(),body=[];
+                for(const line of raw.split('\n')){
+                    if(!line.trim()||context(line.trim()))continue;
+                    locations.add(location);lights.add(lighting);body.push(line);
                     if(shotLine.test(line)&&time.test(line)){
-                        subshots.push(make(line,Number(line.match(time)[1]),1,prefix));
+                        subshots.push(make(line,Number(line.match(time)[1]),1));
                     }else if(subshots.length)subshots.at(-1).raw+='\n'+line;
                 }
+                if(!body.length)return null;
+                if(locations.size>1||lights.size>1)throw Error('原稿第 '+(i+1)+' 组跨场，请先拆为独立分组');
                 if(subshots.length===Number(m[2])&&subshots.every(s=>s.seconds>0)){
                     shots.push(...subshots.map(s=>({...s,group:i,groupSeconds:Number(m[1])})));
-                }else shots.push(make(raw,Number(m[1]),Number(m[2]),prefix));
+                }else shots.push({...make(body.join('\n'),Number(m[1]),Number(m[2])),scene:[...locations][0],group:i,groupSeconds:Number(m[1])});
             }
         }else{
-            let current=null,scene='';
+            let current=null;
             for(const line of source.split('\n').map(l=>l.trim()).filter(Boolean)){
-                if(/^(场景|地点|角色|人物|场次)[:：]/.test(line)){scene+='\n'+line;continue;}
+                if(context(line))continue;
                 if(shotLine.test(line)){
                     const duration=line.match(time);if(!duration||!Number(duration[1]))return null;
-                    current=make(line,Number(duration[1]),1,scene.trim());shots.push(current);
+                    current=make(line,Number(duration[1]),1);shots.push(current);
                 }else if(current){current.raw+='\n'+line;}else return null;
             }
         }
         if(!shots.length)return null;
-        for(const s of shots)s.assets=assets.filter(a=>(s.raw+s.scene).includes(a.name)).map(a=>a.name);
-        return normalize(shots,assets);
+        for(const s of shots)s.assets=assets.filter(a=>(s.raw+s.scene+s.cast).includes(a.name)).map(a=>a.name);
+        return {imported:true,...normalize(shots,assets)};
     }
     function description(s){
         return s.raw||[s.framing,s.subject,s.action,s.dialogue,s.lighting].filter(Boolean).join(' · ');
     }
-    function pack(board,mode,target,range){
-        const segments=[];let group=[],sum=0;
-        function flush(){
-            if(!group.length)return;
-            const wanted=group[0].groupSeconds??(mode==='fixed'&&!group[0].fixed?target:sum);
-            const duration=VideoDurationPolicy.clamp(wanted,range);
-            let end=0;
-            const lines=group.map((s,index)=>{
-                const start=end;end=index===group.length-1?duration:Math.round((end+s.seconds*duration/sum)*100)/100;
-                return '['+start+'-'+end+'s] '+description(s);
-            });
-            segments.push({duration,count:group.reduce((n,s)=>n+s.count,0),text:[group[0].scene,...lines].filter(Boolean).join('\n'),
-                assets:[...new Set(group.flatMap(s=>s.assets))],adjustment:duration===wanted?'':wanted+'s → '+duration+'s'});
-            group=[];sum=0;
-        }
-        for(const shot of board.shots){
-            if(shot.group!==undefined){
-                if(group.length&&group[0].group!==shot.group)flush();
-                group.push(shot);sum+=shot.seconds;continue;
+    function unitsFor(shots){
+        const units=[];
+        let scene,lighting;
+        for(const shot of shots){
+            if(shot.scene!==scene){scene=shot.scene;lighting='';}
+            lighting=shot.lighting||lighting;
+            let unit=units.at(-1);
+            if(shot.group!==undefined&&unit?.group===shot.group){
+                if(unit.scene!==scene||unit.lighting!==lighting)throw Error('原稿同一组包含换场或光照变化，请先拆开该组');
+            }else{
+                unit={group:shot.group,scene,lighting,shots:[],seconds:0,count:0};
+                units.push(unit);
             }
-            if(group.length&&(group[0].group!==undefined||shot.fixed||mode==='fixed'||group[0].scene!==shot.scene||sum+shot.seconds>Math.min(target,range.max)))flush();
-            group.push(shot);sum+=shot.seconds;
-            if(shot.fixed||mode==='fixed')flush();
+            unit.shots.push(shot);unit.count+=shot.count;unit.seconds=shot.groupSeconds??(unit.seconds+shot.seconds);
         }
-        flush();return segments;
+        return units;
+    }
+
+    // Compare whole suffixes: legal narrative pacing first, then continuity,
+    // target overshoot and the cost of another segment or excessive cuts.
+    function better(a,b){
+        if(!b)return true;
+        for(let i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>1e-8)return a[i]<b[i];
+        return false;
+    }
+    function pack(board,mode,target,range,refsFor=s=>s.assets){
+        if(range.allowed){
+            const stops=range.allowed.filter(n=>n>=range.min&&n<=range.max);
+            if(!stops.length)throw Error('当前模型与分辨率没有合法时长档位');
+            range={...range,min:Math.min(...stops),max:Math.max(...stops),allowed:stops};
+        }
+        const units=unitsFor(board.shots),n=units.length,best=new Array(n+1);
+        best[n]={cost:[0,0,0,0,0]};
+        let issue='';
+        for(let start=n-1;start>=0;start--){
+            const first=units[start],refs=new Set();let natural=0,count=0,hasShort=false;
+            for(let end=start;end<n;end++){
+                const u=units[end],single=start===end;
+                if(!single&&(u.scene!==first.scene||u.lighting!==first.lighting))break;
+                const protectedCut=!single&&(units[end-1].group!==undefined||u.group!==undefined||mode==='fixed');
+                if(protectedCut&&natural>=range.min&&u.seconds>=range.min)break;
+                hasShort ||= u.seconds<range.min;
+                natural+=u.seconds;count+=u.count;
+                for(const shot of u.shots)for(const id of refsFor(shot))refs.add(id);
+                if(range.max_ref_images!=null&&refs.size>range.max_ref_images){
+                    if(single)issue='第 '+(start+1)+' 个分镜单元所需参考图超过单段 '+range.max_ref_images+' 张上限';
+                    break;
+                }
+                if(natural>range.max&&!single)break;
+                if(natural<range.min)continue;
+                if(mode==='fixed'&&!single&&!hasShort)break;
+                const next=best[end+1];if(!next)continue;
+                const wanted=single&&mode==='fixed'&&!first.shots[0].fixed?target:natural;
+                const duration=VideoDurationPolicy.clamp(wanted,range);
+                const tail=u.shots.at(-1),following=units[end+1];
+                const interrupted=following&&u.scene===following.scene&&u.lighting===following.lighting&&tail.continuity&&tail.continuity===following.shots[0].continuity;
+                const cost=[next.cost[0]+Math.abs(duration-wanted),next.cost[1]+Number(Boolean(interrupted)),
+                    next.cost[2]+Math.max(0,natural-target),next.cost[3]+1+Math.max(0,count-4)**2+((duration-target)/target)**2,next.cost[4]+refs.size];
+                if(better(cost,best[start]?.cost))best[start]={cost,end,duration,wanted};
+                if(natural>=range.max)break;
+            }
+        }
+        if(!best[0])throw Error(issue||'同场相邻镜头无法在时长和参考图限制内组合。请调整短镜、素材或更换模型后报价。');
+        const segments=[];
+        for(let start=0;start<n;){
+            const {end,duration,wanted}=best[start],first=units[start],last=units[end];
+            const shots=units.slice(start,end+1).flatMap(u=>u.shots);
+            const sum=shots.reduce((v,s)=>v+s.seconds,0);
+            let elapsed=0;
+            const lines=shots.map(s=>{
+                const begin=Math.round(elapsed*duration/sum*100)/100;
+                elapsed+=s.seconds;
+                return '['+begin+'-'+Math.round(elapsed*duration/sum*100)/100+'s] '+description(s);
+            });
+            const next=units[end+1],reasons=[];
+            if(first.group!==undefined&&start===end)reasons.push('保留原稿分组');
+            if(shots.length>1&&shots.some(s=>s.seconds<range.min))reasons.push('同场吸收短镜');
+            if(shots.some((s,i)=>i&&s.continuity&&s.continuity===shots[i-1].continuity))reasons.push('保留对白或情绪衔接');
+            if(next&&(next.scene!==last.scene||next.lighting!==last.lighting))reasons.push('下段换场或光照变化');
+            else if(next&&range.max_ref_images!=null&&new Set([...shots,...next.shots].flatMap(s=>[...refsFor(s)])).size>range.max_ref_images)reasons.push('下段参考图超限，分开生成');
+            if(!reasons.length)reasons.push(shots.length>1?'同场连拍，贴近目标时长':'独立成段');
+            segments.push({duration,count:shots.reduce((v,s)=>v+s.count,0),text:[first.scene,...lines].filter(Boolean).join('\n'),
+                assets:[...new Set(shots.flatMap(s=>s.assets))],reason:reasons.join('；'),adjustment:duration===wanted?'':wanted+'s → '+duration+'s'});
+            start=end+1;
+        }
+        return segments;
     }
     return {selection,divide,chapter,sceneSummary,imported,directed,description,normalize,pack};
 })();

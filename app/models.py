@@ -217,6 +217,7 @@ class DirectorAsset(BaseModel):
 class DirectorShot(BaseModel):
     scene: str = Field(min_length=1)
     framing: str = Field(min_length=1)
+    continuity_group: str = ''
     subject: str = Field(min_length=1)
     action: str = Field(min_length=1)
     dialogue: str = ''

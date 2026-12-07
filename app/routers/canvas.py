@@ -1271,7 +1271,7 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
             from app.models import DirectorStoryboard
             clean = re.sub(r'^```(?:json)?\s*|\s*```$', '', text, flags=re.I)
             try:
-                text = DirectorStoryboard.model_validate_json(clean).model_dump_json()
+                text = DirectorStoryboard.model_validate_json(clean).model_dump_json(exclude_unset=True)
             except ValueError:
                 raise ValueError('分镜稿缺少有效镜头、时长或资产信息') from None
         if payload.completed_summary and not (unwrap_apimart_response(raw).get('choices') or [{}])[0].get('message', {}).get('content'):

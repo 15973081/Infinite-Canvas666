@@ -134,6 +134,9 @@ def enforce(provider, kind, request):
     if 'resolutions' in rule and specification(kind,request) not in rule['resolutions']:
         raise HTTPException(403,{'code':'model_resolution_not_allowed','message':'该模型未开放所选规格，请选择：'+', '.join(rule['resolutions'])})
     spec = provider.get('capabilities', {}).get(model, {}) if kind == 'video' else {}
+    image_limit = spec.get('max_ref_images')
+    if image_limit is not None and len(request.get('images') or []) > image_limit:
+        raise HTTPException(400, f'此视频模型单段最多支持 {image_limit} 张参考图')
     if spec.get('aspect_ratios') and request.get('aspect_ratio') and request['aspect_ratio'] not in spec['aspect_ratios']:
         raise HTTPException(400, '画幅不在模型允许范围：' + ', '.join(spec['aspect_ratios']))
     inputs = spec.get('input_video_rules') or {}

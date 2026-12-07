@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {setup}=require('./helpers/shadoxai-batch.cjs');
 const spec={api_providers:[{id:'p',name:'Test',enabled:true,has_key:true,chat_models:['test'],image_models:['test'],video_models:['test-video'],
-    capabilities:{test:{resolutions:['1k'],aspect_ratios:['16:9']},'test-video':{resolutions:['720p'],output_duration:{min:3,max:9,default:6,allowed:[3,6,9]},duration_max_by_resolution:{'720p':7}}}}]};
+    capabilities:{test:{resolutions:['1k'],aspect_ratios:['16:9']},'test-video':{max_ref_images:8,resolutions:['720p'],output_duration:{min:3,max:9,default:6,allowed:[3,6,9]},duration_max_by_resolution:{'720p':7}}}}]};
 async function open(t,{catalog=spec}={}){
     const f=await setup(t,{completed:true}),{page}=f;
     await page.route('**/api/config',r=>r.fulfill({json:catalog}));
@@ -175,7 +175,7 @@ test('scene boundaries, fixed timing and explicit durations respect the selected
     assert.deepEqual(result.bounded,[[4,24,'30s → 24s']]);
 });
 test('ordinary drama needs a quoted director task and confirmed shots before media packaging',async t=>{
-    const catalog=structuredClone(spec);catalog.api_providers[0].capabilities['test-video']={resolutions:['720p'],output_duration:{min:2,max:30,default:5}};
+    const catalog=structuredClone(spec);catalog.api_providers[0].capabilities['test-video']={max_ref_images:8,resolutions:['720p'],output_duration:{min:2,max:30,default:5}};
     const {root,page,submissions}=await open(t,{catalog});
     await page.addScriptTag({url:'/static/js/canvas-llm-tasks.js'});
     const calls=[],quotes=[],records=new Map();
@@ -225,4 +225,49 @@ test('numbered imported shot tables and explicit groups keep their authored orde
         return {times:board.shots.map(s=>s.seconds),group:CanvasSeriesPlan.pack(board,'auto',5,range),table:CanvasSeriesPlan.imported(table).shots.map(s=>s.seconds)};
     });
     assert.deepEqual(data.times,[2,7,3]);assert.deepEqual(data.table,[2,7]);assert.equal(data.group.length,1);assert.match(data.group[0].text,/\[2-9s\].*反应镜头/);
+});
+test('workspace model changes repackage the same six authored shots and refresh the approval total',async t=>{
+    const catalog=structuredClone(spec),p=catalog.api_providers[0];
+    p.video_models=['wide','narrow','steps'];
+    for(const [i,name] of p.video_models.entries()){
+        p.capabilities[name]={resolutions:['720p'],max_ref_images:3,output_duration:{min:4,max:[30,15,12][i],default:12,...(i===2?{allowed:[4,8,12]}:{})}};
+    }
+    const {root,page,submissions}=await open(t,{catalog});
+    const quoted=[],textCalls=[];
+    await page.route('**/api/canvas-llm-tasks**',r=>{textCalls.push(r.request().url());return r.abort();});
+    await page.route('**/generation-preview',r=>{const b=r.request().postDataJSON();quoted.push(b);
+        return r.fulfill({json:{credit_estimate:{status:'estimated',credits:b.kind==='image'?2:b.request.duration*(1+p.video_models.indexOf(b.request.model))}}});});
+    const source='场景：宴会厅\n镜头1（3秒）建立全景\n镜头2（2秒）手部特写\n镜头3（4秒）反应\n镜头4（6秒）对白\n场景：街口\n镜头5（5秒）出门\n镜头6（4秒）回头';
+    await root.locator('[data-file]').setInputFiles({name:'已定稿.md',mimeType:'text/plain',buffer:Buffer.from(source)});
+    await root.locator('[data-duration]').fill('30');await root.locator('[data-duration]').press('Tab');
+    for(const [i,expected] of [[0,'2 段'],[1,'2 段'],[2,'3 段']]){
+        await root.locator('[data-video]').selectOption(String(i));
+        await page.waitForFunction(()=>!document.querySelector('[data-launch]').disabled);
+        const bill=await root.locator('[data-bill]').innerText();assert(bill.includes('6 镜 / '+expected),bill);
+        const durations=quoted.filter(b=>b.kind==='video'&&b.request.model===p.video_models[i]).map(b=>b.request.duration);
+        const detail=await root.locator('[data-episodes] details').first().locator('p').first().textContent();
+        const street=detail.slice(detail.indexOf('场景：街口'));assert(!street.includes('宴会厅'),street);
+        if(i<2){assert(detail.includes('[3-5s] 镜头2（2秒）手部特写'),detail);assert(detail.includes('15s · 4镜连拍')&&detail.includes('9s · 2镜连拍'),detail);}
+        assert(durations.length);assert(durations.every(s=>s>=4&&s<=p.capabilities[p.video_models[i]].output_duration.max));
+        if(i===2)assert(durations.every(s=>[4,8,12].includes(s)));
+        if(i===0)assert(bill.includes('视频 24'));if(i===1)assert(bill.includes('视频 48'));
+    }
+    assert.equal(textCalls.length,0);assert.equal(submissions.length,0);
+});
+test('packing looks ahead past a short tail and honours lighting, conversation and unique image inputs',async t=>{
+    const {page}=await open(t);
+    const result=await page.evaluate(()=>{
+        const base={scene:'厅内',lighting:'晚',count:1,raw:'动作',assets:[]};
+        const pack=(shots,max,limit=4,target=max)=>CanvasSeriesPlan.pack({shots:shots.map(s=>({...base,...s}))},'auto',target,{min:4,max,max_ref_images:limit});
+        return {
+            tail:pack([6,2,4,2].map(seconds=>({seconds})),10).map(s=>s.duration),
+            beat:pack([3,2,4,6].map((seconds,i)=>({seconds,continuity:i<3?'问答':''})),15,4,8).map(s=>s.count),
+            lighting:pack([{seconds:4},{seconds:5,lighting:'清晨'}],30).map(s=>s.duration),
+            refs:pack([{seconds:5,assets:['甲','乙']},{seconds:4,assets:['乙']},{seconds:5,assets:['丙']}],30,2).map(s=>s.count),
+            impossible:(()=>{try{pack([{seconds:2},{seconds:6,scene:'街口'}],30);}catch(e){return e.message;}})()
+        };
+    });
+    assert(result.tail.every(s=>s>=4)&&result.tail.reduce((a,b)=>a+b,0)===14);
+    assert.deepEqual(result.beat,[3,1]);assert.deepEqual(result.lighting,[4,5]);assert.deepEqual(result.refs,[2,1]);
+    assert.match(result.impossible,/短镜/);
 });

@@ -42,6 +42,7 @@ class Capability(ContractFields):
     output_duration: OutputDuration | None = None
     duration_max_by_resolution: dict[str, int] | None = None
     input_video_rules: VideoInputs | None = None
+    max_ref_images: int | None = Field(None, ge=0)
     aspect_ratios: list[str] | None = None
     edit_input_min_duration: float | None = Field(None, gt=0)
     supports_auto_duration: bool = False
@@ -106,6 +107,9 @@ def discover(item):
     aspect = props.get('aspect_ratio')
     if isinstance(aspect, dict) and aspect.get('enum'):
         patch.setdefault('aspect_ratios', aspect['enum'])
+    images = props.get('reference_images') or props.get('images')
+    if isinstance(images, dict) and 'maxItems' in images:
+        patch.setdefault('max_ref_images', images['maxItems'])
     videos = props.get('reference_videos') or props.get('videos')
     if isinstance(videos, dict):
         inputs = {dst: videos[src] for src, dst in [('maxItems','max_count'),('min_input_duration','min_duration'),

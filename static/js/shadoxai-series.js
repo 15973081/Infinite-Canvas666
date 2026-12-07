@@ -24,10 +24,13 @@ const CanvasSeries=(()=>{
                     const choices=ShadoxAIGenerationParameters.resolutions(cfg);
                     const tiers=(cap.resolutions??schema.policy.resolutions??choices).filter(r=>r&&r!=='custom'&&
                         (!schema.policy.resolutions||schema.policy.resolutions.includes(r)));
-                    const duration=kind==='video'?VideoDurationPolicy.bounds(provider,name):null;
-                    if(!tiers.length||duration&&!duration.configured)continue;
+                    const policy=schema.policy;
+                    const duration=kind==='video'?(cap.output_duration||
+                        (Number.isInteger(policy.duration_min)&&Number.isInteger(policy.duration_max)?
+                            {min:policy.duration_min,max:policy.duration_max,default:policy.duration_min,allowed:policy.allowed_durations}:null)):null;
+                    if(!tiers.length||kind==='video'&&!duration)continue;
                     result[kind].push({provider:provider.id,provider_name:provider.name,name,resolutions:tiers,
-                        ratios:schema.aspect_ratio||cap.aspect_ratios,duration,maxima:cap.duration_max_by_resolution});
+                        ratios:schema.aspect_ratio||cap.aspect_ratios,duration,maxRefImages:cap.max_ref_images,maxima:cap.duration_max_by_resolution});
                 }
             }
         }
@@ -115,7 +118,7 @@ const CanvasSeries=(()=>{
                 options(q('ratio'),values,values.map(v=>v==='custom'?'自定义':v||'模型默认'));
                 q('custom-wrap').hidden=q('ratio').value!=='custom';
             }
-            else q('duration').value=q('pacing').value==='auto'&&spec?.duration?.max>=12?12:spec?.duration?.default??spec?.duration?.min??'';
+            else if(!q('duration').value)q('duration').value=q('pacing').value==='auto'&&spec?.duration?.max>=12?12:spec?.duration?.default??spec?.duration?.min??'';
         }
         function config(){
             const image=model('image'),video=model('video');
@@ -142,29 +145,37 @@ const CanvasSeries=(()=>{
             const common={engine:'api',count:1};
             return {image:{...common,apiKind:'image',provider_id:image.provider,model:image.name,quality:'auto',resolution:q('image-res').value,...(ratio?{ratio:'custom',customRatio:ratio}:{})},
                 video:{...common,apiKind:'video',videoProvider:video.provider,videoModel:video.name,videoResolution:res,videoDraft:false,videoAspect:video.ratios?.includes(ratio)?ratio:video.ratios?.[0],videoDuration:duration,videoReferenceMode:'auto',videoTaskMode:'auto',videoGenerateAudio:true},
-                images,range,strategy,
+                images,range:{...range,max_ref_images:video.maxRefImages},strategy,
                 bindings:Object.assign({},...styles.map(n=>CanvasVisualStory.parse(n.text).bindings)),style:styles.map(n=>CanvasVisualStory.parse(n.text).style).join('\n')};
         }
         function planEpisode(e,cfg){
             if(e.frame)return e.plan;
-            const segments=CanvasSeriesPlan.pack(e.board,q('pacing').value,cfg.video.videoDuration,cfg.range);
-            const missing=new Set(),pool=nodes.filter(n=>n.images?.some(m=>m.url&&mediaKindForItem(m)==='image'));
+            const limit=cfg.range.max_ref_images;
+            if(!Number.isInteger(limit)||limit<0)throw Error('当前模型尚未配置单段参考图上限，请在工作区模型能力中设置 max_ref_images 后重新打开面板');
+            const pool=nodes.filter(n=>n.images?.some(m=>m.url&&mediaKindForItem(m)==='image'));
+            const matches=new Map();
+            for(const name of e.board.assets){
+                const aliases=[name,...Object.keys(e.board.aliases).filter(a=>e.board.aliases[a]===name)];
+                const match=pool.find(n=>aliases.some(a=>n.id===cfg.bindings[a]))||
+                    [...cfg.images,...pool].find(n=>[n.label,n.visualMeta?.description,...(n.images||[]).map(m=>m.name)].some(value=>aliases.some(alias=>value?.includes(alias))));
+                matches.set(name,match);
+            }
+            const shared=cfg.images.map(n=>'node:'+n.id);
+            const referenceIds=shot=>[...shared,...shot.assets.map(name=>matches.get(name)?'node:'+matches.get(name).id:'asset:'+name)];
+            const segments=CanvasSeriesPlan.pack(e.board,q('pacing').value,cfg.video.videoDuration,cfg.range,referenceIds);
+            const missing=new Set();
             for(const segment of segments){
-                const refs=new Set(cfg.strategy==='fresh'?[]:cfg.images),needs=[];
-                if(cfg.strategy!=='fresh'){
-                    for(const name of segment.assets){
-                        const aliases=[name,...Object.keys(e.board.aliases).filter(a=>e.board.aliases[a]===name)];
-                        const match=pool.find(n=>aliases.some(a=>n.id===cfg.bindings[a]))||
-                            [...refs,...pool].find(n=>[n.label,n.visualMeta?.description,...(n.images||[]).map(m=>m.name)].some(value=>aliases.some(alias=>value?.includes(alias))));
-                        if(match)refs.add(match);else{needs.push(name);missing.add(name);}
-                    }
+                const refs=new Set(cfg.images),needs=[];
+                if(cfg.strategy!=='fresh')for(const name of segment.assets){
+                    const match=matches.get(name);
+                    if(match)refs.add(match);else{needs.push(name);missing.add(name);}
                 }
                 segment.refs=[...refs];segment.needs=needs;
             }
             return {segments,missing:[...missing],strategy:cfg.strategy};
         }
         let writing=null,textQuote=null,textEstimated=0;
-        const directorRules='你是分镜导演。完整阅读本集剧本与视觉设定，按戏剧节拍、视点和反应组织镜头。允许一句对白跨镜、两句同镜。自然估计每镜秒数，不按标点切镜或等分时长。输出纯 JSON：{assets:[{name,type:"character|scene|prop",aliases:[]}],shots:[{scene,framing,subject,action,dialogue,lighting,seconds,assets:[]}]}. dialogue 包含说话人或旁白及原词；时间天气归 lighting，禁止作为实体；合并同一人物简称。shots.assets 只列本镜需要的规范实体名称。';
+        const directorRules='你是分镜导演。完整阅读本集剧本与视觉设定，按戏剧节拍、视点和反应组织镜头。允许一句对白跨镜、两句同镜。自然估计每镜秒数，不按标点切镜或等分时长。输出纯 JSON：{assets:[{name,type:"character|scene|prop",aliases:[]}],shots:[{scene,framing,subject,action,dialogue,lighting,continuity_group,seconds,assets:[]}]}. 同一轮对白及其听者反应、同一情绪动作使用相同的 continuity_group 标识，独立镜头留空。dialogue 包含说话人或旁白及原词；时间天气归 lighting，禁止作为实体；合并同一人物简称。shots.assets 只列本镜需要的规范实体名称。';
         function directorContext(){
             const setting=CanvasVisualStory.settings();
             const ids=[...q('refs').querySelectorAll('input:checked')].map(el=>el.value);
@@ -237,13 +248,13 @@ const CanvasSeries=(()=>{
                 cb.setAttribute('aria-label','选择 '+e.title);cb.onclick=ev=>ev.stopPropagation();cb.onchange=()=>{selectionError='';q('selection').value='';e.checked=cb.checked;void price();};
                 const planned=invoice?.plans.get(e)??e.plan;
                 const shotSummary=planned?planned.segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+planned.segments.length+' 段':e.board?e.board.shots.reduce((n,s)=>n+s.count,0)+' 镜':'待生成分镜';
-                head.append(q('arrow').content.cloneNode(true),cb,document.createTextNode(e.title+' · '+shotSummary+' · '+(e.phase||(e.confirmed?'已就绪':e.board?'待确认':'已导入'))));box.append(head);
+                head.append(q('arrow').content.cloneNode(true),cb,document.createTextNode(e.title+' · '+shotSummary+' · '+(e.phase||(e.confirmed?(e.board?.imported?'已有分镜':'已就绪'):e.board?'待确认':'已导入'))));box.append(head);
                 if(e.frame){const view=document.createElement('button');view.textContent='定位分镜框';view.onclick=()=>fitAllNodesViewport([e.frame],80);box.append(view);}
                 if(e.frame?.seriesResult){
                     const result=document.createElement('button');result.textContent='查看成片';
                     result.onclick=()=>{const node=nodes.find(n=>n.id===e.frame.seriesResult);if(node)fitAllNodesViewport([node],80);};box.append(result);
                 }
-                const details=planned?.segments.map(s=>s.duration+'s · '+s.count+' 镜'+(s.adjustment?'（'+s.adjustment+'）':'')+'\n'+s.text+(s.needs.length?'\n'+(planned.strategy==='existing'?'待补充参考图':'补全参考图')+'：'+s.needs.join('、'):'')).join('\n');
+                const details=planned?.segments.map(s=>s.duration+'s · '+s.count+'镜连拍 · '+s.reason+(s.adjustment?'（'+s.adjustment+'）':'')+'\n'+s.text+(s.needs.length?'\n'+(planned.strategy==='existing'?'待补充参考图':'补全参考图')+'：'+s.needs.join('、'):'')).join('\n');
                 const info=document.createElement('p');info.textContent=(e.errors||[]).join('\n')||details||'';if(info.textContent)box.append(info);review(e,box);list.append(box);
             });
             q('series-count').textContent='已解析 '+episodes.length+' 集 · 已选 '+chosen().length+' 集';
@@ -291,7 +302,7 @@ const CanvasSeries=(()=>{
                 }
                 const segments=[...plans.values()].flatMap(p=>p.segments),prompt=segments[0].text;
                 const supplement=[...plans.values()].reduce((sum,p)=>sum+(p.strategy==='fill'?p.missing.length:0),0);
-                const imageCount=cfg.strategy==='existing'?0:segments.length+supplement;
+                const imageCount=cfg.strategy==='existing'||cfg.range.max_ref_images===0?0:segments.length+supplement;
                 async function get(kind,body){
                     const data=await request('/api/canvases/'+encodeURIComponent(origin.id)+'/generation-preview',post({kind,request:body}));
                     const c=data.credit_estimate,v=Number(c?.credits);if(c?.status!=='estimated'||!Number.isFinite(v)||v<0)throw Error('缺少有效的'+kind+'报价');return v;
@@ -350,7 +361,7 @@ const CanvasSeries=(()=>{
                 const refs=[...segment.refs,...segment.needs.map(name=>assets.get(name)).filter(Boolean)];
                 let videoRefs=refs,image;
                 const title='镜头 '+(j+1);
-                if(plan.strategy!=='existing'){
+                if(plan.strategy!=='existing'&&cfg.range.max_ref_images!==0){
                     image=createNode(32,bottom,[],{generationKind:'image',skipUndo:true,select:false,deferRender:true});
                     const prompt=[cfg.style,'绘制片段开场的关键画面，沿用角色和场景设定。',segment.text,...refs.map((n,i)=>'@图片'+(i+1)+' · '+n.label)].filter(Boolean).join('\n');
                     setup(image,'image',title+' · 画面',j,1,prompt,cfg.image,refs);

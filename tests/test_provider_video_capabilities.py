@@ -23,3 +23,14 @@ def test_member_config_publishes_safe_video_adapter(monkeypatch, protocol, base,
     assert provider['model_policies']['video:MiniMax-H3-Max']['resolutions'] == ['480p', '768p', '1080p']
     assert not {'protocol', 'base_url', 'api_key', 'proxy_url'} & provider.keys()
     assert 'must-not-leak' not in str(data)
+def test_reference_image_window_discovery_override_and_preflight():
+    from fastapi import HTTPException
+    from app.services import model_commercial, video_capabilities
+    spec = video_capabilities.discover({'parameters': {'properties': {'reference_images': {'maxItems': 2}}}})
+    assert spec['max_ref_images'] == 2
+    manual = video_capabilities.merge(spec, {'max_ref_images': 1}, 'admin_override')
+    assert video_capabilities.merge(manual, {'max_ref_images': 5}, 'synced') == manual
+    provider = {'video_models': ['model'], 'capabilities': {'model': manual}}
+    model_commercial.enforce(provider, 'video', {'model': 'model', 'images': ['first']})
+    with pytest.raises(HTTPException, match='最多支持 1 张'):
+        model_commercial.enforce(provider, 'video', {'model': 'model', 'images': ['first', 'next']})
