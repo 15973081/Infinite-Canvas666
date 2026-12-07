@@ -2,9 +2,9 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {setup}=require('./helpers/shadoxai-batch.cjs');
 const spec={api_providers:[{id:'p',name:'Test',enabled:true,has_key:true,image_models:['test'],video_models:['test-video'],
     capabilities:{test:{resolutions:['1k'],aspect_ratios:['16:9']},'test-video':{resolutions:['720p'],output_duration:{min:3,max:9,default:6,allowed:[3,6,9]},duration_max_by_resolution:{'720p':7}}}}]};
-async function open(t){
+async function open(t,{catalog=spec}={}){
     const f=await setup(t,{completed:true}),{page}=f;
-    await page.route('**/api/config',r=>r.fulfill({json:spec}));
+    await page.route('**/api/config',r=>r.fulfill({json:catalog}));
     await page.route('**/generation-preview',r=>r.fulfill({json:{credit_estimate:{status:'estimated',credits:r.request().postDataJSON().kind==='image'?2:3}}}));
     await page.route('**/batch-preview',r=>{
         const {items}=r.request().postDataJSON();const prepared=items.map(v=>({nodeId:v.node_id,kind:v.kind,credit_estimate:{status:'estimated',credits:v.kind==='image'?2:3}}));
@@ -110,4 +110,71 @@ test('series quote errors are readable and leave the editor available for a fres
     await root.getByRole('button',{name:'全选',exact:true}).click();
     await root.getByRole('button',{name:'启动狂暴出片 · 10 积分'}).waitFor();
     assert(await root.locator('[data-outline]').isEnabled());assert.equal(submissions.length,0);
+});
+
+test('custom episode ranges and paragraph division update the approval total before admission',async t=>{
+    const {root,file,submissions}=await open(t);
+    await file('剧本.md',20);
+    for(const [input,count] of [['1-6',6],['8',8],['3,5,8',3]]){
+        await root.locator('[data-selection]').fill(input);
+        await root.getByRole('button',{name:'启动狂暴出片 · '+count*5+' 积分'}).waitFor();
+        assert.equal(await root.locator('[data-episodes] input:checked').count(),count);
+    }
+    await root.locator('[data-file]').setInputFiles({name:'小说.txt',mimeType:'text/plain',buffer:Buffer.from(Array.from({length:20},(_,i)=>'段落'+i+'。').join('\n'))});
+    await root.locator('[data-parts]').fill('10');await root.locator('[data-apply-parts]').click();
+    await root.getByText('已解析 10 集 · 已选 10 集').waitFor();assert.equal(submissions.length,0);
+});
+test('explicit and automatic segments use their own duration quotes and source reference nodes',async t=>{
+    const catalog=structuredClone(spec),cap=catalog.api_providers[0].capabilities['test-video'];
+    cap.output_duration={min:2,max:30,default:5};cap.duration_max_by_resolution={};
+    const {root,page,submissions}=await open(t,{catalog});
+    const ref=await page.evaluate(()=>{
+        const n=createNode(0,0,[{kind:'image',url:'/assets/actor.png',name:'老张'}],{select:false});n.label='老张';return n.id;
+    });
+    await page.locator('[data-chat-mode]').click();await page.locator('[data-series-mode]').click();
+    await root.locator('[data-ref-summary]').click();await root.locator('[data-refs]').getByText('@老张',{exact:true}).click();
+    await page.route('**/generation-preview',r=>{const b=r.request().postDataJSON();return r.fulfill({json:{credit_estimate:{status:'estimated',credits:b.kind==='video'?b.request.duration:2}}});});
+    const script='# 第一集\n角色：老张、小林\n【15s · 3镜】\n老张进门。\n小林回头。\n两人对视。\n【8s · 1镜】老张离开。';
+    await root.locator('[data-file]').setInputFiles({name:'剧本.md',mimeType:'text/plain',buffer:Buffer.from(script.replace('角色：老张、小林\n【15s · 3镜】','【15s · 3镜】角色：老张、小林'))});
+    await root.getByRole('button',{name:'启动狂暴出片 · 29 积分'}).waitFor();
+    await root.getByText('仅用画布已有素材',{exact:true}).click();
+    await root.getByRole('button',{name:'启动狂暴出片 · 23 积分'}).waitFor();assert(await root.locator('[data-launch]').isDisabled());
+    await root.getByText('画布优先 + 模型补全',{exact:true}).click();
+    await root.locator('[data-outline]').click();await root.getByText('分镜拆解结束').waitFor();
+    const data=await page.evaluate(id=>{const images=nodes.filter(n=>n.agentOwner&&n.generationKind==='image'),videos=nodes.filter(n=>n.agentOwner&&n.generationKind==='video');
+        const asset=images.find(n=>n.label==='小林 · 参考图');
+        return {durations:videos.map(n=>n.runSettings.videoDuration),imageCount:images.length,bindings:canvas.connections.filter(e=>e.from===asset?.id||e.from===id).map(e=>e.from),asset:asset?.id,
+            automatic:CanvasSeriesPlan.compile('他进门。他回头。他离开。','auto',12,{min:2,max:30})};},ref);
+    assert.deepEqual(data.durations,[15,8]);assert.equal(data.imageCount,3);assert(data.bindings.includes(ref)&&data.bindings.includes(data.asset));
+    assert.equal(data.automatic.length,1);assert.match(data.automatic[0].text,/\[8-12s\]/);assert.equal(submissions.length,0);
+});
+test('episode assets are quoted once, delivered before dependent shots and shared across episodes',async t=>{
+    const {root,page,submissions}=await open(t);
+    const script='# 第一集\n人物：小林\n小林推门。\n# 第二集\n人物：小林\n小林离开。';
+    await root.locator('[data-file]').setInputFiles({name:'剧本.md',mimeType:'text/plain',buffer:Buffer.from(script)});
+    await root.getByRole('button',{name:'启动狂暴出片 · 12 积分'}).click();
+    await root.getByText('成功 2 镜，失败 0 镜',{exact:true}).waitFor({timeout:60000});
+    assert.equal(submissions.length,5);
+    const targets=await page.evaluate(()=>{
+        const assets=nodes.filter(n=>n.agentOwner&&n.label==='小林 · 参考图');
+        return {assetCount:assets.length,linked:canvas.connections.filter(e=>e.from===assets[0]?.id&&e.target_port==='image_ref').length};
+    });
+    assert.deepEqual(targets,{assetCount:1,linked:2});
+});
+test('scene boundaries, fixed timing and explicit durations respect the selected resolution',async t=>{
+    const {page}=await open(t);
+    const result=await page.evaluate(()=>{
+        const range={min:2,max:24};
+        const compile=(source,mode='auto')=>CanvasSeriesPlan.compile(source,mode,12,range).map(s=>[s.count,s.duration,s.adjustment]);
+        return {
+            automatic:compile('场景：球厅\n推门。\n回头。\n落座。\n场景：客厅\n起身。\n开灯。'),
+            fixed:compile('镜头1 推门\n镜头2（8秒）回头','fixed'),
+            bounded:compile('[30s / 4镜头] 推门。回头。落座。开灯。'),
+            inferred:CanvasSeriesPlan.assets('配角小林走进旧球厅。')
+        };
+    });
+    assert.deepEqual(result.automatic,[[3,12,''],[2,12,'']]);
+    assert.deepEqual(result.fixed,[[1,12,''],[1,8,'']]);
+    assert.deepEqual(result.bounded,[[4,24,'30s → 24s']]);
+    assert.deepEqual(result.inferred,['小林','旧球厅']);
 });

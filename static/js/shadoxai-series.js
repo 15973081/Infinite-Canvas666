@@ -51,11 +51,11 @@ const CanvasSeries=(()=>{
     }
     function parse(text){
         const groups=[];let title='',lines=[];
-        function flush(){if(lines.join('').trim())groups.push({title,shots:shots(lines.join('\n'))});lines=[];}
+        function flush(){if(lines.join('').trim())groups.push({title,source:lines.join('\n'),shots:shots(lines.join('\n'))});lines=[];}
         const heading=/^\s*(?:#{1,6}\s*)?(第\s*[零〇一二三四五六七八九十百千万两\d]+\s*[集章回]|episode\s+\d+)(?=$|[\s·:：.、—-]|[^\x00-\x7f])(.*)$/i;
         const source=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
         if(!source.split('\n').some(line=>heading.test(line))){
-            return chunks(source,2000).map((part,i)=>({title:'第 '+(i+1)+' 集',shots:shots(part)}));
+            return chunks(source,2000).map((part,i)=>({title:'第 '+(i+1)+' 集',source:part,shots:shots(part)}));
         }
         for(const line of source.split('\n')){
             const match=line.match(heading);
@@ -76,7 +76,7 @@ const CanvasSeries=(()=>{
     function mount(root,editable){
         const q=name=>root.querySelector('[data-'+name+']'),origin=canvas;
         let episodes=[],catalog=null,invoice=null,revision=0,fileSeq=0,working=false,halted=false,disposed=false;
-        let current=null,loading=false,reading=false;
+        let current=null,loading=false,reading=false,sourceText='',scriptAssets=[],selectionError='';
         const admitted=new Map(),submitting=new Set();
         async function cancel(id,kind){
             if(!admitted.delete(id))return;
@@ -113,7 +113,7 @@ const CanvasSeries=(()=>{
                 options(q('ratio'),values,values.map(v=>v==='custom'?'自定义':v||'模型默认'));
                 q('custom-wrap').hidden=q('ratio').value!=='custom';
             }
-            else q('duration').value=spec?.duration?.default??spec?.duration?.min??'';
+            else q('duration').value=q('pacing').value==='auto'&&spec?.duration?.max>=12?12:spec?.duration?.default??spec?.duration?.min??'';
         }
         function config(){
             const image=model('image'),video=model('video');
@@ -134,12 +134,35 @@ const CanvasSeries=(()=>{
             const styles=refs.filter(n=>n.visualSetting);
             const ids=new Set(refs.filter(n=>!n.visualSetting).map(n=>n.id));
             for(const n of styles)for(const id of Object.values(CanvasVisualStory.parse(n.text).bindings))ids.add(id);
-            const images=Array.from(ids,id=>nodes.find(n=>n.id===id));
+            const strategy=root.querySelector('.series-strategy input:checked').value;
+            const images=strategy==='fresh'?[]:Array.from(ids,id=>nodes.find(n=>n.id===id));
             if(images.some(n=>!n?.images?.some(m=>m.url&&mediaKindForItem(m)==='image')))throw Error('全局设定中有不可用的参考图');
             const common={engine:'api',count:1};
             return {image:{...common,apiKind:'image',provider_id:image.provider,model:image.name,quality:'auto',resolution:q('image-res').value,...(ratio?{ratio:'custom',customRatio:ratio}:{})},
                 video:{...common,apiKind:'video',videoProvider:video.provider,videoModel:video.name,videoResolution:res,videoDraft:false,videoAspect:video.ratios?.includes(ratio)?ratio:video.ratios?.[0],videoDuration:duration,videoReferenceMode:'auto',videoTaskMode:'auto',videoGenerateAudio:true},
-                images,style:styles.map(n=>CanvasVisualStory.parse(n.text).style).join('\n')};
+                images,range,strategy,
+                bindings:Object.assign({},...styles.map(n=>CanvasVisualStory.parse(n.text).bindings)),style:styles.map(n=>CanvasVisualStory.parse(n.text).style).join('\n')};
+        }
+        function planEpisode(e,cfg){
+            if(e.frame)return e.plan;
+            const segments=CanvasSeriesPlan.compile(e.source,q('pacing').value,cfg.video.videoDuration,cfg.range);
+            const named=scriptAssets;
+            const missing=new Set(),pool=nodes.filter(n=>n.images?.some(m=>m.url&&mediaKindForItem(m)==='image'));
+            for(const segment of segments){
+                const refs=new Set(cfg.strategy==='fresh'?[]:cfg.images),needs=[];
+                if(cfg.strategy!=='fresh'){
+                    for(const node of pool){
+                        if(node.label&&segment.text.includes(node.label))refs.add(node);
+                    }
+                    for(const name of named.filter(name=>segment.text.includes(name))){
+                        const match=pool.find(n=>n.id===cfg.bindings[name])||
+                            [...refs,...pool].find(n=>[n.label,n.visualMeta?.description,...(n.images||[]).map(m=>m.name)].some(value=>value?.includes(name)));
+                        if(match)refs.add(match);else{needs.push(name);missing.add(name);}
+                    }
+                }
+                segment.refs=[...refs];segment.needs=needs;
+            }
+            return {segments,missing:[...missing],strategy:cfg.strategy};
         }
         function display(){
             const list=q('episodes'),opened=new Set(Array.from(list.querySelectorAll('details[open]'),d=>Number(d.dataset.index)));
@@ -147,21 +170,28 @@ const CanvasSeries=(()=>{
             episodes.forEach((e,i)=>{
                 const box=document.createElement('details'),head=document.createElement('summary'),cb=document.createElement('input');
                 box.dataset.index=i;box.open=opened.has(i);cb.type='checkbox';cb.checked=e.checked&&!e.finished;cb.disabled=working||!!e.finished;
-                cb.setAttribute('aria-label','选择 '+e.title);cb.onclick=ev=>ev.stopPropagation();cb.onchange=()=>{e.checked=cb.checked;void price();};
-                head.append(q('arrow').content.cloneNode(true),cb,document.createTextNode(e.title+' · '+e.shots.length+' 镜 · '+(e.phase||'排队中')));box.append(head);
+                cb.setAttribute('aria-label','选择 '+e.title);cb.onclick=ev=>ev.stopPropagation();cb.onchange=()=>{selectionError='';q('selection').value='';e.checked=cb.checked;void price();};
+                const planned=invoice?.plans.get(e)??e.plan;
+                const shotSummary=planned?planned.segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+planned.segments.length+' 段':e.shots.length+' 镜';
+                head.append(q('arrow').content.cloneNode(true),cb,document.createTextNode(e.title+' · '+shotSummary+' · '+(e.phase||'排队中')));box.append(head);
                 if(e.frame){const view=document.createElement('button');view.textContent='定位分镜框';view.onclick=()=>fitAllNodesViewport([e.frame],80);box.append(view);}
                 if(e.frame?.seriesResult){
                     const result=document.createElement('button');result.textContent='查看成片';
                     result.onclick=()=>{const node=nodes.find(n=>n.id===e.frame.seriesResult);if(node)fitAllNodesViewport([node],80);};box.append(result);
                 }
-                const info=document.createElement('p');info.textContent=(e.errors||[]).join('\n')||e.shots.map((s,j)=>(j+1)+'. '+s).join('\n');box.append(info);list.append(box);
+                const details=planned?.segments.map(s=>s.duration+'s · '+s.count+' 镜'+(s.adjustment?'（'+s.adjustment+'）':'')+'\n'+s.text+(s.needs.length?'\n'+(planned.strategy==='existing'?'待补充参考图':'补全参考图')+'：'+s.needs.join('、'):'')).join('\n');
+                const info=document.createElement('p');info.textContent=(e.errors||[]).join('\n')||details||e.shots.map((s,j)=>(j+1)+'. '+s).join('\n');box.append(info);list.append(box);
             });
+            q('series-count').textContent='已解析 '+episodes.length+' 集 · 已选 '+chosen().length+' 集';
             const locked=episodes.some(e=>e.frame);q('locked-note').hidden=!locked;
             for(const e of root.querySelectorAll('.series-fields input,.series-fields select,[data-refs] input'))e.disabled=working||locked;
+            q('selection').disabled=working;q('apply-parts').disabled=working||locked;q('parts').disabled=working||locked;
+            for(const control of root.querySelectorAll('.series-strategy input'))control.disabled=working||locked;
             q('file').disabled=working;
             for(const b of q('picks').children)b.disabled=working;
 
             q('outline').disabled=q('launch').disabled=reading||working||!invoice||!chosen().length||invoice.total>invoice.balance;
+            if(invoice?.unresolved)q('launch').disabled=true;
             q('launch').textContent='启动狂暴出片'+(invoice?' · '+invoice.total+' 积分':'');
             q('stop').hidden=!working;q('stop').disabled=halted;
         }
@@ -171,23 +201,50 @@ const CanvasSeries=(()=>{
             const ticket=++revision;invoice=null;display();
             const group=chosen(),count=group.reduce((sum,e)=>sum+e.shots.length,0);
             q('bill').textContent='已选 '+group.length+' 集 · 预估 '+count+' 镜';
+            if(selectionError){q('notice').textContent=selectionError;return;}
             if(!catalog)return;
             if(!count){if(model('video')){try{config();}catch(error){q('notice').textContent=errorText(error);}}return;}
             try{
-                const cfg=config(),prompt=group[0].shots[0];
-                const get=async(kind,body)=>{
-                    if(kind==='video'&&(body.duration!==cfg.video.videoDuration||body.resolution!==cfg.video.videoResolution))throw Error('模型规格已更新，请重新选择时长与分辨率');
+                const cfg=config(),plans=new Map(group.map(e=>[e,planEpisode(e,cfg)]));
+                const suppliers=new Map();
+                for(const [episode,plan] of plans){
+                    if(plan.strategy!=='fill')continue;
+                    if(!episode.frame){
+                        plan.shared=new Map();
+                        for(const name of plan.missing)if(suppliers.has(name))plan.shared.set(name,suppliers.get(name));
+                        plan.missing=plan.missing.filter(name=>!plan.shared.has(name));
+                    }
+                    for(const [name,supplier] of plan.shared){
+                        const node=supplier.assetNodes?.get(name);
+                        if(!plans.has(supplier)&&!node?.images?.some(m=>m.url))throw Error('请同时选中提供「'+name+'」参考图的'+supplier.title);
+                    }
+                    for(const name of plan.missing)suppliers.set(name,episode);
+                }
+                const segments=[...plans.values()].flatMap(p=>p.segments),prompt=segments[0].text;
+                const supplement=[...plans.values()].reduce((sum,p)=>sum+(p.strategy==='fill'?p.missing.length:0),0);
+                const imageCount=cfg.strategy==='existing'?0:segments.length+supplement;
+                async function get(kind,body){
                     const data=await request('/api/canvases/'+encodeURIComponent(origin.id)+'/generation-preview',post({kind,request:body}));
                     const c=data.credit_estimate,v=Number(c?.credits);if(c?.status!=='estimated'||!Number.isFinite(v)||v<0)throw Error('缺少有效的'+kind+'报价');return v;
-                };
-                const imgs=cfg.images.map(n=>n.images.find(m=>mediaKindForItem(m)==='image'));
-                const [image,video,wallet]=await Promise.all([runApiGeneration(prompt,imgs,cfg.image,null,null,{preview:true}).then(v=>get('image',v)),
-                    runApiVideoGeneration(prompt,[],cfg.video,null,{preview:true}).then(v=>get('video',v)),request('/api/account/credits?page_size=1',{cache:'no-store',headers:{'X-Member-ID':CanvasSession.context.member.id}})]);
+                }
+                const imgs=(cfg.strategy==='fresh'?[]:cfg.images).map(n=>n.images.find(m=>mediaKindForItem(m)==='image'));
+                const durations=[...new Set(segments.map(s=>s.duration))];
+                const [image,video,wallet]=await Promise.all([
+                    imageCount?runApiGeneration(prompt,imgs,cfg.image,null,null,{preview:true}).then(v=>get('image',v)):0,
+                    Promise.all(durations.map(async duration=>{
+                        const body=await runApiVideoGeneration(prompt,[],{...cfg.video,videoDuration:duration},null,{preview:true});
+                        if(body.duration!==duration||body.resolution!==cfg.video.videoResolution)throw Error('模型规格已更新，请重新核对');
+                        return [duration,await get('video',body)];
+                    })).then(entries=>new Map(entries)),
+                    request('/api/account/credits?page_size=1',{cache:'no-store',headers:{'X-Member-ID':CanvasSession.context.member.id}})]);
                 if(ticket!==revision||!valid())return;
                 const balance=Number(wallet.wallet?.availableBalance);
                 if(!Number.isFinite(balance))throw Error('无法读取可用余额');
-                invoice={image,video,total:count*(image+video),balance};
-                q('bill').textContent+=' · 预计 '+invoice.total+' 积分 · 可用 '+balance+' 积分';if(!halted)q('notice').textContent=balance<invoice.total?'余额不足':'';
+                const total=imageCount*image+segments.reduce((sum,s)=>sum+video.get(s.duration),0);
+                const unresolved=cfg.strategy==='existing'&&segments.some(s=>s.needs.length||!s.refs.length);
+                invoice={cfg,plans,image,video,total,balance,unresolved};
+                q('bill').textContent='已选 '+group.length+' 集 · '+segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+segments.length+' 段 · 补图 '+supplement+' 张 · 预计 '+total+' 积分 · 可用 '+balance+' 积分';
+                if(!halted)q('notice').textContent=balance<total?'余额不足':unresolved?'待补充参考图，可先拆镜查看明细':segments.filter(s=>s.adjustment).map(s=>s.adjustment).filter((v,i,a)=>a.indexOf(v)===i).join('、');
             }catch(e){if(ticket===revision)q('notice').textContent=errorText(e);}
             if(ticket===revision)display();
         }
@@ -201,19 +258,40 @@ const CanvasSeries=(()=>{
             if(e.frame){if(!nodes.includes(e.frame))throw Error('分镜框已移除，请重新导入剧本');return;}
             let bottom=nodes.reduce((v,n)=>{const b=nodeRect(n);return Math.max(v,b.y+b.height);},0)+112;
             const members=[];pushUndo();
-            for(const [j,text] of e.shots.entries()){
-                const image=createNode(32,bottom,[],{generationKind:'image',skipUndo:true,select:false,deferRender:true});
-                const video=createNode(32+nodeRect(image).width+140,bottom,[],{generationKind:'video',skipUndo:true,select:false,deferRender:true});
-                for(const [node,kind] of [[image,'image'],[video,'video']]){
-                    const instruction=kind==='image'?'据原文绘制本镜关键画面，沿用人物造型、场景和构图设定。':'延续上游画面中的人物与空间关系，按原文展现动作，保留原台词。';
-                    const prompt=[cfg.style,instruction,text,...(kind==='image'?cfg.images.map((n,i)=>'@图片'+(i+1)+' · '+(n.label||'参考图')):['@图片1 · 本镜画面'])].filter(Boolean).join('\n');
-                    Object.assign(node,{label:'镜头 '+(j+1)+(kind==='image'?' · 画面':' · 视频'),agentRow:j,agentCol:kind==='image'?1:2,agentState:'ready',promptDraftText:prompt,runPrompt:prompt,promptDraftHtml:escapeHtml(prompt)});
-                    node.runSettings={...cfg[kind]};const box=nodeRect(node);node.w=box.width;node.h=box.height;members.push(node);
+            const assets=new Map(),plan=e.plan;
+            e.assetNodes=assets;
+            for(const [name,supplier] of plan.shared||[]){
+                const ref=supplier.assetNodes?.get(name);
+                if(!ref||!nodes.includes(ref))throw Error('上游参考图节点尚未建立：'+name);
+                assets.set(name,ref);
+            }
+            function setup(node,kind,label,row,col,prompt,settings,refs){
+                Object.assign(node,{label,agentRow:row,agentCol:col,agentState:'ready',promptDraftText:prompt,runPrompt:prompt,promptDraftHtml:escapeHtml(prompt),runSettings:{...settings}});
+                const rect=nodeRect(node);node.w=rect.width;node.h=rect.height;members.push(node);
+                node.agentReferenceSlots=refs.map((ref,index)=>({source_id:ref.id,slot:'@图片'+(index+1)}));
+                for(const ref of refs)connect(ref,node,'image_ref');
+            }
+            if(plan.strategy==='fill')for(const [index,name] of plan.missing.entries()){
+                const node=createNode(32,bottom,[],{generationKind:'image',skipUndo:true,select:false,deferRender:true});
+                const context=plan.segments.find(s=>s.needs.includes(name)).text;
+                setup(node,'image',name+' · 参考图',-plan.missing.length+index,0,[cfg.style,'绘制 '+name+' 的独立参考图',context].filter(Boolean).join('\n'),cfg.image,[]);
+                assets.set(name,node);bottom+=node.h+80;
+            }
+            for(const [j,segment] of plan.segments.entries()){
+                const refs=[...segment.refs,...segment.needs.map(name=>assets.get(name)).filter(Boolean)];
+                let videoRefs=refs,image;
+                const title='镜头 '+(j+1);
+                if(plan.strategy!=='existing'){
+                    image=createNode(32,bottom,[],{generationKind:'image',skipUndo:true,select:false,deferRender:true});
+                    const prompt=[cfg.style,'绘制片段开场的关键画面，沿用角色和场景设定。',segment.text,...refs.map((n,i)=>'@图片'+(i+1)+' · '+n.label)].filter(Boolean).join('\n');
+                    setup(image,'image',title+' · 画面',j,1,prompt,cfg.image,refs);
+                    videoRefs=[image];
                 }
-                image.agentReferenceSlots=cfg.images.map((n,i)=>({source_id:n.id,slot:'@图片'+(i+1)}));
-                video.agentReferenceSlots=[{source_id:image.id,slot:'@图片1'}];
-                for(const ref of cfg.images)connect(ref,image,'image_ref');connect(image,video,'image_ref');
-                bottom+=Math.max(nodeRect(image).height,nodeRect(video).height)+80;
+                const video=createNode(image?32+image.w+140:32,bottom,[],{generationKind:'video',skipUndo:true,select:false,deferRender:true});
+                const note=plan.strategy==='existing'&&(segment.needs.length||!refs.length)?'待补充参考图 '+segment.needs.join('、'):'';
+                const prompt=[cfg.style,'按时间轴依次切镜，保持动作衔接和原台词。',segment.text,note,...videoRefs.map((n,i)=>'@图片'+(i+1)+' · '+n.label)].filter(Boolean).join('\n');
+                setup(video,'video',title+' · 视频 · '+segment.duration+'s · '+segment.count+'镜连拍'+(note?' · '+note:''),j,2,prompt,{...cfg.video,videoDuration:segment.duration},videoRefs);
+                bottom+=Math.max(image?.h||0,video.h)+80;
             }
             e.frame=ShadoxAICanvasFrames.create(members.map(n=>n.id),{label:e.title,skipUndo:true,select:false,deferRender:true});
             if(!e.frame)throw Error('无法保存分集分镜框');
@@ -233,19 +311,20 @@ const CanvasSeries=(()=>{
         async function run(paid){
             if(reading||working||!valid()||(!invoice||invoice.total>invoice.balance))return;
             const approved=invoice,group=chosen();
-            if(!group.length)return;
+            if(!group.length||paid&&approved.unresolved)return;
             working=true;halted=false;++revision;display();q('notice').textContent='';q('summary').textContent='';
-            let remaining=approved?.total??0,ok=0,failed=0;const total=group.reduce((v,e)=>v+e.shots.length,0),progress=q('progress');
+            const progressUnit=[...approved.plans.values()].some(p=>p.segments.some(s=>s.count>1))?' 段':' 镜';
+            let remaining=approved.total,ok=0,failed=0;const total=group.reduce((v,e)=>v+approved.plans.get(e).segments.length,0),progress=q('progress');
             progress.hidden=false;progress.max=total;progress.value=0;
             try{
-                const cfg=config();
+                const cfg=approved.cfg;
                 for(const [i,e] of group.entries()){
                     if(halted||!valid())break;
                     e.phase='拆镜中';display();
                     try{
-                        build(e,cfg);
+                        e.plan=approved.plans.get(e);build(e,cfg);
                         if(!await saveCanvas({force:true}))throw Error('分镜尚未保存');
-                        if(!paid){progress.value+=e.shots.length;continue;}
+                        if(!paid){progress.value+=e.plan.segments.length;continue;}
                         if(halted||!valid())break;
                         current=e;
                         const items=CanvasDagRunner.graph(e.frame).items;
@@ -256,15 +335,17 @@ const CanvasSeries=(()=>{
                             if(halted||!valid())break;
                             const pair=items.filter(n=>n.agentRow===row);
                             try{
+                                const pendingRefs=new Set([...e.assetNodes.values()].filter(ref=>!ref.images?.some(m=>m.url)).map(ref=>ref.id));
+                                if(canvas.connections.some(edge=>pendingRefs.has(edge.from)&&pair.some(n=>n.id===edge.to)))throw Error('上游参考图未交付，已跳过此片段');
                                 const quote=await CanvasDagRunner.quote(e.frame,new Set(rows.filter(r=>r!==row)));
-                                if(quote.prices.size!==pair.length||quote.total>remaining||pair.some(n=>quote.prices.get(n.id)!==approved[n.generationKind]))throw Error('分镜范围或报价发生变化，请重新预估');
+                                if(quote.prices.size!==pair.length||quote.total>remaining||pair.some(n=>quote.prices.get(n.id)!==(n.generationKind==='image'?approved.image:approved.video.get(n.runSettings.videoDuration))))throw Error('分镜范围或报价发生变化，请重新预估');
                                 remaining-=quote.total;
                                 if(halted||!valid())break;
                                 const changed=n=>{
                                     if(halted||!valid())return;
                                     e.phase=n?.generationKind==='video'?'出视频中':'出图中';
                                     progress.value=ok+failed+items.filter(v=>v.generationKind==='video'&&['succeeded','failed','blocked_by_upstream'].includes(v.agentState)).length;
-                                    q('summary').textContent='正在执行 第 '+(i+1)+'/'+group.length+' 集 · '+progress.value+'/'+total+' 镜';display();
+                                    q('summary').textContent='正在执行 第 '+(i+1)+'/'+group.length+' 集 · '+progress.value+'/'+total+progressUnit;display();
                                 };
                                 changed();await CanvasDagRunner.run(e.frame,quote,()=>!halted&&valid(),changed,undefined,lifecycle);
                             }catch(error){
@@ -278,15 +359,15 @@ const CanvasSeries=(()=>{
                         }
                         if(halted||!valid())break;
                         const successes=items.filter(n=>n.generationKind==='video'&&n.agentState==='succeeded').length;
-                        ok+=successes;failed+=e.shots.length-successes;e.counted=e.shots.length;progress.value=ok+failed;
+                        ok+=successes;failed+=e.plan.segments.length-successes;e.counted=e.plan.segments.length;progress.value=ok+failed;
                         e.errors=items.filter(n=>n.agentFailure).map(n=>n.label+' · '+n.agentFailure.error_code+' · '+errorText(n.agentFailure.error_message)+(n.agentFailure.refunded_credits>0?' · 已退 '+n.agentFailure.refunded_credits+' 积分':''));
-                        if(successes===e.shots.length){await finishEpisode(e,items);e.phase='已完成';}else e.phase='部分失败';
+                        if(successes===e.plan.segments.length){await finishEpisode(e,items);e.phase='已完成';}else e.phase='部分失败';
                         e.finished=true;
-                    }catch(error){e.errors=[...(e.errors||[]),errorText(error)];e.phase='部分失败';if(paid){failed+=Math.max(0,e.shots.length-(e.counted||0));e.finished=true;}}
+                    }catch(error){e.errors=[...(e.errors||[]),errorText(error)];e.phase='部分失败';if(paid){failed+=Math.max(0,e.plan.segments.length-(e.counted||0));e.finished=true;}}
                     finally{current=null;if(e.frame&&valid()){e.frame.seriesStatus={phase:e.phase,errors:e.errors||[]};scheduleSave();}display();}
                 }
             }catch(error){q('notice').textContent=errorText(error);}
-            finally{working=false;invoice=null;progress.hidden=true;q('summary').textContent=!disposed&&!valid()?'编辑权已变化，批处理已停止':halted?'批处理已停止':paid?'成功 '+ok+' 镜，失败 '+failed+' 镜':'分镜拆解结束';display();if(!disposed&&valid())void price();}
+            finally{working=false;invoice=null;progress.hidden=true;q('summary').textContent=!disposed&&!valid()?'编辑权已变化，批处理已停止':halted?'批处理已停止':paid?'成功 '+ok+progressUnit+'，失败 '+failed+progressUnit:'分镜拆解结束';display();if(!disposed&&valid())void price();}
         }
         async function stop(){
             if(!working||halted)return;
@@ -312,15 +393,27 @@ const CanvasSeries=(()=>{
             if(!f||working)return;
             if(!/\.(md|txt)$/i.test(f.name)){q('notice').textContent='狂暴出片仅支持 .md 和 .txt 文件';return;}
             const seq=++fileSeq;reading=true;invoice=null;++revision;display();
-            try{const parsed=parse(decode(await f.arrayBuffer()));if(seq!==fileSeq||disposed)return;
+            try{const source=decode(await f.arrayBuffer()),parsed=parse(source);if(seq!==fileSeq||disposed)return;
                 if(!parsed.length)throw Error('文件中没有可拆分的正文');if(working)return;
-                episodes=parsed.map(e=>({...e,checked:true}));q('summary').textContent='';q('notice').textContent='';await price();
+                sourceText=source;scriptAssets=CanvasSeriesPlan.assets(source);selectionError='';q('selection').value='';q('divide').hidden=CanvasSeriesPlan.chapter.test(source);episodes=parsed.map(e=>({...e,checked:true}));q('summary').textContent='';q('notice').textContent='';await price();
             }catch(e){q('notice').textContent=errorText(e);}finally{if(seq===fileSeq){reading=false;display();}}
         }
         q('file').onchange=e=>{void file(e.target.files[0]);e.target.value='';};
         const drop=root.querySelector('.series-drop');
         for(const type of ['dragenter','dragover','dragleave','drop'])drop.addEventListener(type,e=>{e.preventDefault();e.stopPropagation();drop.classList.toggle('is-over',type==='dragover');if(type==='drop')void file(e.dataTransfer.files[0]);});
-        q('picks').onclick=e=>{const limit=e.target.dataset.limit;if(!limit||working)return;episodes.forEach((ep,i)=>ep.checked=!ep.finished&&(limit==='all'||i<Number(limit)));void price();};
+        q('selection').oninput=()=>{
+            try{const set=q('selection').value.trim()?CanvasSeriesPlan.selection(q('selection').value,episodes.length):new Set();
+                selectionError='';episodes.forEach((e,i)=>e.checked=!e.finished&&set.has(i+1));
+            }catch(error){selectionError=errorText(error);}
+            void price();
+        };
+        q('apply-parts').onclick=()=>{
+            if(working||episodes.some(e=>e.frame))return;
+            try{episodes=CanvasSeriesPlan.divide(sourceText,Number(q('parts').value)).map((part,i)=>({source:part,title:'第 '+(i+1)+' 集',shots:shots(part),checked:true}));
+                selectionError='';q('selection').value='';void price();
+            }catch(error){selectionError=errorText(error);void price();}
+        };
+        q('picks').onclick=e=>{const limit=e.target.dataset.limit;if(!limit||working)return;selectionError='';q('selection').value='';episodes.forEach((ep,i)=>ep.checked=!ep.finished&&(limit==='all'||i<Number(limit)));void price();};
         q('outline').onclick=()=>run(false);q('launch').onclick=()=>run(true);q('stop').onclick=stop;
         function filterRefs(){
             const term=q('ref-search').value.trim().replace(/^@/,'').toLowerCase();
@@ -330,7 +423,7 @@ const CanvasSeries=(()=>{
         }
         q('ref-search').oninput=filterRefs;
         q('ref-search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();q('refs').querySelector('label:not([hidden]) input:not(:disabled)')?.click();}};
-        root.onchange=e=>{if(e.target===q('ref-search'))return;filterRefs();if(e.target===q('file')||e.target.closest('[data-episodes]'))return;if(e.target===q('ratio'))q('custom-wrap').hidden=q('ratio').value!=='custom';if(e.target===q('image'))tiers('image');if(e.target===q('video'))tiers('video');q('adaptation').textContent='';void price();};
+        root.onchange=e=>{if([q('ref-search'),q('selection'),q('parts')].includes(e.target))return;filterRefs();if(e.target===q('file')||e.target.closest('[data-episodes]'))return;if(e.target===q('ratio'))q('custom-wrap').hidden=q('ratio').value!=='custom';if(e.target===q('image'))tiers('image');if(e.target===q('video'))tiers('video');q('adaptation').textContent='';void price();};
         async function open(){
             if(loading||working)return;loading=true;
             try{
