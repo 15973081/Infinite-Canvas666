@@ -30,7 +30,7 @@ const CanvasSeries=(()=>{
                             {min:policy.duration_min,max:policy.duration_max,default:policy.duration_min,allowed:policy.allowed_durations}:null)):null;
                     if(!tiers.length||kind==='video'&&!duration)continue;
                     result[kind].push({provider:provider.id,provider_name:provider.name,name,resolutions:tiers,
-                        ratios:schema.aspect_ratio||cap.aspect_ratios,duration,maxRefImages:cap.max_ref_images,maxima:cap.duration_max_by_resolution});
+                        ratios:schema.aspect_ratio||cap.aspect_ratios,duration,maxRefImages:cap.supports_multi_image_reference===false?Math.min(cap.max_ref_images,1):cap.max_ref_images,maxima:cap.duration_max_by_resolution});
                 }
             }
         }
@@ -102,7 +102,7 @@ const CanvasSeries=(()=>{
         }
         function config(){
             const image=model('image'),video=model('video');
-            if(!image||!video)throw Error('请在工作区配置可报价的图片和视频模型');
+            if(!video)throw Error('请在工作区配置可报价的视频模型');
             const res=q('video-res').value,range={...video.duration,max:Math.min(video.duration.max,video.maxima?.[res]??Infinity)};
             if(range.max<range.min||range.allowed&&!range.allowed.some(n=>n>=range.min&&n<=range.max))throw Error('此分辨率没有可用时长档位');
             const requested=Number(q('duration').value)||range.default||range.min;
@@ -111,6 +111,8 @@ const CanvasSeries=(()=>{
             q('duration').min=range.min;q('duration').max=range.max;
             q('duration').placeholder='默认 '+VideoDurationPolicy.clamp(range.default??range.min,range)+'s';
             q('range').textContent=range.allowed?'可选时长：'+range.allowed.filter(n=>n>=range.min&&n<=range.max).join('、')+' 秒':'单镜 '+range.min+'–'+range.max+' 秒';
+            if(video.maxRefImages===0)q('range').textContent+=' · 仅文生视频，无参考图输入';
+            if(video.maxRefImages===1)q('range').textContent+=' · 仅支持单张参考图或首帧';
             if(requested!==duration)q('adaptation').textContent='单镜时长已从 '+requested+' 秒调整为 '+duration+' 秒';
             const ratio=q('ratio').value==='custom'?q('custom').value.trim():q('ratio').value;
             if(q('ratio').value==='custom'&&!/^[1-9]\d?:[1-9]\d?$/.test(ratio))throw Error('请输入宽:高画幅比');
@@ -123,8 +125,8 @@ const CanvasSeries=(()=>{
             const images=strategy==='fresh'?[]:Array.from(ids,id=>nodes.find(n=>n.id===id));
             if(images.some(n=>!n?.images?.some(m=>m.url&&mediaKindForItem(m)==='image')))throw Error('全局设定中有不可用的参考图');
             const common={engine:'api',count:1};
-            return {image:{...common,apiKind:'image',provider_id:image.provider,model:image.name,quality:'auto',resolution:q('image-res').value,...(ratio?{ratio:'custom',customRatio:ratio}:{})},
-                video:{...common,apiKind:'video',videoProvider:video.provider,videoModel:video.name,videoResolution:res,videoDraft:false,videoAspect:video.ratios?.includes(ratio)?ratio:video.ratios?.[0],videoDuration:duration,videoReferenceMode:'auto',videoTaskMode:'auto',videoGenerateAudio:true},
+            return {image:image&&{...common,apiKind:'image',provider_id:image.provider,model:image.name,quality:'auto',resolution:q('image-res').value,...(ratio?{ratio:'custom',customRatio:ratio}:{})},
+                video:{...common,apiKind:'video',videoProvider:video.provider,videoModel:video.name,videoResolution:res,videoDraft:false,videoAspect:video.ratios?.includes(ratio)?ratio:video.ratios?.[0],videoDuration:duration,videoReferenceMode:'auto',videoTaskMode:'auto',videoUseFrameRoles:video.maxRefImages===1,videoGenerateAudio:true},
                 images,range:{...range,max_ref_images:video.maxRefImages},strategy,
                 bindings:Object.assign({},...styles.map(n=>CanvasVisualStory.parse(n.text).bindings)),style:styles.map(n=>CanvasVisualStory.parse(n.text).style).join('\n')};
         }
@@ -134,28 +136,59 @@ const CanvasSeries=(()=>{
             if(!Number.isInteger(limit)||limit<0)throw Error('当前模型尚未配置单段参考图上限，请在工作区模型能力中设置 max_ref_images 后重新打开面板');
             const pool=nodes.filter(n=>n.images?.some(m=>m.url&&mediaKindForItem(m)==='image'));
             const matches=new Map();
-            for(const name of e.board.assets){
+            let board=e.board;
+            if(board.imported&&cfg.strategy!=='fresh'){
+                const labels=new Map(Object.entries(cfg.bindings));
+                for(const node of [...cfg.images,...pool]){
+                    const name=node.label||node.images.find(m=>m.name)?.name;
+                    if(name&&!labels.has(name))labels.set(name,node.id);
+                }
+                const shots=board.shots.map(shot=>{
+                    const used=new Set(shot.assets);
+                    for(const [label,id] of labels){
+                        if(!shot.raw.includes(label)||[...used].some(name=>name.includes(label)||label.includes(name)))continue;
+                        used.add(label);matches.set(label,pool.find(node=>node.id===id));
+                    }
+                    return {...shot,assets:[...used]};
+                });
+                board={...board,shots};
+            }
+            for(const name of board.assets){
                 const aliases=[name,...Object.keys(e.board.aliases).filter(a=>e.board.aliases[a]===name)];
                 const match=pool.find(n=>aliases.some(a=>n.id===cfg.bindings[a]))||
                     [...cfg.images,...pool].find(n=>[n.label,n.visualMeta?.description,...(n.images||[]).map(m=>m.name)].some(value=>aliases.some(alias=>value?.includes(alias))));
                 matches.set(name,match);
             }
-            const shared=cfg.images.map(n=>'node:'+n.id);
-            const referenceIds=shot=>[...shared,...shot.assets.map(name=>matches.get(name)?'node:'+matches.get(name).id:'asset:'+name)];
-            const segments=CanvasSeriesPlan.pack(e.board,q('pacing').value,cfg.video.videoDuration,cfg.range,referenceIds);
+            const source=name=>cfg.strategy==='fresh'?null:matches.get(name);
+            const referenceIds=shot=>shot.assets.map(name=>source(name)?.id||name);
+            const segments=CanvasSeriesPlan.pack(board,q('pacing').value,cfg.video.videoDuration,cfg.range,referenceIds);
             const missing=new Set();
             for(const segment of segments){
-                const refs=new Set(cfg.images),needs=[];
-                if(cfg.strategy!=='fresh')for(const name of segment.assets){
-                    const match=matches.get(name);
-                    if(match)refs.add(match);else{needs.push(name);missing.add(name);}
+                const unique=new Map();
+                for(const name of segment.assets){
+                    const node=source(name),id=node?.id||name;
+                    if(!unique.has(id))unique.set(id,{name,node});
                 }
-                segment.refs=[...refs];segment.needs=needs;
+                const candidates=[...unique.values()].filter(ref=>ref.node||cfg.strategy==='fresh'||!e.board.entities.some(entity=>entity.name===ref.name&&entity.type==='prop'));
+                const missingProps=[...unique.values()].filter(ref=>!candidates.includes(ref)).map(ref=>ref.name);
+                if(candidates.length>limit){
+                    const leads=board.entities.filter(entity=>entity.lead&&segment.assets.includes(entity.name));
+                    const rank=({name})=>{
+                        if(leads.length?leads.some(entity=>entity.name===name):segment.subjects.some(subject=>subject.includes(name)))return 0;
+                        return board.entities.some(entity=>entity.name===name&&entity.type==='scene')?1:2;
+                    };
+                    candidates.sort((a,b)=>rank(a)-rank(b));
+                }
+                segment.references=candidates.slice(0,limit);
+                segment.omitted=candidates.slice(limit).map(ref=>ref.name);
+                segment.missingProps=missingProps;
+                segment.needs=segment.references.filter(ref=>!ref.node).map(ref=>ref.name);
+                for(const name of segment.needs)missing.add(name);
             }
             return {segments,missing:[...missing],strategy:cfg.strategy};
         }
         let writing=null,textQuote=null,textEstimated=0;
-        const directorRules='你是分镜导演。完整阅读本集剧本与视觉设定，按戏剧节拍、视点和反应组织镜头。允许一句对白跨镜、两句同镜。自然估计每镜秒数，不按标点切镜或等分时长。输出纯 JSON：{assets:[{name,type:"character|scene|prop",aliases:[]}],shots:[{scene,framing,subject,action,dialogue,lighting,continuity_group,seconds,assets:[]}]}. 同一轮对白及其听者反应、同一情绪动作使用相同的 continuity_group 标识，独立镜头留空。dialogue 包含说话人或旁白及原词；时间天气归 lighting，禁止作为实体；合并同一人物简称。shots.assets 只列本镜需要的规范实体名称。';
+        const directorRules='你是分镜导演。完整阅读本集剧本与视觉设定，按戏剧节拍、视点和反应组织镜头。允许一句对白跨镜、两句同镜。自然估计每镜秒数，不按标点切镜或等分时长。输出纯 JSON：{assets:[{name,type:"character|scene|prop",lead:false,aliases:[]}],shots:[{scene,framing,subject,action,dialogue,lighting,continuity_group,seconds,assets:[]}]}. 同一轮对白及其听者反应、同一情绪动作使用相同的 continuity_group 标识，独立镜头留空。dialogue 包含说话人或旁白及原词；时间天气归 lighting，禁止作为实体；合并同一人物简称。全片主角设 lead 为 true。shots.assets 只列本镜需要的规范实体名称。';
         function directorContext(){
             const setting=CanvasVisualStory.settings();
             const ids=[...q('refs').querySelectorAll('input:checked')].map(el=>el.value);
@@ -234,7 +267,7 @@ const CanvasSeries=(()=>{
                     const result=document.createElement('button');result.textContent='查看成片';
                     result.onclick=()=>{const node=nodes.find(n=>n.id===e.frame.seriesResult);if(node)fitAllNodesViewport([node],80);};box.append(result);
                 }
-                const details=planned?.segments.map(s=>s.duration+'s · '+s.count+'镜连拍 · '+s.reason+(s.adjustment?'（'+s.adjustment+'）':'')+'\n'+s.text+(s.needs.length?'\n'+(planned.strategy==='existing'?'待补充参考图':'补全参考图')+'：'+s.needs.join('、'):'')).join('\n');
+                const details=planned?.segments.map(s=>s.duration+'s · '+s.count+'镜连拍 · '+s.reason+(s.adjustment?'（'+s.adjustment+'）':'')+'\n'+s.text+(s.missingProps.length?'\n道具参考图未提供：'+s.missingProps.join('、'):'')+(s.omitted.length?'\n参考图上限，未接入：'+s.omitted.join('、'):'')+(s.needs.length?'\n'+(planned.strategy==='existing'?'待补充参考图':'补全参考图')+'：'+s.needs.join('、'):'')).join('\n');
                 const info=document.createElement('p');info.textContent=(e.errors||[]).join('\n')||details||'';if(info.textContent)box.append(info);review(e,box);list.append(box);
             });
             q('series-count').textContent='已解析 '+episodes.length+' 集 · 已选 '+chosen().length+' 集';
@@ -268,7 +301,7 @@ const CanvasSeries=(()=>{
                 const cfg=config(),plans=new Map(group.map(e=>[e,planEpisode(e,cfg)]));
                 const suppliers=new Map();
                 for(const [episode,plan] of plans){
-                    if(plan.strategy!=='fill')continue;
+                    if(plan.strategy==='existing')continue;
                     if(!episode.frame){
                         plan.shared=new Map();
                         for(const name of plan.missing)if(suppliers.has(name))plan.shared.set(name,suppliers.get(name));
@@ -281,27 +314,35 @@ const CanvasSeries=(()=>{
                     for(const name of plan.missing)suppliers.set(name,episode);
                 }
                 const segments=[...plans.values()].flatMap(p=>p.segments),prompt=segments[0].text;
-                const supplement=[...plans.values()].reduce((sum,p)=>sum+(p.strategy==='fill'?p.missing.length:0),0);
-                const imageCount=cfg.strategy==='existing'||cfg.range.max_ref_images===0?0:segments.length+supplement;
-                async function get(kind,body){
-                    const data=await request('/api/canvases/'+encodeURIComponent(origin.id)+'/generation-preview',post({kind,request:body}));
+                const supplement=[...plans.values()].reduce((sum,p)=>sum+(p.strategy!=='existing'?p.missing.length:0),0);
+                const imageCount=supplement;
+                async function get(kind,body,pending=0){
+                    const data=await request('/api/canvases/'+encodeURIComponent(origin.id)+'/generation-preview',post({kind,request:body,pending_image_count:pending}));
                     const c=data.credit_estimate,v=Number(c?.credits);if(c?.status!=='estimated'||!Number.isFinite(v)||v<0)throw Error('缺少有效的'+kind+'报价');return v;
                 }
-                const imgs=(cfg.strategy==='fresh'?[]:cfg.images).map(n=>n.images.find(m=>mediaKindForItem(m)==='image'));
-                const durations=[...new Set(segments.map(s=>s.duration))];
+
+                if(imageCount&&!cfg.image)throw Error('补全缺失资产需要配置可报价的生图模型');
+                const videoQuotes=new Map();
+                for(const segment of segments){
+                    const ready=segment.references.filter(ref=>ref.node).map(ref=>ref.node.images.find(m=>m.url&&mediaKindForItem(m)==='image'));
+                    const pending=cfg.strategy==='existing'?0:segment.needs.length;
+                    segment.quoteKey=JSON.stringify([segment.duration,ready.map(m=>m.url),pending]);
+                    if(videoQuotes.has(segment.quoteKey))continue;
+                    videoQuotes.set(segment.quoteKey,(async()=>{
+                        const body=await runApiVideoGeneration(segment.text,ready,{...cfg.video,videoDuration:segment.duration},null,{preview:true});
+                        if(body.duration!==segment.duration||body.resolution!==cfg.video.videoResolution)throw Error('模型规格已更新，请重新核对');
+                        return get('video',body,pending);
+                    })());
+                }
                 const [image,video,wallet]=await Promise.all([
-                    imageCount?runApiGeneration(prompt,imgs,cfg.image,null,null,{preview:true}).then(v=>get('image',v)):0,
-                    Promise.all(durations.map(async duration=>{
-                        const body=await runApiVideoGeneration(prompt,[],{...cfg.video,videoDuration:duration},null,{preview:true});
-                        if(body.duration!==duration||body.resolution!==cfg.video.videoResolution)throw Error('模型规格已更新，请重新核对');
-                        return [duration,await get('video',body)];
-                    })).then(entries=>new Map(entries)),
+                    imageCount?runApiGeneration(prompt,[],cfg.image,null,null,{preview:true}).then(v=>get('image',v)):0,
+                    Promise.all([...videoQuotes].map(async ([key,quote])=>[key,await quote])).then(entries=>new Map(entries)),
                     request('/api/account/credits?page_size=1',{cache:'no-store',headers:{'X-Member-ID':CanvasSession.context.member.id}})]);
                 if(ticket!==revision||!valid())return;
                 const balance=Number(wallet.wallet?.availableBalance);
                 if(!Number.isFinite(balance))throw Error('无法读取可用余额');
-                const total=imageCount*image+segments.reduce((sum,s)=>sum+video.get(s.duration),0);
-                const unresolved=cfg.strategy==='existing'&&segments.some(s=>s.needs.length||!s.refs.length);
+                const total=imageCount*image+segments.reduce((sum,s)=>sum+video.get(s.quoteKey),0);
+                const unresolved=cfg.strategy==='existing'&&segments.some(s=>s.needs.length);
                 invoice={cfg,plans,image,video,total,balance,unresolved};
                 q('bill').textContent='已选 '+group.length+' 集 · '+segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+segments.length+' 段 · 补图 '+supplement+' 张 · 生图 '+(image*imageCount)+' + 视频 '+(total-image*imageCount)+' = '+total+' 积分 · 可用 '+balance+' 积分';
                 if(!halted)q('notice').textContent=balance<total?'余额不足':unresolved?'待补充参考图，可先拆镜查看明细':segments.filter(s=>s.adjustment).map(s=>s.adjustment).filter((v,i,a)=>a.indexOf(v)===i).join('、');
@@ -331,29 +372,23 @@ const CanvasSeries=(()=>{
                 node.agentReferenceSlots=refs.map((ref,index)=>({source_id:ref.id,slot:'@图片'+(index+1)}));
                 for(const ref of refs)connect(ref,node,'image_ref');
             }
-            if(plan.strategy==='fill')for(const [index,name] of plan.missing.entries()){
+            if(plan.strategy!=='existing')for(const [index,name] of plan.missing.entries()){
                 const node=createNode(32,bottom,[],{generationKind:'image',skipUndo:true,select:false,deferRender:true});
-                const context=plan.segments.find(s=>s.needs.includes(name)).text;
+                const context='供各视频片段复用，保持主体外观、材质和特征一致。';
                 setup(node,'image',name+' · 参考图',-plan.missing.length+index,0,[cfg.style,'绘制 '+name+' 的独立参考图',context].filter(Boolean).join('\n'),cfg.image,[]);
                 assets.set(name,node);bottom+=node.h+80;
             }
             for(const [j,segment] of plan.segments.entries()){
-                const refs=[...segment.refs,...segment.needs.map(name=>assets.get(name)).filter(Boolean)];
-                let videoRefs=refs,image;
+                const bound=segment.references.map(ref=>({...ref,node:ref.node||assets.get(ref.name)})).filter(ref=>ref.node);
+                const videoRefs=bound.map(ref=>ref.node);
                 const title='镜头 '+(j+1);
-                if(plan.strategy!=='existing'&&cfg.range.max_ref_images!==0){
-                    image=createNode(32,bottom,[],{generationKind:'image',skipUndo:true,select:false,deferRender:true});
-                    const prompt=[cfg.style,'绘制片段开场的关键画面，沿用角色和场景设定。',segment.text,...refs.map((n,i)=>'@图片'+(i+1)+' · '+n.label)].filter(Boolean).join('\n');
-                    setup(image,'image',title+' · 画面',j,1,prompt,cfg.image,refs);
-                    videoRefs=[image];
-                }
-                const video=createNode(image?32+image.w+140:32,bottom,[],{generationKind:'video',skipUndo:true,select:false,deferRender:true});
-                const note=plan.strategy==='existing'&&(segment.needs.length||!refs.length)?'待补充参考图 '+segment.needs.join('、'):'';
-                const prompt=[cfg.style,'按时间轴依次切镜，保持动作衔接和原台词。',segment.text,note,...videoRefs.map((n,i)=>'@图片'+(i+1)+' · '+n.label)].filter(Boolean).join('\n');
+                const video=createNode(32,bottom,[],{generationKind:'video',skipUndo:true,select:false,deferRender:true});
+                const note=plan.strategy==='existing'&&segment.needs.length?'待补充参考图 '+segment.needs.join('、'):'';
+                const prompt=[cfg.style,'按时间轴依次切镜，保持动作衔接和原台词。',segment.text,note,...bound.map((ref,i)=>'@图片'+(i+1)+' → '+ref.name)].filter(Boolean).join('\n');
                 setup(video,'video',title+' · 视频 · '+segment.duration+'s · '+segment.count+'镜连拍'+(note?' · '+note:''),j,2,prompt,{...cfg.video,videoDuration:segment.duration},videoRefs);
-                bottom+=Math.max(image?.h||0,video.h)+80;
+                bottom+=video.h+80;
             }
-            e.frame=ShadoxAICanvasFrames.create(members.map(n=>n.id),{label:e.title,skipUndo:true,select:false,deferRender:true});
+            e.frame=ShadoxAICanvasFrames.create(members.map(n=>n.id),{label:e.title,allowSingle:true,skipUndo:true,select:false,deferRender:true});
             if(!e.frame)throw Error('无法保存分集分镜框');
             e.memberIds=members.map(n=>n.id);e.frame.agentFrame=e.frame.id;members.forEach(n=>n.agentOwner=e.frame.id);
             ShadoxAICanvasFrames.fitStoryboard(e.frame);e.phase='已拆镜';render();AgentCanvasMotion.built(members,canvas.connections.filter(edge=>e.memberIds.includes(edge.to)));scheduleSave();
@@ -390,7 +425,7 @@ const CanvasSeries=(()=>{
                         const items=CanvasDagRunner.graph(e.frame).items;
                         if(items.length!==e.memberIds.length||items.some(n=>!e.memberIds.includes(n.id)))throw Error('分集节点已改变，请重新核对批处理范围');
                         e.errors=[];
-                        const prices=new Map(items.map(n=>[n.id,n.generationKind==='image'?approved.image:approved.video.get(n.runSettings.videoDuration)]));
+                        const prices=new Map(items.map(n=>[n.id,n.generationKind==='image'?approved.image:approved.video.get(e.plan.segments[n.agentRow].quoteKey)]));
                         const quote=await CanvasDagRunner.quote(e.frame,new Set(),prices);
                         if(quote.total>remaining)throw Error('分镜范围或报价发生变化，请重新预估');
                         remaining-=quote.total;
@@ -479,7 +514,7 @@ const CanvasSeries=(()=>{
                     const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.value=n.id;cb.checked=selected.has(n.id);label.append(cb,document.createTextNode('@'+(n.label||n.title||n.id)));q('refs').append(label);
                 }
                 filterRefs();await price();
-                if(!catalog.image.length||!catalog.video.length)q('notice').textContent='请在工作区配置可用的生图和视频模型及生成规格';
+                if(!catalog.video.length)q('notice').textContent='请在工作区配置可用的生图和视频模型及生成规格';
             }catch(error){catalog=null;q('notice').textContent=errorText(error);}
             finally{loading=false;display();}
         }

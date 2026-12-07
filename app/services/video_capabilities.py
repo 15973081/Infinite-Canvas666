@@ -43,6 +43,7 @@ class Capability(ContractFields):
     duration_max_by_resolution: dict[str, int] | None = None
     input_video_rules: VideoInputs | None = None
     max_ref_images: int | None = Field(None, ge=0)
+    supports_multi_image_reference: bool | None = None
     aspect_ratios: list[str] | None = None
     edit_input_min_duration: float | None = Field(None, gt=0)
     supports_auto_duration: bool = False

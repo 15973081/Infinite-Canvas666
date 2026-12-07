@@ -42,7 +42,7 @@ const CanvasSeriesPlan=(()=>{
             if(!a||typeof a.name!=='string')throw Error('分镜资产缺少名称');
             const label=names(a.name).filter(n=>!weather.test(n)).join('、');
             if(!label||weather.test(label)||!['character','scene','prop'].includes(a.type))continue;
-            entities.push({name:label,type:a.type,aliases:names(a.aliases).filter(n=>!weather.test(n))});
+            entities.push({name:label,type:a.type,lead:a.lead===true,aliases:names(a.aliases).filter(n=>!weather.test(n))});
         }
         for(const entity of entities)for(const alias of entity.aliases)aliases.set(alias,entity.name);
         for(const entity of entities){
@@ -69,8 +69,8 @@ const CanvasSeriesPlan=(()=>{
     }
     function imported(source){
         const assets=[];
-        for(const m of source.matchAll(/(?:角色|人物|场景|地点)\s*[:：]\s*([^\n。；;]+)/g)){
-            for(const name of names(m[1]))assets.push({name,type:/^(场景|地点)/.test(m[0])?'scene':'character'});
+        for(const m of source.matchAll(/(?:主角|角色|人物|道具|场景|地点)\s*[:：]\s*([^\n。；;]+)/g)){
+            for(const name of names(m[1]))assets.push({name,type:/^(场景|地点)/.test(m[0])?'scene':m[0].startsWith('道具')?'prop':'character',lead:m[0].startsWith('主角')});
         }
         const table=source.split('\n').map(line=>line.split('|').map(col=>col.trim()).filter(Boolean));
         const header=table.findIndex(cols=>cols.some(c=>/^(镜号|镜头号|镜头编号)$/.test(c))&&cols.some(c=>c.includes('时长')));
@@ -95,7 +95,7 @@ const CanvasSeriesPlan=(()=>{
             if(/^(场景|地点|场次)\s*[:：]/.test(line)){location=line;cast='';lighting='';continuity='';return true;}
             if(/^(光照|时段|光线)\s*[:：]/.test(line)){lighting=line.replace(/^[^:：]+[:：]\s*/,'');return true;}
             if(/^(对白组|情绪段|衔接组)\s*[:：]/.test(line)){continuity=line.replace(/^[^:：]+[:：]\s*/,'');return true;}
-            if(/^(角色|人物)\s*[:：]/.test(line)){cast=line;return true;}
+            if(/^(主角|角色|人物|道具)\s*[:：]/.test(line)){cast=line;return true;}
             return false;
         };
         const make=(raw,seconds,count)=>({raw,seconds,count,scene:location,cast,lighting,continuity,fixed:true});
@@ -131,7 +131,12 @@ const CanvasSeriesPlan=(()=>{
             }
         }
         if(!shots.length)return null;
-        for(const s of shots)s.assets=assets.filter(a=>(s.raw+s.scene+s.cast).includes(a.name)).map(a=>a.name);
+        for(const shot of shots){
+            const used=assets.filter(a=>(shot.raw+shot.scene).includes(a.name));
+            shot.assets=used.map(a=>a.name);
+            const cast=used.filter(a=>a.type==='character').sort((a,b)=>shot.raw.indexOf(a.name)-shot.raw.indexOf(b.name));
+            shot.subject=cast[0]?.name||'';
+        }
         return {imported:true,...normalize(shots,assets)};
     }
     function description(s){
@@ -169,8 +174,7 @@ const CanvasSeriesPlan=(()=>{
             range={...range,min:Math.min(...stops),max:Math.max(...stops),allowed:stops};
         }
         const units=unitsFor(board.shots),n=units.length,best=new Array(n+1);
-        best[n]={cost:[0,0,0,0,0]};
-        let issue='';
+        best[n]={cost:[0,0,0,0,0,0]};
         for(let start=n-1;start>=0;start--){
             const first=units[start],refs=new Set();let natural=0,count=0,hasShort=false;
             for(let end=start;end<n;end++){
@@ -181,10 +185,6 @@ const CanvasSeriesPlan=(()=>{
                 hasShort ||= u.seconds<range.min;
                 natural+=u.seconds;count+=u.count;
                 for(const shot of u.shots)for(const id of refsFor(shot))refs.add(id);
-                if(range.max_ref_images!=null&&refs.size>range.max_ref_images){
-                    if(single)issue='第 '+(start+1)+' 个分镜单元所需参考图超过单段 '+range.max_ref_images+' 张上限';
-                    break;
-                }
                 if(natural>range.max&&!single)break;
                 if(natural<range.min)continue;
                 if(mode==='fixed'&&!single&&!hasShort)break;
@@ -193,13 +193,13 @@ const CanvasSeriesPlan=(()=>{
                 const duration=VideoDurationPolicy.clamp(wanted,range);
                 const tail=u.shots.at(-1),following=units[end+1];
                 const interrupted=following&&u.scene===following.scene&&u.lighting===following.lighting&&tail.continuity&&tail.continuity===following.shots[0].continuity;
-                const cost=[next.cost[0]+Math.abs(duration-wanted),next.cost[1]+Number(Boolean(interrupted)),
-                    next.cost[2]+Math.max(0,natural-target),next.cost[3]+1+Math.max(0,count-4)**2+((duration-target)/target)**2,next.cost[4]+refs.size];
+                const cost=[next.cost[0]+Math.max(0,refs.size-(range.max_ref_images??Infinity)),next.cost[1]+Math.abs(duration-wanted),next.cost[2]+Number(Boolean(interrupted)),
+                    next.cost[3]+Math.max(0,natural-target),next.cost[4]+1+Math.max(0,count-4)**2+((duration-target)/target)**2,next.cost[5]+refs.size];
                 if(better(cost,best[start]?.cost))best[start]={cost,end,duration,wanted};
                 if(natural>=range.max)break;
             }
         }
-        if(!best[0])throw Error(issue||'同场相邻镜头无法在时长和参考图限制内组合。请调整短镜、素材或更换模型后报价。');
+        if(!best[0])throw Error('同场相邻镜头无法在时长和参考图限制内组合。请调整短镜、素材或更换模型后报价。');
         const segments=[];
         for(let start=0;start<n;){
             const {end,duration,wanted}=best[start],first=units[start],last=units[end];
@@ -219,7 +219,7 @@ const CanvasSeriesPlan=(()=>{
             else if(next&&range.max_ref_images!=null&&new Set([...shots,...next.shots].flatMap(s=>[...refsFor(s)])).size>range.max_ref_images)reasons.push('下段参考图超限，分开生成');
             if(!reasons.length)reasons.push(shots.length>1?'同场连拍，贴近目标时长':'独立成段');
             segments.push({duration,count:shots.reduce((v,s)=>v+s.count,0),text:[first.scene,...lines].filter(Boolean).join('\n'),
-                assets:[...new Set(shots.flatMap(s=>s.assets))],reason:reasons.join('；'),adjustment:duration===wanted?'':wanted+'s → '+duration+'s'});
+                subjects:shots.map(s=>s.subject).filter(Boolean),assets:[...new Set(shots.flatMap(s=>s.assets))],reason:reasons.join('；'),adjustment:duration===wanted?'':wanted+'s → '+duration+'s'});
             start=end+1;
         }
         return segments;

@@ -102,3 +102,16 @@ def test_media_policy_merges_only_missing_new_rules_and_preserves_customizations
     config['rules'].append(custom)
     result=credit_policy.read(Conn())
     assert next(r for r in result['config']['rules'] if r['modelCode']==custom['modelCode'])==custom
+
+def test_pending_base_image_quote_matches_delivered_reference(monkeypatch):
+    model = 'minimax-h3'
+    monkeypatch.setattr('app.providers.registry.get_api_provider_exact', lambda _: {
+        'capabilities': {model: {'output_duration': {'min': 1, 'max': 15, 'default': 5}}}})
+    request = dict(provider_id='api-dfe9075f', model=model, duration=6, resolution='768p',
+                   images=[{'url': '/assets/scene.png'}])
+    config = credit_policy.defaults()
+    preview = media_credits.prepare_quote(config, request, pending_image_count=1, now=1800000000)
+    delivered = media_credits.prepare_quote(config, {**request, 'images': [
+        *request['images'], {'url': '/assets/actor.png'}]}, now=1800000000)
+    assert preview['input']['input_image_count'] == 2
+    assert preview['quote'] == delivered['quote']

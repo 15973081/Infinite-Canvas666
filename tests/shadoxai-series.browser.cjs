@@ -14,7 +14,7 @@ async function open(t,{catalog=spec}={}){
     await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-series-mode]').click();
     await page.waitForFunction(()=>document.querySelector('[data-video]')?.options.length);
     const root=page.locator('[data-series]');
-    const file=async (name,n)=>root.locator('[data-file]').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(Array.from({length:n},(_,i)=>'# 第'+(i+1)+'集 开球\n镜头1（6秒）球馆里第'+(i+1)+'位球员入场。').join('\n'))});
+    const file=async (name,n)=>root.locator('[data-file]').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(Array.from({length:n},(_,i)=>'# 第'+(i+1)+'集 开球\n人物：第'+(i+1)+'位球员\n镜头1（6秒）球馆里第'+(i+1)+'位球员入场。').join('\n'))});
     return {...f,root,file};
 }
 test('series imports twenty episodes, guards paid admission, builds separate frames and continues after one rejected image',async t=>{
@@ -61,11 +61,11 @@ test('multi-shot episodes preserve successful siblings, assemble in order and re
     let balance=1,merged=[];
     await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:balance}}}));
     await page.route('**/api/smart-canvas/timeline-concat',r=>{merged=r.request().postDataJSON().urls;return r.fulfill({json:{url:'/output/series.mp4',kind:'video',name:'第一集成片'}});});
-    await page.route('**/api/canvas-image-tasks',r=>r.request().postDataJSON().prompt.includes('拒绝镜头')?r.fulfill({status:422,json:{detail:{code:'TEST_REJECTION',message:'拒绝'}}}):r.fallback());
+    await page.route('**/api/canvas-video-tasks',r=>r.request().postDataJSON().prompt.includes('拒绝镜头')?r.fulfill({status:422,json:{detail:{code:'TEST_REJECTION',message:'拒绝'}}}):r.fallback());
     const text='# 第一集\n镜头1（6秒）入店。\n镜头2（6秒）对话。\nEpisode 2\n镜头1（6秒）拒绝镜头。\n镜头2（6秒）离场。';
     await root.locator('[data-file]').setInputFiles({name:'分镜.txt',mimeType:'text/plain',buffer:Buffer.from(text)});
     await root.getByText('余额不足',{exact:true}).waitFor();assert(await root.locator('[data-launch]').isDisabled());assert(await root.locator('[data-outline]').isDisabled());assert.equal(submissions.length,0);
-    balance=100;await root.getByRole('button',{name:'全选',exact:true}).click();await root.getByRole('button',{name:'启动狂暴出片 · 20 积分'}).click();
+    balance=100;await root.getByRole('button',{name:'全选',exact:true}).click();await root.getByRole('button',{name:'启动狂暴出片 · 12 积分'}).click();
     await root.getByText('成功 3 镜，失败 1 镜',{exact:true}).waitFor({timeout:60000});
     assert.equal(merged.length,2);assert.equal(submissions.filter(v=>v.model==='test-video').length,3);
     assert.deepEqual(await page.evaluate(()=>CanvasSeries.parse(CanvasSeries.decode(new Uint8Array([0xb5,0xda,0xd2,0xbb,0xbc,0xaf,10,0xc7,0xf2,0xcc,0xfc])))[0].source),'球厅');
@@ -79,8 +79,8 @@ test('batch visual brief resolves real shared references on every episode withou
     await page.locator('[data-chat-mode]').click();await page.locator('[data-series-mode]').click();
     await root.locator('[data-ref-summary]').click();await root.locator('[data-ref-search]').fill('@本片视觉设定');
     await root.locator('[data-ref-search]').press('Enter');
-    await file('references.md',2);await root.locator('[data-outline]').click();await root.getByText('分镜拆解结束').waitFor();
-    const result=await page.evaluate(id=>nodes.filter(n=>n.agentOwner&&n.generationKind==='image').map(n=>[n.promptDraftText.includes('电影写实'),canvas.connections.some(e=>e.from===id&&e.to===n.id&&e.target_port==='image_ref')]),id);
+    await root.locator('[data-file]').setInputFiles({name:'references.md',mimeType:'text/plain',buffer:Buffer.from('# 第一集\n人物：老张\n镜头1（6秒）老张入场。\n# 第二集\n人物：老张\n镜头1（6秒）老张离开。')});await root.locator('[data-outline]').click();await root.getByText('分镜拆解结束').waitFor();
+    const result=await page.evaluate(id=>nodes.filter(n=>n.agentOwner&&n.generationKind==='video').map(n=>[n.promptDraftText.includes('电影写实'),canvas.connections.some(e=>e.from===id&&e.to===n.id&&e.target_port==='image_ref')]),id);
     assert.deepEqual(result,[[true,true],[true,true]]);assert.equal(submissions.length,0);
 });
 test('stop retains cancellation for an image admission whose receipt arrives late',async t=>{
@@ -136,7 +136,7 @@ test('explicit and automatic segments use their own duration quotes and source r
     await page.route('**/generation-preview',r=>{const b=r.request().postDataJSON();return r.fulfill({json:{credit_estimate:{status:'estimated',credits:b.kind==='video'?b.request.duration:2}}});});
     const script='# 第一集\n角色：老张、小林\n【15s · 3镜】\n老张进门。\n小林回头。\n两人对视。\n【8s · 1镜】老张离开。';
     await root.locator('[data-file]').setInputFiles({name:'剧本.md',mimeType:'text/plain',buffer:Buffer.from(script.replace('角色：老张、小林\n【15s · 3镜】','【15s · 3镜】角色：老张、小林'))});
-    await root.getByRole('button',{name:'启动狂暴出片 · 29 积分'}).waitFor();
+    await root.getByRole('button',{name:'启动狂暴出片 · 25 积分'}).waitFor();
     await root.getByText('仅用画布已有素材',{exact:true}).click();
     await root.getByRole('button',{name:'启动狂暴出片 · 23 积分'}).waitFor();assert(await root.locator('[data-launch]').isDisabled());
     await root.getByText('画布优先 + 模型补全',{exact:true}).click();
@@ -145,16 +145,16 @@ test('explicit and automatic segments use their own duration quotes and source r
         const asset=images.find(n=>n.label==='小林 · 参考图');
         return {durations:videos.map(n=>n.runSettings.videoDuration),imageCount:images.length,bindings:canvas.connections.filter(e=>e.from===asset?.id||e.from===id).map(e=>e.from),asset:asset?.id,
             automatic:CanvasSeriesPlan.pack({shots:['他进门','他回头','他离开'].map(raw=>({raw,count:1,assets:[],seconds:4}))},'auto',12,{min:2,max:30})};},ref);
-    assert.deepEqual(data.durations,[15,8]);assert.equal(data.imageCount,3);assert(data.bindings.includes(ref)&&data.bindings.includes(data.asset));
+    assert.deepEqual(data.durations,[15,8]);assert.equal(data.imageCount,1);assert(data.bindings.includes(ref)&&data.bindings.includes(data.asset));
     assert.equal(data.automatic.length,1);assert.match(data.automatic[0].text,/\[8-12s\]/);assert.equal(submissions.length,0);
 });
 test('episode assets are quoted once, delivered before dependent shots and shared across episodes',async t=>{
     const {root,page,submissions}=await open(t);
     const script='# 第一集\n人物：小林\n镜头1（6秒）小林推门。\n# 第二集\n人物：小林\n镜头1（6秒）小林离开。';
     await root.locator('[data-file]').setInputFiles({name:'剧本.md',mimeType:'text/plain',buffer:Buffer.from(script)});
-    await root.getByRole('button',{name:'启动狂暴出片 · 12 积分'}).click();
+    await root.getByRole('button',{name:'启动狂暴出片 · 8 积分'}).click();
     await root.getByText('成功 2 镜，失败 0 镜',{exact:true}).waitFor({timeout:60000});
-    assert.equal(submissions.length,5);
+    assert.equal(submissions.length,3);
     const targets=await page.evaluate(()=>{
         const assets=nodes.filter(n=>n.agentOwner&&n.label==='小林 · 参考图');
         return {assetCount:assets.length,linked:canvas.connections.filter(e=>e.from===assets[0]?.id&&e.target_port==='image_ref').length};
@@ -271,19 +271,94 @@ test('packing looks ahead past a short tail and honours lighting, conversation a
     assert.deepEqual(result.beat,[3,1]);assert.deepEqual(result.lighting,[4,5]);assert.deepEqual(result.refs,[2,1]);
     assert.match(result.impossible,/短镜/);
 });
-test('one episode submits five independent keyframes before any provider admission returns',async t=>{
+test('one episode submits five independent videos before any provider admission returns',async t=>{
     const {page,root,submissions}=await open(t);
     const firstWave=[];let release,allIssued;
     const held=new Promise(r=>release=r),started=new Promise(r=>allIssued=r);
-    await page.route('**/api/canvas-image-tasks',async r=>{firstWave.push(r.request().postDataJSON().client_task_id);if(firstWave.length===5)allIssued();await held;return r.fallback();});
+    await page.route('**/api/canvas-video-tasks',async r=>{firstWave.push(r.request().postDataJSON().client_task_id);if(firstWave.length===5)allIssued();await held;return r.fallback();});
     const script='# 第一集\n'+Array.from({length:5},(_,i)=>'【6s · 1镜】镜头'+(i+1)+'（6秒）球员入场').join('\n');
     await root.locator('[data-file]').setInputFiles({name:'五镜.md',mimeType:'text/plain',buffer:Buffer.from(script)});
-    await root.getByRole('button',{name:'启动狂暴出片 · 25 积分'}).click();
+    await root.getByRole('button',{name:'启动狂暴出片 · 15 积分'}).click();
     let timer;
     try{
         await Promise.race([started,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('并发请求数 '+firstWave.length)),10000);})]);
         assert.equal(submissions.length,0);
     }finally{clearTimeout(timer);release();}
     await root.getByText('成功 5 镜，失败 0 镜',{exact:true}).waitFor({timeout:60000});
-    assert.equal(submissions.length,10);
+    assert.equal(submissions.length,5);
+});
+test('existing-only submits each segment with exactly its cast and location in slot order',async t=>{
+    const {page,root,submissions}=await open(t);
+    const names=['林辰','苏倩','酒店经理','宴会厅'];
+    await page.evaluate(names=>names.forEach((label,i)=>{
+        const node=createNode(i*300,0,[{kind:'image',url:'/assets/ref-'+i+'.png',name:label}],{select:false});
+        node.label=label;
+    }),names);
+    await root.locator('[data-ref-summary]').click();
+    await root.getByText('仅用画布已有素材',{exact:true}).click();
+    const source='# 第一集\n场景：宴会厅\n角色：林辰、苏倩、酒店经理\n镜头1（6秒）林辰与苏倩进门。\n镜头2（6秒）酒店经理关门。';
+    await root.locator('[data-file]').setInputFiles({name:'已有素材.md',mimeType:'text/plain',buffer:Buffer.from(source)});
+    await root.getByRole('button',{name:'启动狂暴出片 · 6 积分'}).click();
+    await root.getByText('成功 2 镜，失败 0 镜',{exact:true}).waitFor();
+    assert.equal(submissions.length,2);
+    for(const request of submissions){
+        assert.equal(request.model,'test-video');
+        const expected=request.prompt.includes('关门')?['酒店经理','宴会厅']:['林辰','苏倩','宴会厅'];
+        assert.deepEqual(request.images.map(item=>item.name).sort(),expected.sort());
+        request.images.forEach((item,i)=>assert(request.prompt.includes('@图片'+(i+1)+' → '+item.name),request.prompt));
+    }
+    assert.equal(await page.evaluate(()=>nodes.filter(n=>n.agentOwner&&n.generationKind==='image').length),0);
+});
+test('only segments referencing a missing actor wait for the shared base image',async t=>{
+    const {page,root,submissions}=await open(t);
+    let release,early;
+    const hold=new Promise(r=>release=r),independent=new Promise(r=>early=r);
+    await page.route('**/api/canvas-image-tasks',async r=>{await hold;return r.fallback();});
+    await page.route('**/api/canvas-video-tasks',r=>{
+        if(r.request().postDataJSON().prompt.includes('空镜'))early();
+        return r.fallback();
+    });
+    const source='# 第一集\n角色：小林\n镜头1（6秒）小林推门。\n镜头2（6秒）街景空镜。\n镜头3（6秒）小林坐下。';
+    await root.locator('[data-file]').setInputFiles({name:'补图.md',mimeType:'text/plain',buffer:Buffer.from(source)});
+    await root.getByRole('button',{name:'启动狂暴出片 · 11 积分'}).click();
+    let timer;
+    try{
+        await Promise.race([independent,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('独立视频仍等待无关补图')),5000);})]);
+        assert(submissions.every(v=>!v.prompt.includes('小林')));
+    }finally{clearTimeout(timer);release();}
+    await root.getByText('成功 3 镜，失败 0 镜',{exact:true}).waitFor();
+    assert.equal(submissions.length,4);
+    const dependent=submissions.filter(v=>v.model==='test-video'&&v.prompt.includes('小林'));
+    assert.equal(dependent.length,2);
+    assert.equal(dependent[0].images[0].url,dependent[1].images[0].url);
+});
+test('an indivisible group keeps its lead and scene at the reference limit and lists the omitted prop',async t=>{
+    const catalog=structuredClone(spec);
+    catalog.api_providers[0].capabilities['test-video'].max_ref_images=2;
+    const {root,page,submissions}=await open(t,{catalog});
+    const names=['钥匙','门卫','林辰','宴会厅'];
+    await page.evaluate(names=>names.forEach((label,i)=>{
+        const node=createNode(i*300,0,[{kind:'image',url:'/assets/cast-'+i+'.png',name:label}],{select:false});
+        node.label=label;
+    }),names);
+    const source='# 第一集\n主角：林辰\n人物：门卫\n道具：钥匙\n场景：宴会厅\n【6s · 1镜】门卫将钥匙交给林辰。';
+    await root.locator('[data-file]').setInputFiles({name:'限额.md',mimeType:'text/plain',buffer:Buffer.from(source)});
+    await root.getByRole('button',{name:'启动狂暴出片 · 3 积分'}).waitFor();
+    assert.match(await root.locator('[data-episodes]').textContent(),/未接入：.*钥匙/);
+    await root.locator('[data-launch]').click();
+    await root.getByText('成功 1 镜，失败 0 镜',{exact:true}).waitFor();
+    assert.deepEqual(submissions[0].images.map(r=>r.name),['林辰','宴会厅']);
+});
+test('a text-only capability quotes videos without an image model or base image tasks',async t=>{
+    const catalog=structuredClone(spec),provider=catalog.api_providers[0];
+    provider.capabilities['test-video'].max_ref_images=0;
+    provider.image_models=[];
+    const {root,file,submissions}=await open(t,{catalog});
+    await file('文生视频.md',1);
+    await root.getByRole('button',{name:'启动狂暴出片 · 3 积分'}).waitFor();
+    assert.match(await root.locator('[data-range]').textContent(),/仅文生视频/);
+    await root.locator('[data-launch]').click();
+    await root.getByText('成功 1 镜，失败 0 镜',{exact:true}).waitFor();
+    assert.equal(submissions.length,1);
+    assert.equal(submissions[0].images.length,0);
 });

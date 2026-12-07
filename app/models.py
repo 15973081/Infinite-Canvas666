@@ -209,6 +209,7 @@ class CanvasAgentObservation(BaseModel):
 
 
 class DirectorAsset(BaseModel):
+    lead: bool = False
     name: str = Field(min_length=1)
     type: Literal['character', 'scene', 'prop']
     aliases: list[str] = Field(default_factory=list)

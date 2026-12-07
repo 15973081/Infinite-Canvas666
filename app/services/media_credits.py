@@ -21,7 +21,7 @@ def model_code(request):
     return value.get('draft' if request.get('draft') else 'default') if isinstance(value, dict) else value
 
 
-def prepare_quote(config, request, *, input_metadata=(), now=None):
+def prepare_quote(config, request, *, input_metadata=(), now=None, pending_image_count=0):
     from app.services.media import volcengine_seedance25_task_type, volcengine_video_duration
     code = model_code(request)
     rule = next((r for r in config['rules'] if r['modelCode'] == code), None)
@@ -67,7 +67,7 @@ def prepare_quote(config, request, *, input_metadata=(), now=None):
               'level': request.get('level') or 'Balanced'}
     inputs = {'model_code': code, 'params': params, 'count': 1,
               'input_video_count': len(videos), 'input_video_seconds': input_seconds,
-              'input_image_count': sum(bool(r.get('url')) for r in request.get('images', []) if isinstance(r, dict)),
+              'input_image_count': pending_image_count + sum(bool(r.get('url')) for r in request.get('images', []) if isinstance(r, dict)),
               'input_audio_count': sum(bool(v) for v in request.get('audios', []))}
     at = time.time() if now is None else now
     quote = credit_policy.model_quote({'rules':[rule]}, **inputs, now=at)
@@ -159,7 +159,7 @@ def settle(conn, row):
     return conn.execute("UPDATE tasks SET error_code=NULL,legacy_metadata=legacy_metadata-'credit_review' WHERE id=%s RETURNING *", (row['id'],)).fetchone()
 
 
-def task_quote(conn, config, request, kind, workspace, code):
+def task_quote(conn, config, request, kind, workspace, code, *, pending_image_count=0):
     if kind == 'llm' and request['provider_id'] != 'mediakit':
         counts = {'image': sum(bool(url) for url in request.get('images', [])),
                   'video': sum(bool(url) for url in request.get('videos', [])), 'audio': 0}
@@ -187,4 +187,4 @@ def task_quote(conn, config, request, kind, workspace, code):
         if seconds is None:
             seconds = video_duration.asset_seconds(conn, ref, required=requires_input)
         metadata.append({'ref':ref, 'seconds':seconds})
-    return prepare_quote(config, request, input_metadata=metadata)
+    return prepare_quote(config, request, input_metadata=metadata, pending_image_count=pending_image_count)

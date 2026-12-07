@@ -29,6 +29,7 @@ class CanvasGenerationPreview(BaseModel):
     model_config = ConfigDict(extra='forbid')
     kind: Literal['image', 'video', 'llm']
     request: dict[str, Any]
+    pending_image_count: int = Field(default=0, ge=0)
 
 
 def series_catalog(providers, rules):
@@ -109,17 +110,17 @@ def generation_preview(canvas_id, payload):
         # Unmapped chat models create no canvas-task credit hold.
         return {'credit_estimate': {'status': 'estimated', 'credits': '0'}}
     with connection() as conn:
-        return {'credit_estimate': estimate(conn, credit_policy.read(conn)['config'], payload.kind, values)}
+        return {'credit_estimate': estimate(conn, credit_policy.read(conn)['config'], payload.kind, values, pending_image_count=payload.pending_image_count)}
 
 
-def estimate(conn, config, kind, request):
+def estimate(conn, config, kind, request, *, pending_image_count=0):
     if kind == 'image':
         code = image_credits.bindings().get(request['provider_id'], {}).get(request['model'])
         if code:
             quote = image_credits.prepare_quote(config, code, request)
             return {'status': 'estimated', 'credits': str(quote['quote']['credits'])}
     elif code := media_credits.task_model_code(kind, request):
-        quote = media_credits.task_quote(conn, config, request, kind, current_workspace(), code)
+        quote = media_credits.task_quote(conn, config, request, kind, current_workspace(), code, pending_image_count=pending_image_count)
         return {'status': 'estimated', 'credits': str(quote['quote']['credits'])}
     return {'status': 'unknown'}
 
