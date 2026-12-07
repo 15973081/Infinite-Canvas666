@@ -80,7 +80,8 @@
         if(!resolutions(config).includes(config.apiKind==='video'?config.videoResolution||'':config.resolution||'1k')&&!config.outpaintResolutionLocked)throw Error('生成分辨率已失效，请重新选择');
         if(config.apiKind==='video'){
             if(config.videoDraft&&(!draftSupported(config)||config.videoResolution!=='480p'))throw Error('样片模式需要支持的火山模型和 480p 分辨率');
-            const range=smartVideoDurationRange(config);if(VideoDurationPolicy.clamp(config.videoDuration,range)!==Number(config.videoDuration))throw Error('生成时长超出当前模型范围');
+            const editDuration=ShadoxAIVideoModes.supported(config)&&ShadoxAIVideoModes.selected(config)==='videoEdit'&&config.videoDuration===-1;
+            if(!editDuration&&VideoDurationPolicy.clamp(config.videoDuration,smartVideoDurationRange(config))!==Number(config.videoDuration))throw Error('生成时长超出当前模型范围');
             if(config.videoOutputFormat&&!['mp4','mov'].includes(config.videoOutputFormat))throw Error('视频输出格式无效');
             if(typeof config.videoGenerateAudio!=='boolean')throw Error('视频声音设置无效');
             if(window.ShadoxAIVideoModes?.supported(config)||config.videoReferenceMode)window.ShadoxAIVideoModes.validate(config,window.ShadoxAIVideoModes.references(node,config));

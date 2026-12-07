@@ -2089,7 +2089,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,inputBin
             prompt,
             provider_id: runSettings.videoProvider || 'comfly',
             model: runSettings.videoModel || 'veo3-fast',
-            duration: window.VideoDurationPolicy.clamp(runSettings.videoDuration,smartVideoDurationRange(runSettings)),
+            duration: targetPlatform==='volcengine'&&runSettings.videoTaskMode==='edit'&&isSeedance25VideoModel(runSettings.videoModel) ? -1 : window.VideoDurationPolicy.clamp(runSettings.videoDuration,smartVideoDurationRange(runSettings)),
             aspect_ratio: runSettings.videoAspect || '16:9',
             resolution: runSettings.videoResolution || '',
             images: refImages,
