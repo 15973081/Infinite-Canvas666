@@ -124,3 +124,20 @@ test('native video import remaps rich references, retains frame intent and saves
     assert.ok(result.sourceIds.every(id=>result.prompt.includes('('+id+')')));assert.ok(!result.prompt.includes('(head)'));assert.ok(!result.prompt.includes('(tail)'));
     const saved=record.nodes.find(node=>node.id===result.id);assert.equal(saved.nativePrompt.prompt,result.prompt);assert.equal(saved.runSettings.videoReferenceMode,'firstAndLastFrame');assert.deepEqual(errors,[]);
 });
+test('native Flash validates automatic and explicit references against its own limits',async t=>{
+    const {page}=await fixture(t,'smart',true,{secureOrigin:true});
+    const errors=await page.evaluate(()=>{
+        const model='doubao-seedance-2-5-flash-261101';
+        apiProviders=[{id:'ark',protocol:'volcengine',capabilities:{[model]:{max_ref_images:8}}}];
+        const config={apiKind:'video',videoProvider:'ark',videoModel:model};
+        return [[8,5,5],[9,0,0],[0,6,0],[0,0,6]].map(counts=>{
+            const refs=counts.flatMap((n,i)=>Array.from({length:n},()=>({kind:['image','video','audio'][i]})));
+            return ['auto','referToVideo'].map(videoReferenceMode=>{
+                try{ShadoxAIVideoModes.validate({...config,videoReferenceMode},refs);return '';}
+                catch(error){return error.message;}
+            });
+        });
+    });
+    assert.deepEqual(errors[0],['','']);
+    for(const modes of errors.slice(1))for(const message of modes)assert.match(message,/参考素材数量超出/);
+});

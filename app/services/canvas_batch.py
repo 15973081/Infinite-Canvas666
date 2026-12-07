@@ -103,7 +103,7 @@ def generation_preview(canvas_id, payload):
     if payload.kind == 'video':
         from app.routers.canvas import _validate_video_output_format, _validate_video_input_roles
         _validate_video_output_format(request, provider)
-        _validate_video_input_roles(request, provider)
+        _validate_video_input_roles(request, provider, pending_images=payload.pending_image_count)
     if not postgres_enabled():
         return {'credit_estimate': {'status': 'unknown'}}
     if payload.kind == 'llm' and not media_credits.task_model_code('llm', values):

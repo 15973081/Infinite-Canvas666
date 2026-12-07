@@ -561,6 +561,8 @@ def public_provider(provider):
     }
     if is_volcengine_provider(provider):
         from app.services.volcengine_billing import official_ark, official_video_prices, PRICE_SOURCE, PRICE_VERSION
+        from app.services.video_capabilities import seedance_catalog
+        item["capabilities"] = seedance_catalog(provider)
         item["volcengine_video_pricing"] = {
             "rules": official_video_prices() if official_ark(provider) else [],
             "source": PRICE_SOURCE, "version": PRICE_VERSION,

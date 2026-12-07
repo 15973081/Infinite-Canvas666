@@ -280,6 +280,9 @@ def public_provider_config():
     providers = []
     for source in load_api_providers():
         provider = {k: v for k, v in public_models(source).items() if k in keys}
+        if is_volcengine_provider(source):
+            from app.services.video_capabilities import seedance_catalog
+            provider['capabilities'] = seedance_catalog(provider)
         provider['billing_authority'] = 'server'
         # Preserve adapter identity without publishing endpoints or credentials.
         provider['video_adapter'] = 'apimart' if is_apimart_provider(source) else ''

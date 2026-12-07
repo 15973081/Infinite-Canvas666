@@ -6,6 +6,33 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from psycopg.types.json import Jsonb
 
 
+def seedance_reference_limits(model, spec):
+    name = model.lower().replace('_', '-').replace('.', '-')
+    if 'seedance-2-5-flash' in name:
+        images, videos, audios = 10, 5, 5
+    elif 'seedance-2-5' in name:
+        images, videos, audios = 30, 10, 10
+    else:
+        images, videos, audios = 9, 3, 3
+    def capped(value, maximum):
+        return maximum if value is None else min(value, maximum)
+    return (capped(spec.get('max_ref_images'), images),
+            capped((spec.get('input_video_rules') or {}).get('max_count'), videos), audios)
+
+
+def seedance_catalog(provider):
+    caps = dict(provider.get('capabilities') or {})
+    for model in provider.get('video_models', []):
+        name = model.lower().replace('_', '-').replace('.', '-')
+        if 'seedance-2-5' not in name and 'seedance-2-0' not in name:
+            continue
+        spec = caps.get(model) or {}
+        images, videos, audios = seedance_reference_limits(model, spec)
+        caps[model] = {**spec, 'max_ref_images': images, 'max_ref_audios': audios,
+                       'input_video_rules': {**(spec.get('input_video_rules') or {}), 'max_count': videos}}
+    return caps
+
+
 class ContractFields(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 

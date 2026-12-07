@@ -6,14 +6,14 @@
         const value=String(config.videoModel||'').toLowerCase().replace(/[_.]/g,'-');
         const native={'pixdance-2-5':'PIXDANCE_2_5','pixdance-2-5-draft':'PIXDANCE_2_5_DRAFT','pixdance-2':'PIXDANCE_2','pixdance-2-fast':'PIXDANCE_2_FAST','pixdance-2-mini':'PIXDANCE_2_MINI'}[value];
         if(native)return native;
-        const match=value.match(/^(?:doubao-)?seedance-(2-5|2-0)(?:-(pro|draft|fast|mini))?(?:-\d{6,8})?$/);
+        const match=value.match(/^(?:doubao-)?seedance-(2-5|2-0)(?:-(pro|draft|flash|fast|mini))?(?:-\d{6,8})?$/);
         if(!match)return '';
         const [,version,variant]=match;
-        if(version==='2-5')return !variant||variant==='pro'?'PIXDANCE_2_5':variant==='draft'?'PIXDANCE_2_5_DRAFT':'';
+        if(version==='2-5')return !variant||variant==='pro'?'PIXDANCE_2_5':variant==='draft'?'PIXDANCE_2_5_DRAFT':variant==='flash'?'PIXDANCE_2_5_FLASH':'';
         return variant==='draft'?'':'PIXDANCE_2'+(['fast','mini'].includes(variant)?'_'+variant.toUpperCase():'');
     }
     const family=config=>modelCode(config).startsWith('PIXDANCE_2_5')?'2.5':modelCode(config)?'2.0':'';
-    const canEdit=config=>modelCode(config)==='PIXDANCE_2_5';
+    const canEdit=config=>['PIXDANCE_2_5','PIXDANCE_2_5_FLASH'].includes(modelCode(config));
     function supported(config){
         const provider=(apiProviders||[]).find(provider=>provider.id===config.videoProvider);
         if(config.apiKind!=='video'||!family(config))return false;
@@ -25,10 +25,12 @@
     const selected=config=>config.videoReferenceMode&&config.videoReferenceMode!=='auto'?config.videoReferenceMode:config.videoTaskMode==='edit'?'videoEdit':['extend_backward','extend_forward'].includes(config.videoTaskMode)?config.videoTaskMode:'auto';
     const counts=refs=>({image:refs.filter(ref=>mediaKindForItem(ref)==='image').length,audio:refs.filter(ref=>mediaKindForItem(ref)==='audio').length,video:refs.filter(ref=>mediaKindForItem(ref)==='video').length});
     function reason(config,refs,mode=selected(config)){
-        if(mode==='auto')return '';
-        if(!supported(config))return '当前模型不支持已保存的视频模式，请重新选择';
-        const n=counts(refs),limit=family(config)==='2.5'?{image:30,video:10,audio:10}:{image:9,video:3,audio:3};
+        if(!supported(config))return mode==='auto'?'':'当前模型不支持已保存的视频模式，请重新选择';
+        const cap=apiProviders.find(p=>p.id===config.videoProvider)?.capabilities?.[config.videoModel]||{};
+        const defaults=modelCode(config)==='PIXDANCE_2_5_FLASH'?[10,5,5]:family(config)==='2.5'?[30,10,10]:[9,3,3];
+        const n=counts(refs),limit={image:Math.min(cap.max_ref_images??defaults[0],defaults[0]),video:Math.min(cap.input_video_rules?.max_count??defaults[1],defaults[1]),audio:defaults[2]};
         if(n.image>limit.image||n.video>limit.video||n.audio>limit.audio)return '参考素材数量超出当前视频模型限制';
+        if(mode==='auto')return '';
         if(mode==='textToVideo')return n.image+n.audio+n.video?'文生视频不能包含图像、音频或视频参考':'';
         if(mode==='imageToVideo')return n.image!==1||n.audio||n.video?'图生视频需要恰好一张图片，不能混用音频或视频参考':'';
         if(mode==='firstAndLastFrame')return n.image!==2||n.audio||n.video?'首尾帧需要恰好两张图片，不能混用音频或视频参考':'';

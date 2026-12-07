@@ -1,5 +1,6 @@
 """Auto-generated router."""
 from app.services.workbench_data import WorkbenchJSONResponse, public_data
+from app.services.video_capabilities import seedance_reference_limits
 from app.services.media_failure import failure_receipt
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Request, Query
 from starlette.concurrency import run_in_threadpool
@@ -338,7 +339,7 @@ def _validate_video_output_format(payload: CanvasVideoRequest, provider: dict):
         raise HTTPException(400, '输出格式选项仅支持火山 Seedance 2.5 模型')
 
 
-def _validate_video_input_roles(payload: CanvasVideoRequest, provider: dict):
+def _validate_video_input_roles(payload: CanvasVideoRequest, provider: dict, *, pending_images=0):
     if not is_volcengine_provider(provider):
         return
     roles=[str(ref.role or '').strip().lower() for ref in payload.images]
@@ -361,9 +362,9 @@ def _validate_video_input_roles(payload: CanvasVideoRequest, provider: dict):
             if any(asset_id and (asset_id not in assets or not str(assets[asset_id].get('content_type','')).startswith('image/')) for asset_id in ids):
                 raise HTTPException(400,'首尾帧只能使用当前空间中的图像素材')
     if is_volcengine_seedance25_model(payload.model) or is_volcengine_seedance2_model(payload.model):
-        image_limit,audio_limit=(30,10) if is_volcengine_seedance25_model(payload.model) else (9,3)
-        if len(payload.images)>image_limit or len(payload.audios)>audio_limit:
-            raise HTTPException(400,'参考素材数量超出当前 Seedance 模型限制')
+        image_limit, video_limit, audio_limit = seedance_reference_limits(payload.model, provider.get('capabilities', {}).get(payload.model, {}))
+        if len(payload.images)+pending_images>image_limit or len(payload.videos)>video_limit or len(payload.audios)>audio_limit:
+            raise HTTPException(400, f'当前模型单次最多支持 {image_limit} 张图片、{video_limit} 个视频、{audio_limit} 个音频，请减少素材后重试。')
         if is_volcengine_seedance2_model(payload.model) and payload.audios and not payload.images and not payload.videos:
             raise HTTPException(400,'Seedance 2.0 不能只使用音频参考')
 
@@ -588,7 +589,7 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                     volc_model = selected_model(payload.model, "doubao-seedance-2-0-fast-260128")
                     is_seedance25 = is_volcengine_seedance25_model(volc_model)
                     is_seedance_multimodal = is_seedance25 or is_volcengine_seedance2_model(volc_model)
-                    image_limit, video_limit, audio_limit = (30, 10, 10) if is_seedance25 else (9, 3, 3)
+                    image_limit, video_limit, audio_limit = seedance_reference_limits(volc_model, provider.get('capabilities', {}).get(volc_model, {}))
                     if is_seedance_multimodal and (len(payload.images) > image_limit or len(payload.videos or []) > video_limit or len(payload.audios or []) > audio_limit):
                         raise HTTPException(status_code=400, detail=f"当前模型单次最多支持 {image_limit} 张图片、{video_limit} 个视频、{audio_limit} 个音频，请减少素材后重试。")
                     if is_seedance25:
@@ -638,12 +639,19 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                     project_name = str(provider.get("volcengine_project_name") or VOLCENGINE_DEFAULT_PROJECT_NAME).strip() or VOLCENGINE_DEFAULT_PROJECT_NAME
                     asset_library = await run_in_threadpool(load_asset_library)
                     image_like_urls = set()
-                    for ref in payload.images[:image_limit]:
-                        url = await volcengine_video_media_reference_url(ref.url, project_name, max_image_size=1536, provider=provider, kind="image", library=asset_library)
+                    for index, ref in enumerate(payload.images[:image_limit], start=1):
+                        slot = f"@图片{index}" + (f"（{ref.name}）" if ref.name else "")
+                        try:
+                            url = await volcengine_video_media_reference_url(ref.url, project_name, max_image_size=1536, provider=provider, kind="image", library=asset_library)
+                        except HTTPException as exc:
+                            detail = exc.detail
+                            if isinstance(detail, dict):
+                                detail = {**detail, 'message': f"{slot}：{detail.get('message') or detail.get('code') or '参考图解析失败'}"}
+                            else:
+                                detail = f"{slot}：{detail}"
+                            raise HTTPException(exc.status_code, detail) from exc
                         if not url:
-                            if str(ref.role or '').strip().lower() in {'first_frame','last_frame'}:
-                                raise HTTPException(400,'首尾帧素材解析失败，请检查素材后重试')
-                            continue
+                            raise HTTPException(400, {'code': 'reference_image_unresolved', 'message': f'{slot} 素材解析失败，请检查素材后重试'})
                         body["content"].append({
                             "type": "image_url",
                             "image_url": {"url": url},

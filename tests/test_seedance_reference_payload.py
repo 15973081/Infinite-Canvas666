@@ -96,6 +96,27 @@ class SeedanceReferencePayloadTests(unittest.TestCase):
                 self.capture(**kwargs)
             self.assertEqual(error.exception.status_code, 400)
 
+    def test_missing_reference_stops_before_post_with_slot_and_name(self):
+        with self.assertRaises(HTTPException) as error:
+            self.capture(images=[{'url':'asset://actor'}, {'url':'', 'name':'宴会厅'}, {'url':'asset://prop'}])
+        self.assertEqual(error.exception.detail['code'], 'reference_image_unresolved')
+        self.assertIn('@图片2（宴会厅）', error.exception.detail['message'])
+
+    def test_flash_limits_apply_to_each_modality_and_preserve_local_caps(self):
+        from app.services.video_capabilities import seedance_catalog
+        model = 'doubao-seedance-2-5-flash-261101'
+        inputs = dict(images=[{'url':'asset://actor'}]*10, videos=['asset://scene']*5, audios=['asset://line']*5)
+        self.assertEqual(len(self.capture(model=model, **inputs)['content']), 21)
+        for field in inputs:
+            with self.subTest(field=field), self.assertRaises(HTTPException) as error:
+                self.capture(model=model, **{**inputs, field:inputs[field]+inputs[field][:1]})
+            self.assertEqual(error.exception.status_code, 400)
+        preview = CanvasVideoRequest(prompt='模拟预估', model=model, images=inputs['images'])
+        with patch.object(canvas, 'is_volcengine_provider', return_value=True), self.assertRaises(HTTPException):
+            canvas._validate_video_input_roles(preview, {}, pending_images=1)
+        spec = seedance_catalog({'video_models':[model], 'capabilities':{model:{'max_ref_images':7}}})[model]
+        self.assertEqual((spec['max_ref_images'], spec['input_video_rules']['max_count'], spec['max_ref_audios']), (7,5,5))
+
     def test_frame_roles_reach_supplier_without_becoming_reference_images(self):
         for model,ratio in [('doubao-seedance-2-0-260128','16:9'),('doubao-seedance-2-5-260628','adaptive')]:
             with self.subTest(model=model):
