@@ -31,6 +31,51 @@ class CanvasGenerationPreview(BaseModel):
     request: dict[str, Any]
 
 
+def series_catalog(providers, rules):
+    """Expose purchasable resolution tiers together with workspace capability limits."""
+    prices = {rule['modelCode']: rule['pricingConfig'] for rule in rules if rule['enabled']}
+    bindings = {'image': image_credits.bindings(), 'video': media_credits.bindings()}
+    result = {'image': [], 'video': []}
+    for provider in providers:
+        if not provider.get('has_key') or not provider.get('enabled', True):
+            continue
+        for kind, mapping in bindings.items():
+            if kind == 'video' and provider.get('protocol') == 'mediakit':
+                continue
+            for model in provider.get(kind + '_models', []):
+                rule = provider.get('model_policies', {}).get(kind + ':' + model, {})
+                if not rule.get('visible', True) or not rule.get('enabled', True):
+                    continue
+                code = mapping.get(provider['id'], {}).get(model)
+                pricing = prices.get(code.get('default') if isinstance(code, dict) else code)
+                if pricing is None:
+                    continue
+                cap = provider.get('capabilities', {}).get(model, {})
+                limits = [set(str(tier).lower() for tier in values) for values in
+                          (rule.get('resolutions'), cap.get('resolutions')) if values is not None]
+                permitted = set.intersection(*limits) if limits else None
+                tiers = sorted(permitted or ())
+                params = pricing.get('selectedParams', [])
+                if 'resolution' in params:
+                    index = params.index('resolution')
+                    priced = sorted({key.split('||')[index].lower() for key in pricing['combinationPrices']
+                                     if len(key.split('||')) > index})
+                    tiers = [tier for tier in priced if permitted is None or tier in permitted]
+                duration = dict(cap.get('output_duration') or {})
+                if kind == 'video':
+                    if 'duration_min' in rule:
+                        duration['min'] = max(duration.get('min', rule['duration_min']), rule['duration_min'])
+                        duration['max'] = min(duration.get('max', rule['duration_max']), rule['duration_max'])
+                    if 'allowed_durations' in rule:
+                        duration['allowed'] = [v for v in rule['allowed_durations'] if not duration.get('allowed') or v in duration['allowed']]
+                    if not duration.get('min') or duration.get('max', 0) < duration['min'] or duration.get('allowed') == []:
+                        continue
+                if tiers:
+                    result[kind].append(dict(provider=provider['id'], provider_name=provider.get('name', provider['id']), name=model, resolutions=tiers,
+                        ratios=cap.get('aspect_ratios', []), duration=duration, maxima=cap.get('duration_max_by_resolution', {})))
+    return result
+
+
 def generation_preview(canvas_id, payload):
     from app.services.canvas import load_canvas
     from app.providers.registry import get_api_provider_exact

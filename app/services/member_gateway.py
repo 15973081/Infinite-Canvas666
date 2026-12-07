@@ -150,6 +150,8 @@ def permissions(path, method):
     if re.fullmatch(r'/api/canvas-generation-history(?:/ast_[a-f0-9]{32})?', path) and method == 'GET':
         from app.services.canvas_generation_history import PERMISSIONS
         return PERMISSIONS
+    if re.fullmatch(r'/api/canvases/[^/]+/series-models', path) and method == 'GET':
+        return ('canvas.read', 'provider.use')
     if re.fullmatch(r'/api/canvases/[^/]+/batch-preview', path) and method == 'POST':
         return ('canvas.read', 'canvas.edit', 'generation.submit', 'provider.use')
     if re.fullmatch(r'/api/canvases/[^/]+/generation-preview', path) and method == 'POST':

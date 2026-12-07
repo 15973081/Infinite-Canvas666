@@ -93,10 +93,11 @@ const CanvasDagRunner=(()=>{
         }
         if(missing.length)throw Error(node.label+' 缺少或错配引用槽位：'+missing.join('、'));
     }
-    async function quote(owner){
+    async function quote(owner,excludedShots=new Set()){
         await CanvasAgentContext.loadModels(true);
-        const {items}=graph(owner),frame=nodes.find(n=>n.id===owner.agentFrame);
+        const items=graph(owner).items.filter(n=>!excludedShots.has(n.agentRow)),frame=nodes.find(n=>n.id===owner.agentFrame);
         if(!frame)throw Error('需要包含生成节点的分镜分组');
+        if(excludedShots.size&&!items.length)throw Error('请至少选择一个镜头后再预估');
         await reconcile(frame,items);
         if(!items.length&&owner.agentRange?.targets?.length)throw Error('生成范围内没有可执行节点，请检查根节点到目标节点的连线');
         CanvasAgentTools.restoreDeclaredEdges(owner,items.filter(n=>n.agentState!=='succeeded'));
@@ -133,11 +134,12 @@ const CanvasDagRunner=(()=>{
             if(!ready.length)throw Error('分镜连线形成循环，请修改后重新预估');
             for(const id of ready){order.push(id);remaining.delete(id);}
         }
-        return {frame,prices,total,inputs,internal,batch_id:uid('batch'),queue_order:order};
+        return {frame,prices,total,inputs,internal,included:items.map(n=>n.id),batch_id:uid('batch'),queue_order:order};
     }
-    async function run(owner,estimate,valid,changed,token){
+    async function run(owner,estimate,valid,changed,token,lifecycle){
         if(active.has(owner))throw Error('分镜正在执行');
-        const {items,edges,all}=graph(owner),waiting=new Set(items.filter(n=>n.agentState!=='succeeded'));
+        const graphData=graph(owner),{edges,all}=graphData;
+        const items=graphData.items.filter(n=>!estimate.included||estimate.included.includes(n.id)),waiting=new Set(items.filter(n=>n.agentState!=='succeeded'));
         CanvasAgentTools.restoreDeclaredEdges(owner,[...waiting]);
         for(const node of waiting)requireSlots(node,estimate.internal);
         const running=new Map(),failed=new Set();active.add(owner);
@@ -174,6 +176,7 @@ const CanvasDagRunner=(()=>{
             if(snap.entries.length!==1||snap.unknownCount||Number(snap.estimated_credits)!==estimate.prices.get(n.id))throw Error(snap.skipped[0]?.message||'报价或输入已变化，请重新预估');
             checkInputs(n);
             const entry=snap.entries[0];
+            if(lifecycle){entry.allowDispatch=valid;entry.onSubmitting=lifecycle.submitting;entry.onAccepted=lifecycle.accepted;entry.onUncertain=lifecycle.uncertain;}
             entry.progress=event=>{if(CanvasAgentContext.accepts(token,event)&&valid())changed(n,event);};
             entry.clientTaskId='canvas_'+(n.generationKind==='video'?'vid':'img')+'_'+crypto.randomUUID().replace(/-/g,'');
             (estimate.frame.agentReceipts||={})[n.id]=entry.clientTaskId;
@@ -194,6 +197,7 @@ const CanvasDagRunner=(()=>{
                 const result=await pending;
                 if(!result)return;
                 const [ok]=await result.receipt.completion;
+                lifecycle?.completed(result.entry.clientTaskId);
                 if(!ok){
                     if(!result.entry.failure?.inputChanged||!editGuard.valid()||!valid())throw result.entry.failure||Error('生成未完成，请核对原任务');
                     // The member delivery stream may attach this exact receipt before the poller applies it.

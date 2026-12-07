@@ -1,0 +1,96 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {setup}=require('./helpers/shadoxai-batch.cjs');
+const spec={image:[{provider:'p',name:'test',resolutions:['1k'],ratios:['16:9']}],
+    video:[{provider:'p',name:'test-video',resolutions:['720p'],duration:{min:3,max:9,default:6,allowed:[3,6,9]},maxima:{'720p':7}}]};
+async function open(t){
+    const f=await setup(t,{completed:true}),{page}=f;
+    await page.route('**/series-models',r=>r.fulfill({json:spec}));
+    await page.route('**/generation-preview',r=>r.fulfill({json:{credit_estimate:{status:'estimated',credits:r.request().postDataJSON().kind==='image'?2:3}}}));
+    await page.route('**/batch-preview',r=>{
+        const {items}=r.request().postDataJSON();const prepared=items.map(v=>({nodeId:v.node_id,kind:v.kind,credit_estimate:{status:'estimated',credits:v.kind==='image'?2:3}}));
+        return r.fulfill({json:{prepared,skipped:[],estimated_credits:prepared.reduce((a,v)=>a+v.credit_estimate.credits,0),unknownCount:0}});
+    });
+    await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:1000}}}));
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-series-mode]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-video]')?.options.length);
+    const root=page.locator('[data-series]');
+    const file=async (name,n)=>root.locator('[data-file]').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(Array.from({length:n},(_,i)=>'# 第'+(i+1)+'集 开球\n球馆里第'+(i+1)+'位球员入场。').join('\n'))});
+    return {...f,root,file};
+}
+test('series imports twenty episodes, guards paid admission, builds separate frames and continues after one rejected image',async t=>{
+    const {page,root,file,submissions}=await open(t);
+    await file('script.docx',1);await root.getByText('狂暴出片仅支持 .md 和 .txt 文件').waitFor();
+    await file('script.md',20);await root.getByRole('button',{name:'启动狂暴出片 · 100 积分'}).waitFor();
+    assert.equal(submissions.length,0);await root.getByRole('button',{name:'前 10 集'}).click();
+    await root.getByRole('button',{name:'启动狂暴出片 · 50 积分'}).waitFor();
+    await root.locator('[data-duration]').fill('17');await root.locator('[data-duration]').press('Tab');
+    await root.getByText(/17 秒调整为 6 秒/).waitFor();
+    await page.locator('[data-chat-mode]').click();await page.locator('[data-series-mode]').click();assert.equal(await root.locator('[data-episodes] input:checked').count(),10);
+    await root.locator('[data-outline]').click();await root.getByText('分镜拆解结束').waitFor();
+    assert.equal(submissions.length,0);
+    const boxes=await page.evaluate(()=>nodes.filter(n=>n.type==='smart-frame'&&n.agentFrame===n.id).map(nodeRect));assert.equal(boxes.length,10);
+    for(let i=1;i<boxes.length;i++)assert(boxes[i].y>=boxes[i-1].y+boxes[i-1].height+80);
+    await page.route('**/api/canvas-image-tasks',r=>{
+        if(r.request().postDataJSON().prompt.includes('第3位'))return r.fulfill({status:422,json:{detail:{code:'SHOT_REJECTED',message:'模拟审核拒绝'}}});
+        return r.fallback();
+    });
+    await root.locator('[data-launch]').click();
+    await root.locator('[data-summary]').filter({hasText:/成功.*失败/}).waitFor({timeout:120000});
+    assert.equal(await root.locator('[data-summary]').textContent(),'成功 9 镜，失败 1 镜',await root.locator('[data-episodes]').textContent());
+    assert.equal(submissions.filter(v=>v.model==='test-video').length,9);
+    assert(submissions.filter(v=>v.model==='test-video').every(v=>v.images.some(i=>i.url.includes('generated-image'))));
+    assert.match(await root.locator('[data-episodes]').textContent(),/SHOT_REJECTED/);
+    assert.equal(await page.evaluate(()=>nodes.filter(n=>n.seriesResult).length),9);
+});
+test('series stop cancels accepted queued work before later episode admission',async t=>{
+    const {page,root,file,submissions,tasks}=await open(t);
+    let released;const gate=new Promise(resolve=>released=resolve),cancelled=[];
+    await page.route('**/api/canvas-image-tasks/*',async r=>{
+        const id=new URL(r.request().url()).pathname.split('/').pop();
+        if(tasks.has(id)){await gate;return r.fulfill({json:{...tasks.get(id),status:'cancelled',error:'已取消'}});}
+        return r.fallback();
+    });
+    await page.route('**/api/canvas-image-tasks/*/cancel',r=>{cancelled.push(r.request().url());released();return r.fulfill({json:{status:'cancelled'}});});
+    await file('episodes.txt',10);await root.getByRole('button',{name:'启动狂暴出片 · 50 积分'}).click();
+    await page.waitForFunction(()=>nodes.some(n=>n.pendingTasks?.length));
+    await root.locator('[data-stop]').click();await root.getByText('批处理已停止',{exact:true}).waitFor();
+    assert.equal(cancelled.length,1);assert.equal(submissions.length,1);
+});
+test('multi-shot episodes preserve successful siblings, assemble in order and reject insufficient funds',async t=>{
+    const {page,root,submissions}=await open(t);
+    let balance=1,merged=[];
+    await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:balance}}}));
+    await page.route('**/api/smart-canvas/timeline-concat',r=>{merged=r.request().postDataJSON().urls;return r.fulfill({json:{url:'/output/series.mp4',kind:'video',name:'第一集成片'}});});
+    await page.route('**/api/canvas-image-tasks',r=>r.request().postDataJSON().prompt.includes('拒绝镜头')?r.fulfill({status:422,json:{detail:{code:'TEST_REJECTION',message:'拒绝'}}}):r.fallback());
+    const text='# 第一集\n镜头1 入店。\n镜头2 对话。\nEpisode 2\n镜头1 拒绝镜头。\n镜头2 离场。';
+    await root.locator('[data-file]').setInputFiles({name:'分镜.txt',mimeType:'text/plain',buffer:Buffer.from(text)});
+    await root.getByText('余额不足',{exact:true}).waitFor();assert(await root.locator('[data-launch]').isDisabled());assert.equal(submissions.length,0);
+    balance=100;await root.getByRole('button',{name:'全选',exact:true}).click();await root.getByRole('button',{name:'启动狂暴出片 · 20 积分'}).click();
+    await root.getByText('成功 3 镜，失败 1 镜',{exact:true}).waitFor({timeout:60000});
+    assert.equal(merged.length,2);assert.equal(submissions.filter(v=>v.model==='test-video').length,3);
+    assert.deepEqual(await page.evaluate(()=>CanvasSeries.parse(CanvasSeries.decode(new Uint8Array([0xb5,0xda,0xd2,0xbb,0xbc,0xaf,10,0xc7,0xf2,0xcc,0xfc])))[0].shots),['球厅']);
+});
+test('batch visual brief resolves real shared references on every episode without paid tasks',async t=>{
+    const {page,root,file,submissions}=await open(t);
+    const id=await page.evaluate(()=>{
+        const ref=createNode(0,0,[{kind:'image',url:'/assets/actor.png',name:'老张'}],{select:false});
+        const owner=createPromptNode(320,0);CanvasVisualStory.write(owner,{style:'电影写实',bindings:{老张:ref.id}});return ref.id;
+    });
+    await page.locator('[data-chat-mode]').click();await page.locator('[data-series-mode]').click();
+    await root.locator('[data-ref-summary]').click();await root.locator('[data-ref-search]').fill('@本片视觉设定');
+    await root.locator('[data-ref-search]').press('Enter');
+    await file('references.md',2);await root.locator('[data-outline]').click();await root.getByText('分镜拆解结束').waitFor();
+    const result=await page.evaluate(id=>nodes.filter(n=>n.agentOwner&&n.generationKind==='image').map(n=>[n.promptDraftText.includes('电影写实'),canvas.connections.some(e=>e.from===id&&e.to===n.id&&e.target_port==='image_ref')]),id);
+    assert.deepEqual(result,[[true,true],[true,true]]);assert.equal(submissions.length,0);
+});
+test('stop retains cancellation for an image admission whose receipt arrives late',async t=>{
+    const {page,root,file,submissions}=await open(t);
+    let enter,release,finish;const entered=new Promise(r=>enter=r),hold=new Promise(r=>release=r),done=new Promise(r=>finish=r);
+    const cancels=[];
+    await page.route('**/api/canvas-image-tasks',async r=>{enter();await hold;return r.fallback();});
+    await page.route('**/api/canvas-image-tasks/*',async r=>{await done;return r.fulfill({json:{id:new URL(r.request().url()).pathname.split('/').pop(),status:'cancelled',error:'已撤销'}});});
+    await page.route('**/api/canvas-image-tasks/*/cancel',r=>{cancels.push(r.request().url());finish();return r.fulfill({json:{status:'cancelled'}});});
+    await file('episodes.txt',2);await root.getByRole('button',{name:'启动狂暴出片 · 10 积分'}).click();
+    await entered;await root.locator('[data-stop]').click();release();
+    await root.getByText('批处理已停止',{exact:true}).waitFor();assert.equal(cancels.length,1);assert.equal(submissions.length,1);
+});

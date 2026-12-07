@@ -515,8 +515,26 @@
     <link rel="stylesheet" href="/static/css/canvas-preferences.css">
     <script src="/static/js/canvas-preferences.js"></script>
     <script src="/static/js/smart-shadoxai.js?v=2026.10.13.1"></script>
+    <script src="/static/js/shadoxai-series.js"></script>
     <script src="/static/js/shadoxai-visual-story.js"></script>
     <script src="/static/js/shadoxai-agent-context.js"></script>
+    <template id="assistant-series-content">
+        <section class="assistant-series" data-series hidden aria-label="狂暴出片批处理">
+            <template data-arrow><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></template>
+            <label class="series-drop">导入剧本、分镜或小说<input type="file" accept=".md,.txt" data-file><span>点击或拖入 .md / .txt</span></label>
+            <fieldset><legend>分集</legend><div data-picks><button data-limit="10">前 10 集</button><button data-limit="20">前 20 集</button><button data-limit="all">全选</button></div><div data-episodes></div></fieldset>
+            <fieldset class="series-fields"><legend>生成规格</legend>
+                <label>生图模型<select data-image></select></label><label>分辨率<select data-image-res></select></label>
+                <label>画幅比<select data-ratio></select></label><label data-custom-wrap hidden>自定义画幅<input data-custom placeholder="宽:高"></label>
+                <label>视频模型<select data-video></select></label><label>分辨率<select data-video-res></select></label>
+                <label>单镜时长（秒）<input type="number" data-duration step="1"></label><small data-adaptation></small><small data-locked-note hidden>已落盘的分镜沿用本批规格。</small>
+            </fieldset>
+            <details><summary data-ref-summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span>@ 全局参考</span></summary><input data-ref-search aria-label="搜索全局参考" placeholder="@ 输入素材名筛选"><div data-refs></div></details>
+            <div class="series-billing"><output data-bill></output><p role="status" data-notice></p>
+            <button data-outline>仅批量拆镜（0 积分）</button><button data-launch disabled>启动狂暴出片</button>
+            <button data-stop hidden>停止批处理</button><progress data-progress hidden></progress><output data-summary></output></div>
+        </section>
+    </template>
     <template id="assistant-run-status"><div class="assistant-runtime"><span data-run-icon></span><span data-run-phase role="status"></span><time aria-live="off"></time></div></template>
     <script src="/static/js/shadoxai-agent-trace.js"></script>
     <script src="/static/js/shadoxai-agent-tools.js"></script>

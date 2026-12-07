@@ -130,16 +130,16 @@ function openShadoxAIAssistant(){
     const origin=canvas,epoch=window.MemberCanvasEdit?.active?.lease?.epoch;
     const panel=document.createElement('aside');panel.id='shadoxaiAssistantPanel';panel.className='shadoxai-assistant-panel';panel.setAttribute('aria-label','创作助手');
     const pickerListeners=new AbortController();
-    let disposeSelects,leaseObserver,active=null,requestSeq=0;
+    let series,disposeSelects,leaseObserver,active=null,requestSeq=0;
     let overlay,overlayDraft;const clearOverlay=()=>{overlay?.remove();overlay=null;overlayDraft=null;};
     const close=()=>{
         if(active){CanvasAgentContext.endRun(active.binding);clearInterval(active.timer);active=null;++requestSeq;}
-        pickerListeners.abort();
+        series?.dispose();pickerListeners.abort();
         if(panel.dataset.picking)composer.style.visibility=panel.dataset.previousComposerVisibility||'';clearOverlay();leaseObserver?.disconnect();disposeSelects?.();panel.remove();
     };
     if(!window.CanvasOverlays.panel(panel,close))return;
     panel.innerHTML=`<header><strong>创作助手</strong><button type="button" data-assistant-close aria-label="关闭创作助手"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></header>
-        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式"><button type="button" data-chat-mode aria-pressed="true">对话模式</button><button type="button" data-agent-mode aria-pressed="false">Agent 出片模式</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label><label data-vision-label hidden><input type="checkbox" data-auto-vision checked> 自动识图</label></div>
+        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式"><button type="button" data-chat-mode aria-pressed="true" aria-label="对话模式">对话</button><button type="button" data-agent-mode aria-pressed="false" aria-label="Agent 出片模式">Agent 出片</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label><label data-vision-label hidden><input type="checkbox" data-auto-vision checked> 自动识图</label></div>
         <section class="assistant-plan" data-agent-card hidden><div data-plan-list></div><output data-plan-cost></output><details class="assistant-segment-review"><summary>分段核对清单</summary><div data-review-rows></div></details><button type="button" data-estimate>预估积分</button><button type="button" data-run disabled>确认执行生成</button><button type="button" data-pause hidden>暂停后续任务</button><button type="button" data-run-cancel>取消后续任务</button><button type="button" data-agent-continue hidden>根据结果继续规划</button></section>
         <section class="assistant-plan" data-agent-preview hidden><strong data-agent-goal></strong><ol></ol><button type="button" data-agent-apply>应用画布修改</button><button type="button" data-agent-cancel>取消计划</button></section>
         <div class="assistant-config">${shadoxaiTextModelControls()}</div>
@@ -1060,7 +1060,23 @@ function openShadoxAIAssistant(){
         panel.querySelector('[data-scope-controls]').hidden=!next;agentMode=next;mode.setAttribute('aria-pressed',String(next));chatMode.setAttribute('aria-pressed',String(!next));
         panel.querySelector('[data-vision-label]').hidden=!next;panel.querySelector('[data-auto-label]').hidden=!next;drawPlan();if(next)void recoverSummary(owner?.agentDraft);
     }
-    mode.onclick=()=>changeMode(true);chatMode.onclick=()=>changeMode(false);
+    const seriesButton=document.createElement('button');seriesButton.type='button';seriesButton.dataset.seriesMode='';seriesButton.textContent='狂暴出片';seriesButton.setAttribute('aria-pressed','false');
+    panel.querySelector('.assistant-segments').append(seriesButton);
+    panel.querySelector('.assistant-modes').after(document.querySelector('#assistant-series-content').content.cloneNode(true));
+    series=CanvasSeries.mount(panel.querySelector('[data-series]'),()=>canvas===origin&&panel.isConnected&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch);
+    function switchSidebar(next){
+        if(busy)return;
+        const bulk=next==='series';
+        panel.classList.toggle('is-series',bulk);
+        seriesButton.setAttribute('aria-pressed',String(bulk));
+        panel.querySelector('[data-series]').hidden=!bulk;
+        if(bulk){
+            mode.setAttribute('aria-pressed','false');chatMode.setAttribute('aria-pressed','false');
+            void series.open();
+        }else changeMode(next==='agent');
+    }
+    seriesButton.onclick=()=>switchSidebar('series');
+    mode.onclick=()=>switchSidebar('agent');chatMode.onclick=()=>switchSidebar('chat');
     async function authenticateFaces(target,valid){
         const segments=CanvasDagRunner.graph(target).items.filter(n=>n.agentState!=='succeeded'&&n.runSettings?.videoProvider==='volcengine'&&/seedance|c-dance/i.test(n.runSettings.videoModel||''));
         for(const segment of segments)for(const ref of CanvasAgentTools.segmentReview(segment).entries){

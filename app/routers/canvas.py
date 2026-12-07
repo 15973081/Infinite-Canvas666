@@ -37,6 +37,19 @@ def preview_canvas_batch(canvas_id: str, payload: CanvasBatchPreview):
     return preview(canvas_id, payload)
 
 
+@router.get('/api/canvases/{canvas_id}/series-models')
+def series_models(canvas_id: str):
+    from app.services.canvas import load_canvas
+    from app.services.canvas_batch import series_catalog
+    from app.providers.registry import load_api_providers
+    from app.services import credit_policy
+    from app.storage.database import connection
+    load_canvas(canvas_id)
+    providers = load_api_providers()
+    with connection() as conn:
+        return series_catalog(providers, credit_policy.read(conn)['config']['rules'])
+
+
 @router.post('/api/canvases/{canvas_id}/generation-preview')
 def preview_canvas_generation(canvas_id: str, payload: CanvasGenerationPreview):
     from app.services.canvas_batch import generation_preview

@@ -252,3 +252,19 @@ def test_storyboard_shot_drafts_run_with_real_owned_asset_inputs_and_persist_vid
     finally:
         if process.poll() is None:process.kill();process.wait(timeout=5)
         for pipe in (process.stdin,process.stdout,process.stderr):pipe.close()
+
+def test_series_models_uses_workspace_rules_and_does_not_admit_tasks(world, monkeypatch):
+    from app.storage.database import connection
+    from app.services import media_credits
+    path, canvas = setup_canvas(world, 'smart')
+    monkeypatch.setattr(media_credits, 'bindings', lambda: {'demo': {'ModelV': 'GRSAI_WAN_3_0'}})
+    provider = dict(id='demo', has_key=True, video_models=['ModelV'], model_policies={
+        'video:ModelV': {'resolutions': ['480p'], 'duration_min': 6, 'duration_max': 11}},
+        capabilities={'ModelV': {'output_duration': {'min': 3, 'max': 17, 'default': 7}}})
+    with patch('app.providers.registry.load_api_providers', return_value=[provider]):
+        response = world['editor'].get(path+'/series-models', headers=headers(world['a']))
+    assert response.status_code == 200, response.text
+    model = response.json()['video'][0]
+    assert model['resolutions'] == ['480p'] and model['duration'] == {'min': 6, 'max': 11, 'default': 7}
+    with connection() as conn:
+        assert conn.execute('SELECT count(*) AS n FROM tasks WHERE canvas_id=%s', (canvas['id'],)).fetchone()['n'] == 0

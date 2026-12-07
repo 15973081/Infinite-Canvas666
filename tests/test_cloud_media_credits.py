@@ -26,13 +26,14 @@ def env(world):
     actor=world['operator']
     for pid, models in media_credits.bindings().items():
         old=next((p for p in provider_control.catalog(actor)['providers'] if p['id']==pid),None)
-        provider_control.save(actor,pid,{'enabled':True,'name':pid,'protocol':pid,
+        provider_control.save(actor,pid,{'enabled':True,'name':pid,'protocol':pid if pid in {'volcengine','mediakit'} else 'openai',
+            'capabilities':{m:{'output_duration':{'min':2,'max':12,'default':5}} for m in models} if pid not in {'volcengine','mediakit'} else {},
             'base_url':'https://ark.cn-beijing.volces.com/api/v3' if pid=='volcengine' else 'https://mediakit.test',
             'video_models':[m for m in models if m!='video-understand-router'],
             'chat_models':['video-understand-router'] if pid=='mediakit' else [],'image_models':[]},
             old['version'] if old else 0,secrets={'api_key':'mediakit-test-only-secret'},reason='媒体积分隔离验收')
     assignment=provider_control.assignments(actor,world['a']['id'])
-    provider_control.assign(actor,world['a']['id'],['volcengine','mediakit','comfly'],'volcengine',assignment['version'],reason='媒体积分验收')
+    provider_control.assign(actor,world['a']['id'],list(dict.fromkeys([*media_credits.bindings(),'comfly'])),'volcengine',assignment['version'],reason='媒体积分验收')
     uploaded=world['editor'].post('/api/ai/upload',headers=headers(world['a']),files={'files':('input.mp4',VIDEO.read_bytes(),'video/mp4')})
     assert uploaded.status_code==200,uploaded.text
     url=uploaded.json()['files'][0]['url']
@@ -96,8 +97,20 @@ def supplier_context(duration=8,resolution='720p'):
 
 
 @pytest.mark.parametrize('pid,model',[(p,m) for p,models in media_credits.bindings().items() for m in models])
-def test_media_credits_all_twelve_models_freeze(env,pid,model):
-    response,body=submit(env,pid,model)
+def test_media_credits_bound_models_freeze(env,pid,model):
+    from app.services import credit_policy
+    from decimal import Decimal, ROUND_HALF_UP
+    params = {}
+    gateway_cost = None
+    if pid not in {'volcengine','mediakit'}:
+        with database.connection() as conn:
+            config = credit_policy.read(conn)['config']
+        code = media_credits.bindings()[pid][model]
+        rule = next(r for r in config['rules'] if r['modelCode']==code)
+        size, rate = next(iter(rule['pricingConfig']['combinationPrices'].items()))
+        params = {'resolution':size.lower(), 'duration':5}
+        gateway_cost = int((Decimal(str(rate))*params['duration']).to_integral_value(rounding=ROUND_HALF_UP))
+    response,body=submit(env,pid,model,**params)
     assert response.status_code==200,response.text
     stored=hold(body['client_task_id'])
     expected={'doubao-seedance-2-5-260628':210,'doubao-seedance-2-0-260128':140,
@@ -105,7 +118,7 @@ def test_media_credits_all_twelve_models_freeze(env,pid,model):
         'doubao-seedance-1-5-pro-251215':25,'doubao-seedance-1-0-pro-250528':50,
         'doubao-seedance-1-0-lite-t2v-250428':25,'doubao-seedance-1-0-lite-i2v-250428':25,
         'enhance-video':2,'erase-video-subtitle':4,'erase-video-subtitle-pro':8,'video-understand-router':4}
-    assert stored['status']=='FROZEN' and stored['frozen_credits']==expected[model]
+    assert stored['status']=='FROZEN' and stored['frozen_credits']==(gateway_cost if gateway_cost is not None else expected[model])
     if pid=='mediakit':
         with Supplier(model).context():task=execute(env,body['client_task_id'])
         assert task['status']=='succeeded',task
