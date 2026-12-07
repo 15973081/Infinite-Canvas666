@@ -1,5 +1,38 @@
 /* Multi-episode production uses the same member quotes, receipts and DAG as single shots. */
 const CanvasSeries=(()=>{
+    function errorText(value,status){
+        const fallback='请求失败，请稍后重试';
+        if(status===404||value?.code==='route_not_migrated')return '工作台接口尚未热更新，请重启本地服务后刷新页面';
+        if(value&&typeof value==='object')return errorText(value.detail??value.message??value.error??value.code);
+        const message=String(value||'').trim();
+        if(/route_not_migrated|^404\b/.test(message))return errorText(null,404);
+        if(/^[{["]/.test(message)){
+            try{return errorText(JSON.parse(message));}catch{return fallback;}
+        }
+        return message||fallback;
+    }
+    async function workspaceCatalog(config){
+        if(!Array.isArray(config.api_providers))throw Error(errorText(config));
+        applySmartModelConfig(config);
+        await CanvasAgentContext.loadModels();
+        const result={image:[],video:[]};
+        for(const provider of apiProviders.filter(p=>p.has_key&&p.enabled!==false)){
+            for(const kind of Object.keys(result)){
+                for(const name of provider[kind+'_models']||[]){
+                    const schema=CanvasAgentContext.modelSchema(provider,kind,name),cap=provider.capabilities?.[name]||{};
+                    const cfg={apiKind:kind,provider_id:provider.id,model:name,videoProvider:provider.id,videoModel:name};
+                    const choices=ShadoxAIGenerationParameters.resolutions(cfg);
+                    const tiers=(cap.resolutions??schema.policy.resolutions??choices).filter(r=>r&&r!=='custom'&&
+                        (!schema.policy.resolutions||schema.policy.resolutions.includes(r)));
+                    const duration=kind==='video'?VideoDurationPolicy.bounds(provider,name):null;
+                    if(!tiers.length||duration&&!duration.configured)continue;
+                    result[kind].push({provider:provider.id,provider_name:provider.name,name,resolutions:tiers,
+                        ratios:schema.aspect_ratio||cap.aspect_ratios,duration,maxima:cap.duration_max_by_resolution});
+                }
+            }
+        }
+        return result;
+    }
     function chunks(text,limit){
         const result=[];let block='';
         for(const line of text.split(/\n+/).map(s=>s.trim()).filter(Boolean)){
@@ -57,7 +90,7 @@ const CanvasSeries=(()=>{
                         delete frame.agentReceipts[n.id];refreshSmartNodes([n.id]);scheduleSave();
                     }
                 }
-            }catch(error){q('notice').textContent='取消回执：'+error.message;}
+            }catch(error){q('notice').textContent='取消回执：'+errorText(error);}
         }
         function track(id,kind){submitting.delete(id);admitted.set(id,kind);if(halted)void cancel(id,kind);}
         const lifecycle={
@@ -73,7 +106,13 @@ const CanvasSeries=(()=>{
         const model=k=>catalog?.[k]?.[Number(q(k).value)];
         function tiers(kind){
             const spec=model(kind);options(q(kind+'-res'),spec?.resolutions||[]);
-            if(kind==='image'){options(q('ratio'),spec?.ratios?.length?spec.ratios:['','custom'],spec?.ratios?.length?spec.ratios:['模型默认','自定义']);q('custom-wrap').hidden=q('ratio').value!=='custom';}
+            if(kind==='image'){
+                const ratios=spec?.ratios?.filter(r=>/^\d+:\d+$/.test(r));
+                const nativeRatios=ShadoxAIGenerationParameters.imageAspectOptions().map(([,label])=>label).filter(r=>/^\d+:\d+$/.test(r));
+                const values=ratios?.length?ratios:['',...nativeRatios,'custom'];
+                options(q('ratio'),values,values.map(v=>v==='custom'?'自定义':v||'模型默认'));
+                q('custom-wrap').hidden=q('ratio').value!=='custom';
+            }
             else q('duration').value=spec?.duration?.default??spec?.duration?.min??'';
         }
         function config(){
@@ -84,6 +123,9 @@ const CanvasSeries=(()=>{
             const requested=Number(q('duration').value)||range.default||range.min;
             const duration=VideoDurationPolicy.clamp(requested,range);
             q('duration').value=duration;
+            q('duration').min=range.min;q('duration').max=range.max;
+            q('duration').placeholder='默认 '+VideoDurationPolicy.clamp(range.default??range.min,range)+'s';
+            q('range').textContent=range.allowed?'可选时长：'+range.allowed.filter(n=>n>=range.min&&n<=range.max).join('、')+' 秒':'单镜 '+range.min+'–'+range.max+' 秒';
             if(requested!==duration)q('adaptation').textContent='单镜时长已从 '+requested+' 秒调整为 '+duration+' 秒';
             const ratio=q('ratio').value==='custom'?q('custom').value.trim():q('ratio').value;
             if(q('ratio').value==='custom'&&!/^[1-9]\d?:[1-9]\d?$/.test(ratio))throw Error('请输入宽:高画幅比');
@@ -118,19 +160,19 @@ const CanvasSeries=(()=>{
             for(const e of root.querySelectorAll('.series-fields input,.series-fields select,[data-refs] input'))e.disabled=working||locked;
             q('file').disabled=working;
             for(const b of q('picks').children)b.disabled=working;
-            q('outline').disabled=reading||working||!chosen().length||!model('image')||!model('video');
-            q('launch').disabled=reading||working||!invoice||!chosen().length||invoice.total>invoice.balance;
+
+            q('outline').disabled=q('launch').disabled=reading||working||!invoice||!chosen().length||invoice.total>invoice.balance;
             q('launch').textContent='启动狂暴出片'+(invoice?' · '+invoice.total+' 积分':'');
             q('stop').hidden=!working;q('stop').disabled=halted;
         }
-        async function request(url,init){const r=await MemberCanvasEdit.send(url,init);if(!r.ok)throw Error(await responseErrorMessage(r,'请求失败'));return r.json();}
+        async function request(url,init){const r=url.endsWith('/generation-preview')?await fetch(url,init):await MemberCanvasEdit.send(url,init);if(!r.ok)throw Error(errorText(await r.text(),r.status));return r.json();}
         const post=body=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         async function price(){
             const ticket=++revision;invoice=null;display();
             const group=chosen(),count=group.reduce((sum,e)=>sum+e.shots.length,0);
             q('bill').textContent='已选 '+group.length+' 集 · 预估 '+count+' 镜';
             if(!catalog)return;
-            if(!count){if(model('video')){try{config();}catch(error){q('notice').textContent=error.message;}}return;}
+            if(!count){if(model('video')){try{config();}catch(error){q('notice').textContent=errorText(error);}}return;}
             try{
                 const cfg=config(),prompt=group[0].shots[0];
                 const get=async(kind,body)=>{
@@ -146,7 +188,7 @@ const CanvasSeries=(()=>{
                 if(!Number.isFinite(balance))throw Error('无法读取可用余额');
                 invoice={image,video,total:count*(image+video),balance};
                 q('bill').textContent+=' · 预计 '+invoice.total+' 积分 · 可用 '+balance+' 积分';if(!halted)q('notice').textContent=balance<invoice.total?'余额不足':'';
-            }catch(e){if(ticket===revision)q('notice').textContent=e.message;}
+            }catch(e){if(ticket===revision)q('notice').textContent=errorText(e);}
             if(ticket===revision)display();
         }
         function connect(source,target,port){
@@ -189,7 +231,7 @@ const CanvasSeries=(()=>{
             n.label=e.title+' · 成片';e.frame.seriesResult=n.id;render();scheduleSave();
         }
         async function run(paid){
-            if(reading||working||!valid()||(paid&&(!invoice||invoice.total>invoice.balance)))return;
+            if(reading||working||!valid()||(!invoice||invoice.total>invoice.balance))return;
             const approved=invoice,group=chosen();
             if(!group.length)return;
             working=true;halted=false;++revision;display();q('notice').textContent='';q('summary').textContent='';
@@ -237,13 +279,13 @@ const CanvasSeries=(()=>{
                         if(halted||!valid())break;
                         const successes=items.filter(n=>n.generationKind==='video'&&n.agentState==='succeeded').length;
                         ok+=successes;failed+=e.shots.length-successes;e.counted=e.shots.length;progress.value=ok+failed;
-                        e.errors=items.filter(n=>n.agentFailure).map(n=>n.label+' · '+n.agentFailure.error_code+' · '+n.agentFailure.error_message+(n.agentFailure.refunded_credits>0?' · 已退 '+n.agentFailure.refunded_credits+' 积分':''));
+                        e.errors=items.filter(n=>n.agentFailure).map(n=>n.label+' · '+n.agentFailure.error_code+' · '+errorText(n.agentFailure.error_message)+(n.agentFailure.refunded_credits>0?' · 已退 '+n.agentFailure.refunded_credits+' 积分':''));
                         if(successes===e.shots.length){await finishEpisode(e,items);e.phase='已完成';}else e.phase='部分失败';
                         e.finished=true;
-                    }catch(error){e.errors=[...(e.errors||[]),error.message];e.phase='部分失败';if(paid){failed+=Math.max(0,e.shots.length-(e.counted||0));e.finished=true;}}
+                    }catch(error){e.errors=[...(e.errors||[]),errorText(error)];e.phase='部分失败';if(paid){failed+=Math.max(0,e.shots.length-(e.counted||0));e.finished=true;}}
                     finally{current=null;if(e.frame&&valid()){e.frame.seriesStatus={phase:e.phase,errors:e.errors||[]};scheduleSave();}display();}
                 }
-            }catch(error){q('notice').textContent=error.message;}
+            }catch(error){q('notice').textContent=errorText(error);}
             finally{working=false;invoice=null;progress.hidden=true;q('summary').textContent=!disposed&&!valid()?'编辑权已变化，批处理已停止':halted?'批处理已停止':paid?'成功 '+ok+' 镜，失败 '+failed+' 镜':'分镜拆解结束';display();if(!disposed&&valid())void price();}
         }
         async function stop(){
@@ -273,7 +315,7 @@ const CanvasSeries=(()=>{
             try{const parsed=parse(decode(await f.arrayBuffer()));if(seq!==fileSeq||disposed)return;
                 if(!parsed.length)throw Error('文件中没有可拆分的正文');if(working)return;
                 episodes=parsed.map(e=>({...e,checked:true}));q('summary').textContent='';q('notice').textContent='';await price();
-            }catch(e){q('notice').textContent=e.message;}finally{if(seq===fileSeq){reading=false;display();}}
+            }catch(e){q('notice').textContent=errorText(e);}finally{if(seq===fileSeq){reading=false;display();}}
         }
         q('file').onchange=e=>{void file(e.target.files[0]);e.target.value='';};
         const drop=root.querySelector('.series-drop');
@@ -293,7 +335,7 @@ const CanvasSeries=(()=>{
             if(loading||working)return;loading=true;
             try{
                 if(!catalog){
-                    const [specs]=await Promise.all([request('/api/canvases/'+encodeURIComponent(origin.id)+'/series-models',{cache:'no-store'}),CanvasAgentContext.loadModels(true)]);
+                    const specs=await workspaceCatalog(await request('/api/config',{cache:'no-store'}));
                     if(disposed)return;catalog=specs;
                     for(const k of ['image','video']){options(q(k),catalog[k].map((_,i)=>String(i)),catalog[k].map(m=>m.name+' · '+(m.provider_name||m.provider)));tiers(k);}
                 }
@@ -302,7 +344,8 @@ const CanvasSeries=(()=>{
                     const label=document.createElement('label'),cb=document.createElement('input');cb.type='checkbox';cb.value=n.id;cb.checked=selected.has(n.id);label.append(cb,document.createTextNode('@'+(n.label||n.title||n.id)));q('refs').append(label);
                 }
                 filterRefs();await price();
-            }catch(error){catalog=null;q('notice').textContent=error.message;}
+                if(!catalog.image.length||!catalog.video.length)q('notice').textContent='请在工作区配置可用的生图和视频模型及生成规格';
+            }catch(error){catalog=null;q('notice').textContent=errorText(error);}
             finally{loading=false;display();}
         }
         return {open,running:()=>working,dispose(){void stop();disposed=true;++revision;}};

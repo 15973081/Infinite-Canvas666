@@ -9,6 +9,7 @@
     const identity=config=>config.apiKind==='video'?[config.videoProvider,config.videoModel]:[config.provider_id,config.model];
     const gateway=config=>config.apiKind==='video'?window.ApimartVideoPolicy?.capabilities(apiProviders.find(provider=>provider.id===config.videoProvider),config.videoModel):null;
     function resolutions(config){const [id,model]=identity(config);return CanvasCore.modelResolutions(apiProviders.find(provider=>provider.id===id),config.apiKind,model,config.apiKind==='video'?['','480p','720p','1080p',...(isSeedance20VideoModel(model)?['4k']:[])]:['1k','2k','4k','custom']);}
+    function imageAspectOptions(){return Object.keys(SIZE_MAP).map(value=>[value,({square:'1:1',landscape:'3:2',portrait:'2:3',landscape43:'4:3',portrait43:'3:4',wide:'16:9',story:'9:16',ultrawide:'21:9',ultratall:'9:21'})[value]]).concat([['source','原图比例'],['custom','自定义比例']]);}
     function catalog(node){
         const kind=configuration(node).apiKind;
         return apiProviders.filter(provider=>provider.enabled!==false).flatMap(provider=>(provider[kind+'_models']||[]).filter(model=>provider.model_policies?.[kind+':'+model]?.visible!==false).map(model=>{
@@ -54,7 +55,7 @@
             if(window.ShadoxAIVideoModes?.supported(config)&&isSeedance25VideoModel(config.videoModel)&&window.ShadoxAIVideoModes.selected(config)==='videoEdit')disabledFieldNames.push('duration');
             return {fields,disabledFieldNames,value:{resolution:config.videoDraft&&draftSupported(config)?'480p':config.videoResolution||'',aspectRatio:disabledFieldNames.includes('aspectRatio')?'adaptive':config.videoAspect||'16:9',duration:disabledFieldNames.includes('duration')?'-1':String(config.videoDuration??5),includeAudio:String(!!config.videoGenerateAudio),outputFormat:config.videoOutputFormat||'mp4'}};
         }
-        add('aspectRatio',Object.keys(SIZE_MAP).map(value=>[value,({square:'1:1',landscape:'3:2',portrait:'2:3',landscape43:'4:3',portrait43:'3:4',wide:'16:9',story:'9:16',ultrawide:'21:9',ultratall:'9:21'})[value]]).concat([['source','原图比例'],['custom','自定义比例']]));
+        add('aspectRatio',imageAspectOptions());
         add('quality',[['auto','自动'],['low','低'],['medium','中'],['high','高']]);
         const dimensions=config.resolution==='custom'?['customWidth','customHeight']:config.ratio==='custom'?['customRatioWidth','customRatioHeight']:[];
         for(const name of dimensions)fields.push({name,type:'range',min:1,max:name.includes('Ratio')?1000:8192,step:1});
@@ -129,5 +130,5 @@
         }
         return config;
     }
-    window.ShadoxAIGenerationParameters=Object.freeze({supported,configuration,catalog,data,apply,validate,definitions,formData,applyForm,referenceModel,inputIssues,validateInputs});
+    window.ShadoxAIGenerationParameters=Object.freeze({supported,configuration,catalog,resolutions,imageAspectOptions,data,apply,validate,definitions,formData,applyForm,referenceModel,inputIssues,validateInputs});
 })();

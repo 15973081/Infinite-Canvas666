@@ -1,10 +1,10 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {setup}=require('./helpers/shadoxai-batch.cjs');
-const spec={image:[{provider:'p',name:'test',resolutions:['1k'],ratios:['16:9']}],
-    video:[{provider:'p',name:'test-video',resolutions:['720p'],duration:{min:3,max:9,default:6,allowed:[3,6,9]},maxima:{'720p':7}}]};
+const spec={api_providers:[{id:'p',name:'Test',enabled:true,has_key:true,image_models:['test'],video_models:['test-video'],
+    capabilities:{test:{resolutions:['1k'],aspect_ratios:['16:9']},'test-video':{resolutions:['720p'],output_duration:{min:3,max:9,default:6,allowed:[3,6,9]},duration_max_by_resolution:{'720p':7}}}}]};
 async function open(t){
     const f=await setup(t,{completed:true}),{page}=f;
-    await page.route('**/series-models',r=>r.fulfill({json:spec}));
+    await page.route('**/api/config',r=>r.fulfill({json:spec}));
     await page.route('**/generation-preview',r=>r.fulfill({json:{credit_estimate:{status:'estimated',credits:r.request().postDataJSON().kind==='image'?2:3}}}));
     await page.route('**/batch-preview',r=>{
         const {items}=r.request().postDataJSON();const prepared=items.map(v=>({nodeId:v.node_id,kind:v.kind,credit_estimate:{status:'estimated',credits:v.kind==='image'?2:3}}));
@@ -64,7 +64,7 @@ test('multi-shot episodes preserve successful siblings, assemble in order and re
     await page.route('**/api/canvas-image-tasks',r=>r.request().postDataJSON().prompt.includes('拒绝镜头')?r.fulfill({status:422,json:{detail:{code:'TEST_REJECTION',message:'拒绝'}}}):r.fallback());
     const text='# 第一集\n镜头1 入店。\n镜头2 对话。\nEpisode 2\n镜头1 拒绝镜头。\n镜头2 离场。';
     await root.locator('[data-file]').setInputFiles({name:'分镜.txt',mimeType:'text/plain',buffer:Buffer.from(text)});
-    await root.getByText('余额不足',{exact:true}).waitFor();assert(await root.locator('[data-launch]').isDisabled());assert.equal(submissions.length,0);
+    await root.getByText('余额不足',{exact:true}).waitFor();assert(await root.locator('[data-launch]').isDisabled());assert(await root.locator('[data-outline]').isDisabled());assert.equal(submissions.length,0);
     balance=100;await root.getByRole('button',{name:'全选',exact:true}).click();await root.getByRole('button',{name:'启动狂暴出片 · 20 积分'}).click();
     await root.getByText('成功 3 镜，失败 1 镜',{exact:true}).waitFor({timeout:60000});
     assert.equal(merged.length,2);assert.equal(submissions.filter(v=>v.model==='test-video').length,3);
@@ -93,4 +93,21 @@ test('stop retains cancellation for an image admission whose receipt arrives lat
     await file('episodes.txt',2);await root.getByRole('button',{name:'启动狂暴出片 · 10 积分'}).click();
     await entered;await root.locator('[data-stop]').click();release();
     await root.getByText('批处理已停止',{exact:true}).waitFor();assert.equal(cancels.length,1);assert.equal(submissions.length,1);
+});
+
+test('series quote errors are readable and leave the editor available for a fresh quote',async t=>{
+    const {page,root,file,submissions}=await open(t);
+    const buttons=root.locator('.series-actions button');
+    assert.deepEqual(await buttons.evaluateAll(items=>items.map(b=>[b.disabled,getComputedStyle(b).backgroundColor])),[[true,'rgb(30, 30, 36)'],[true,'rgb(30, 30, 36)']]);
+    const trigger=root.getByRole('combobox',{name:'视频模型',exact:true});
+    await trigger.click();await page.keyboard.press('Escape');assert(await root.isVisible());
+    assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+    assert.equal(await root.locator('[data-duration]').inputValue(),'6');
+    await page.route('**/generation-preview',r=>r.fulfill({status:403,json:{detail:{code:'route_not_migrated'}}}),{times:2});
+    await file('剧本.md',2);
+    await root.getByText('工作台接口尚未热更新，请重启本地服务后刷新页面',{exact:true}).waitFor();
+    assert(await root.locator('[data-outline]').isDisabled());
+    await root.getByRole('button',{name:'全选',exact:true}).click();
+    await root.getByRole('button',{name:'启动狂暴出片 · 10 积分'}).waitFor();
+    assert(await root.locator('[data-outline]').isEnabled());assert.equal(submissions.length,0);
 });
