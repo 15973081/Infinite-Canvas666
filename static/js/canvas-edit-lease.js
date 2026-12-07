@@ -269,39 +269,61 @@
             } finally { this.finishing = false; this.emit(); }
         }
         write(path, init, transport=this.transport, allowRemoval=false) {
-            return this.enqueue(async () => {
-                const epoch = this.epoch;
-                const headers = new Headers(init.headers);
-                Object.entries(this.headers()).forEach(([key,value]) => headers.set(key,value));
-                const request = {...init, headers, signal:init.signal || AbortSignal.timeout(30000)};
-                const wholeCanvas = [`/api/canvases/${encodeURIComponent(this.id)}`,`/api/canvases/${encodeURIComponent(this.id)}/delta`].includes(new URL(path, 'http://canvas.local').pathname) && init.method?.toUpperCase() === 'PUT';
-                const removal=allowRemoval&&this.finishing&&init.method?.toUpperCase()==='DELETE'&&new URL(path,'http://canvas.local').pathname===`/api/canvases/${encodeURIComponent(this.id)}`;
-                if (!this.canEdit && !wholeCanvas && !removal) throw new Error('维护准备期间只能保存当前画布或结束编辑。');
-                if (wholeCanvas) request.body = JSON.stringify({...JSON.parse(init.body), base_revision:this.revision});
-                try {
-                    const response = await transport(path, request);
-                    const data = await response.clone().json().catch(() => ({}));
-                    if (epoch !== this.epoch) throw new Error('页面编辑资格已改变，请保留当前草稿。');
-                    if (!response.ok) {
-                        const taskSubmission = /^\/api\/canvas-(image|video|llm|audio|model|mediakit)-tasks$/.test(new URL(path, 'http://canvas.local').pathname);
-                        const rejectedModel = taskSubmission && response.status === 403 && ['model_not_available','model_resolution_not_allowed'].includes(data.detail?.code);
-                        const changedDelivery = wholeCanvas && new URL(path,'http://canvas.local').pathname.endsWith('/delta')
-                            && response.status===409 && data.detail?.code==='canvas_delta_delivery_changed';
-                        if (!rejectedModel && !changedDelivery && ([401,403,409,423,428,503].includes(response.status) || response.status >= 500)) {
-                            const reason = typeof data.detail === 'string' ? data.detail : data.detail?.message;
-                            this.pause((reason ? reason + ' ' : '') + '写入未完成，已停止自动重试，请保留草稿。');
-                        }
-                        return response;
-                    }
-                    const revision = data.canvas?.revision;
-                    if (Number.isSafeInteger(revision)) {
-                        if (revision < this.revision) throw new Error('服务器返回了过期版本。');
-                        this.revision = revision;
-                    } else if (wholeCanvas) throw new Error('保存响应缺少版本，无法确认保存结果。');
-                    this.emit();
-                    return response;
-                } catch (error) { if (epoch === this.epoch) this.pause('保存结果尚未确认，请保留草稿。'); throw error; }
+            const operation=()=>this.writeWithLease(path,init,transport,allowRemoval);
+            // Cancellation does not advance the canvas revision. It must reach the
+            // server even when a sibling task's admission response is outstanding.
+            if(this.admissionCancels&&init.method==='POST'&&/^\/api\/canvas-(?:image|video)-tasks\/[^/]+\/cancel$/.test(new URL(path,'http://canvas.local').pathname)){
+                const result=operation();this.admissionCancels.push(result.catch(()=>{}));return result;
+            }
+            return this.enqueue(operation);
+        }
+        withMediaAdmissions(dispatch){
+            return this.enqueue(async()=>{
+                this.admissionCancels=[];
+                try{
+                    return await dispatch((path,init)=>{
+                        if(!/^\/api\/canvas-(?:image|video)-tasks$/.test(path)||init.method!=='POST')throw Error('批量受理仅支持媒体任务');
+                        return this.writeWithLease(path,init,this.transport,false,true);
+                    });
+                }finally{
+                    const cancels=this.admissionCancels;this.admissionCancels=null;await Promise.all(cancels);
+                }
             });
+        }
+        async writeWithLease(path,init,transport,allowRemoval,mediaAdmission=false){
+            const epoch = this.epoch;
+            const headers = new Headers(init.headers);
+            Object.entries(this.headers()).forEach(([key,value]) => headers.set(key,value));
+            const request = {...init, headers, signal:init.signal || AbortSignal.timeout(30000)};
+            const wholeCanvas = [`/api/canvases/${encodeURIComponent(this.id)}`,`/api/canvases/${encodeURIComponent(this.id)}/delta`].includes(new URL(path, 'http://canvas.local').pathname) && init.method?.toUpperCase() === 'PUT';
+            const removal=allowRemoval&&this.finishing&&init.method?.toUpperCase()==='DELETE'&&new URL(path,'http://canvas.local').pathname===`/api/canvases/${encodeURIComponent(this.id)}`;
+            if (!this.canEdit && !wholeCanvas && !removal) throw new Error('维护准备期间只能保存当前画布或结束编辑。');
+            if (wholeCanvas) request.body = JSON.stringify({...JSON.parse(init.body), base_revision:this.revision});
+            try {
+                const response = await transport(path, request);
+                const data = await response.clone().json().catch(() => ({}));
+                if (epoch !== this.epoch) throw new Error('页面编辑资格已改变，请保留当前草稿。');
+                if (!response.ok) {
+                    const taskSubmission = /^\/api\/canvas-(image|video|llm|audio|model|mediakit)-tasks$/.test(new URL(path, 'http://canvas.local').pathname);
+                    const rejectedModel = taskSubmission && response.status === 403 && ['model_not_available','model_resolution_not_allowed'].includes(data.detail?.code);
+                    const changedDelivery = wholeCanvas && new URL(path,'http://canvas.local').pathname.endsWith('/delta')
+                        && response.status===409 && data.detail?.code==='canvas_delta_delivery_changed';
+                    const refusedCancel=response.status===409&&data.detail?.code==='media_task_already_submitted';
+                    const uncertainAdmission=mediaAdmission&&response.status>=500&&!String(data.detail?.code||'').includes('maintenance');
+                    if (!uncertainAdmission && !refusedCancel && !rejectedModel && !changedDelivery && ([401,403,409,423,428,503].includes(response.status) || response.status >= 500)) {
+                        const reason = typeof data.detail === 'string' ? data.detail : data.detail?.message;
+                        this.pause((reason ? reason + ' ' : '') + '写入未完成，已停止自动重试，请保留草稿。');
+                    }
+                    return response;
+                }
+                const revision = data.canvas?.revision;
+                if (Number.isSafeInteger(revision)) {
+                    if (revision < this.revision) throw new Error('服务器返回了过期版本。');
+                    this.revision = revision;
+                } else if (wholeCanvas) throw new Error('保存响应缺少版本，无法确认保存结果。');
+                this.emit();
+                return response;
+            } catch (error) { if (!mediaAdmission && epoch === this.epoch) this.pause('保存结果尚未确认，请保留草稿。'); throw error; }
         }
         async joinResult(taskId, flush, reload, valid=() => true) {
             if(!this.canEdit || this.finishing) throw new Error('请先开始编辑，再加入结果。');

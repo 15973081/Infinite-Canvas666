@@ -67,7 +67,7 @@ test('agent runs the video only after the storyboard image is committed and boun
     const {page,submissions}=await setup(t,{completed:true});
     await page.route('**/batch-preview',route=>{
         const body=route.request().postDataJSON();
-        return route.fulfill({json:{prepared:body.items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}});
+        return route.fulfill({json:{prepared:body.items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*body.items.length),unknownCount:0}});
     });
     await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
@@ -85,7 +85,7 @@ test('agent runs the video only after the storyboard image is committed and boun
 });
 test('one rejected storyboard lane blocks its dependent video while the other lane finishes',async t=>{
     const {page,submissions}=await setup(t,{completed:true});
-    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*route.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/api/canvas-image-tasks',route=>route.request().postDataJSON().canvas_target.target_node_id==='bad'?route.fulfill({status:422,json:{detail:'生成参数无效'}}):route.fallback());
     await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
@@ -105,7 +105,7 @@ test('one rejected storyboard lane blocks its dependent video while the other la
 });
 test('one approved visual feeds three paid video tasks exactly once and recovered receipts use existing outputs',async t=>{
     const {page,submissions}=await setup(t,{completed:true});
-    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*route.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
     const result=await page.evaluate(async()=>{
@@ -129,7 +129,7 @@ test('one approved visual feeds three paid video tasks exactly once and recovere
 });
 test('a video-only run uses an existing frame from a ready image node without submitting the image again',async t=>{
     const {page,submissions}=await setup(t,{completed:true});
-    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'70',unknownCount:0}}));
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:70}})),skipped:[],estimated_credits:String(70*route.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
     await page.evaluate(async()=>{
         const owner=nodes.find(n=>n.id==='text'),img=nodes.find(n=>n.id==='image'),vid=nodes.find(n=>n.id==='video');

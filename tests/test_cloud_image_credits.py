@@ -250,3 +250,34 @@ def test_cancel_queued_canvas_image_releases_hold(images):
     assert images['outsider'].post(path, headers=headers(images['b'])).status_code in (403, 404)
     assert images['editor'].post(path, headers=proof(images, images['lease'])).json() == {'status': 'cancelled'}
     assert hold(body['client_task_id'])['status'] == 'RELEASED'
+
+def test_five_independent_image_admissions_and_cancellations_share_one_lease(images):
+    from concurrent.futures import ThreadPoolExecutor
+
+    fund(images)
+    nodes = [{'id': f'portrait-{i}', 'type': 'smart-image', 'generationKind': 'image', 'images': []}
+             for i in range(5)]
+    saved = images['editor'].put(images['path'], headers=proof(images, images['lease']), json={
+        'nodes': nodes, 'connections': [], 'title': '五张定妆照', 'base_revision': images['canvas']['revision']})
+    assert saved.status_code == 200, saved.text
+    revision = saved.json()['canvas']['revision']
+    images['lease']['revision'] = revision
+
+    def submit_portrait(node):
+        return submit(images, count=1, canvas_target={'source_node_id': node['id'],
+                      'target_node_id': node['id'], 'base_revision': revision})
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        admitted = list(pool.map(submit_portrait, nodes))
+        assert [response.status_code for response, _ in admitted] == [200] * 5
+        ids = [body['client_task_id'] for _, body in admitted]
+        assert len(set(ids)) == 5
+        assert all(hold(task_id)['status'] == 'FROZEN' for task_id in ids)
+
+        def cancel(task_id):
+            return images['editor'].post('/api/canvas-image-tasks/' + task_id + '/cancel',
+                                         headers=proof(images, images['lease']))
+
+        cancelled = list(pool.map(cancel, ids))
+        assert all(r.status_code == 200 and r.json()['status'] == 'cancelled' for r in cancelled)
+        assert all(hold(task_id)['status'] == 'RELEASED' for task_id in ids)

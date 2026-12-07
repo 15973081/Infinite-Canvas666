@@ -135,11 +135,16 @@
                 if(!snapshot.guard.valid()||canvas!==snapshot.origin||stamp(snapshot.frame)!==snapshot.selection)throw Error('分组或编辑资格已变化');
                 if(busy(node))throw Error('节点已在运行');
                 if(node.segmentReshoot?.schemaVersion===1||node.nativePrompt?.schemaVersion===1){await ShadoxAISubjects.refresh(node,guard.valid,{checkOnly:true});guard.check();}
-                entry.binding.check();binding=smartTaskInputBinding(node,node,guard);const target=await binding.prepare();binding.beginSubmission();
-                if(entry.allowDispatch&&!entry.allowDispatch())throw Error('批处理已停止');
-                id=entry.clientTaskId||('canvas_'+({image:'img',video:'vid'}[entry.kind]||entry.kind)+'_'+crypto.randomUUID().replace(/-/g,''));active.set(node,id);
-                const request={...entry.request,canvas_id:canvas.id,client_task_id:id,canvas_target:target};dispatched=true;entry.onSubmitting?.(id);
-                const response=await MemberCanvasEdit.send('/api/canvas-'+entry.kind+'-tasks',{method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+                entry.binding.check();binding=smartTaskInputBinding(node,node,guard);
+                const dispatch=async(send,saved)=>{
+                    const target=saved?await binding.prepareSaved():await binding.prepare();
+                    binding.beginSubmission();
+                    if(entry.allowDispatch&&!entry.allowDispatch())throw Error('批处理已停止');
+                    id=entry.clientTaskId||('canvas_'+({image:'img',video:'vid'}[entry.kind]||entry.kind)+'_'+crypto.randomUUID().replace(/-/g,''));active.set(node,id);
+                    const request={...entry.request,canvas_id:canvas.id,client_task_id:id,canvas_target:target};dispatched=true;entry.onSubmitting?.(id);
+                    return send('/api/canvas-'+entry.kind+'-tasks',{method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+                };
+                const response=entry.admissionSlot?await entry.admissionSlot(dispatch):await dispatch((path,init)=>MemberCanvasEdit.send(path,init),false);
                 if(!response.ok){const detail=(await response.clone().json().catch(()=>null))?.detail;
                     const error=Error(await responseErrorMessage(response,'任务未确认'));
                     error.mediaFailure={failure_stage:'submit_rejected',error_code:detail?.code||'HTTP_'+response.status,error_message:error.message,request_id:detail?.request_id||response.headers.get('x-request-id'),provider_task_id:null,retryable:[408,429,503,504].includes(response.status),refunded_credits:null};error.rejected=[400,401,403,404,410,422,423,428].includes(response.status);throw error;}

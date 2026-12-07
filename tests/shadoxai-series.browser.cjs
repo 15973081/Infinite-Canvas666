@@ -271,3 +271,19 @@ test('packing looks ahead past a short tail and honours lighting, conversation a
     assert.deepEqual(result.beat,[3,1]);assert.deepEqual(result.lighting,[4,5]);assert.deepEqual(result.refs,[2,1]);
     assert.match(result.impossible,/短镜/);
 });
+test('one episode submits five independent keyframes before any provider admission returns',async t=>{
+    const {page,root,submissions}=await open(t);
+    const firstWave=[];let release,allIssued;
+    const held=new Promise(r=>release=r),started=new Promise(r=>allIssued=r);
+    await page.route('**/api/canvas-image-tasks',async r=>{firstWave.push(r.request().postDataJSON().client_task_id);if(firstWave.length===5)allIssued();await held;return r.fallback();});
+    const script='# 第一集\n'+Array.from({length:5},(_,i)=>'【6s · 1镜】镜头'+(i+1)+'（6秒）球员入场').join('\n');
+    await root.locator('[data-file]').setInputFiles({name:'五镜.md',mimeType:'text/plain',buffer:Buffer.from(script)});
+    await root.getByRole('button',{name:'启动狂暴出片 · 25 积分'}).click();
+    let timer;
+    try{
+        await Promise.race([started,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('并发请求数 '+firstWave.length)),10000);})]);
+        assert.equal(submissions.length,0);
+    }finally{clearTimeout(timer);release();}
+    await root.getByText('成功 5 镜，失败 0 镜',{exact:true}).waitFor({timeout:60000});
+    assert.equal(submissions.length,10);
+});

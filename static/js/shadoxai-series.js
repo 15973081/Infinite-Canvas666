@@ -82,26 +82,6 @@ const CanvasSeries=(()=>{
         const q=name=>root.querySelector('[data-'+name+']'),origin=canvas;
         let episodes=[],catalog=null,invoice=null,revision=0,fileSeq=0,working=false,halted=false,disposed=false;
         let current=null,loading=false,reading=false,sourceText='',selectionError='';
-        const admitted=new Map(),submitting=new Set();
-        async function cancel(id,kind){
-            if(!admitted.delete(id))return;
-            try{
-                const record=await request('/api/canvas-'+kind+'-tasks/'+encodeURIComponent(id)+'/cancel',{method:'POST'});
-                if(record.status==='cancelled'&&valid()){
-                    const n=nodes.find(n=>n.frameId&&nodes.find(f=>f.id===n.frameId)?.agentReceipts?.[n.id]===id);
-                    if(n){
-                        const frame=nodes.find(f=>f.id===n.frameId);
-                        n.agentState='cancelled';frame.agentExecution[n.id].phase='CANCELLED';
-                        delete frame.agentReceipts[n.id];refreshSmartNodes([n.id]);scheduleSave();
-                    }
-                }
-            }catch(error){q('notice').textContent='取消回执：'+errorText(error);}
-        }
-        function track(id,kind){submitting.delete(id);admitted.set(id,kind);if(halted)void cancel(id,kind);}
-        const lifecycle={
-            submitting(id){submitting.add(id);},accepted:track,uncertain:track,
-            completed(id){admitted.delete(id);submitting.delete(id);}
-        };
         const valid=()=>!disposed&&canvas===origin&&editable();
         const chosen=()=>episodes.filter(e=>e.checked&&!e.finished);
         function options(el,values,labels=values){
@@ -410,33 +390,19 @@ const CanvasSeries=(()=>{
                         const items=CanvasDagRunner.graph(e.frame).items;
                         if(items.length!==e.memberIds.length||items.some(n=>!e.memberIds.includes(n.id)))throw Error('分集节点已改变，请重新核对批处理范围');
                         e.errors=[];
-                        const rows=[...new Set(items.map(n=>n.agentRow))];
-                        for(const row of rows){
-                            if(halted||!valid())break;
-                            const pair=items.filter(n=>n.agentRow===row);
-                            try{
-                                const pendingRefs=new Set([...e.assetNodes.values()].filter(ref=>!ref.images?.some(m=>m.url)).map(ref=>ref.id));
-                                if(canvas.connections.some(edge=>pendingRefs.has(edge.from)&&pair.some(n=>n.id===edge.to)))throw Error('上游参考图未交付，已跳过此片段');
-                                const quote=await CanvasDagRunner.quote(e.frame,new Set(rows.filter(r=>r!==row)));
-                                if(quote.prices.size!==pair.length||quote.total>remaining||pair.some(n=>quote.prices.get(n.id)!==(n.generationKind==='image'?approved.image:approved.video.get(n.runSettings.videoDuration))))throw Error('分镜范围或报价发生变化，请重新预估');
-                                remaining-=quote.total;
-                                if(halted||!valid())break;
-                                const changed=n=>{
-                                    if(halted||!valid())return;
-                                    e.phase=n?.generationKind==='video'?'出视频中':'出图中';
-                                    progress.value=ok+failed+items.filter(v=>v.generationKind==='video'&&['succeeded','failed','blocked_by_upstream'].includes(v.agentState)).length;
-                                    q('summary').textContent='正在执行 第 '+(i+1)+'/'+group.length+' 集 · '+progress.value+'/'+total+progressUnit;display();
-                                };
-                                changed();await CanvasDagRunner.run(e.frame,quote,()=>!halted&&valid(),changed,undefined,lifecycle);
-                            }catch(error){
-                                if(halted||!valid())break;
-                                for(const n of pair.filter(n=>n.agentState!=='succeeded')){
-                                    n.agentState='failed';n.agentError=error.message;
-                                    n.agentFailure=error.mediaFailure||{error_code:'SHOT_PREFLIGHT_FAILED',error_message:error.message};
-                                }
-                                scheduleSave();
-                            }
-                        }
+                        const prices=new Map(items.map(n=>[n.id,n.generationKind==='image'?approved.image:approved.video.get(n.runSettings.videoDuration)]));
+                        const quote=await CanvasDagRunner.quote(e.frame,new Set(),prices);
+                        if(quote.total>remaining)throw Error('分镜范围或报价发生变化，请重新预估');
+                        remaining-=quote.total;
+                        const changed=n=>{
+                            if(e.frame.agentCancelError)q('notice').textContent='取消回执：'+e.frame.agentCancelError;
+                            if(halted||!valid())return;
+                            e.phase=n?.generationKind==='video'?'出视频中':'出图中';
+                            progress.value=ok+failed+items.filter(v=>v.generationKind==='video'&&['succeeded','failed','blocked_by_upstream'].includes(v.agentState)).length;
+                            q('summary').textContent='正在执行 第 '+(i+1)+'/'+group.length+' 集 · '+progress.value+'/'+total+progressUnit;display();
+                        };
+                        if(halted||!valid())break;
+                        changed();await CanvasDagRunner.run(e.frame,quote,()=>!halted&&valid(),changed);
                         if(halted||!valid())break;
                         const successes=items.filter(n=>n.generationKind==='video'&&n.agentState==='succeeded').length;
                         ok+=successes;failed+=e.plan.segments.length-successes;e.counted=e.plan.segments.length;progress.value=ok+failed;
@@ -455,19 +421,13 @@ const CanvasSeries=(()=>{
             if(current){
                 current.phase='已停止';current.finished=true;
                 if(current.frame&&valid()){
-                    const frame=current.frame;
-                    for(const n of CanvasDagRunner.graph(frame).items){
-                        const id=frame.agentReceipts?.[n.id];
-                        if(id&&(submitting.has(id)||admitted.has(id)||smartPendingTasks(n).some(task=>task.taskId===id)))continue;
-                        if(['ready','running','waiting_upstream'].includes(n.agentState)){
-                            n.agentState='cancelled';if(id)delete frame.agentReceipts[n.id];
-                            (frame.agentExecution||={})[n.id]={phase:'CANCELLED',reason:'未派发',at:Date.now()};
-                        }
+                    await CanvasDagRunner.cancel(current.frame);
+                    if(!CanvasDagRunner.busy(current.frame)){
+                        for(const n of CanvasDagRunner.graph(current.frame).items)if(n.agentState==='ready')n.agentState='cancelled';
                     }
                     scheduleSave();
                 }
             }
-            await Promise.all([...admitted].map(([id,kind])=>cancel(id,kind)));
         }
         async function file(f){
             if(!f||working||writing)return;

@@ -381,3 +381,34 @@ test('result join lost response or changed page never claims success or reloads 
   assert.equal(reloaded,false);assert.equal(f.lease.canEdit,false);
  }
 });
+test('parallel media admissions share one saved revision while later document saves wait',async()=>{
+    let release;const hold=new Promise(r=>release=r),issued=[];
+    const f=fixture(async(path,init)=>{
+        if(path.endsWith('/acquire'))return json(publicLease({edit_token:'private'}));
+        if(path.endsWith('-tasks')){issued.push(new Headers(init.headers).get('X-Canvas-Revision'));await hold;return json({status:'queued'});}
+        if(path.endsWith('/cancel'))return json({status:'cancelled'});
+        return json({canvas:{revision:4}});
+    });
+    await f.start();
+    const wave=f.lease.withMediaAdmissions(send=>Promise.all(Array.from({length:5},()=>send('/api/canvas-image-tasks',{method:'POST'}))));
+    const save=f.lease.write('/api/canvases/a',{method:'PUT',body:'{}'});
+    await new Promise(setImmediate);
+    try{
+        assert.deepEqual(issued,['3','3','3','3','3']);assert(!f.calls.some(([,init])=>init.method==='PUT'));
+        assert((await f.lease.write('/api/canvas-image-tasks/id/cancel',{method:'POST'})).ok);
+    }finally{release();}
+    await wave;await save;assert.equal(f.lease.revision,4);
+});
+test('an uncertain media admission and a supplier-accepted cancellation keep sibling receipts usable',async()=>{
+    const f=fixture(async(path,init)=>{
+        if(path.endsWith('/acquire'))return json(publicLease({edit_token:'private'}));
+        if(path.endsWith('/cancel'))return json({detail:{code:'media_task_already_submitted'}},409);
+        if(init.body==='unconfirmed')throw Error('lost response');
+        return json({task_id:'accepted'});
+    });
+    await f.start();
+    const results=await f.lease.withMediaAdmissions(send=>Promise.allSettled(['unconfirmed','sibling'].map(body=>send('/api/canvas-image-tasks',{method:'POST',body}))));
+    assert.deepEqual(results.map(r=>r.status),['rejected','fulfilled']);
+    assert.equal((await f.lease.write('/api/canvas-image-tasks/id/cancel',{method:'POST'})).status,409);
+    assert(f.lease.canEdit);
+});

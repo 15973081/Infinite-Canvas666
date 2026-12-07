@@ -420,7 +420,7 @@ test('video plans accept adaptive aspect only when the selected model advertises
 
 test('a delivered image receipt dispatches all three video references on the original quote',async t=>{
     const {page,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
-    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*route.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/generation-preview',route=>route.fulfill({json:{credit_estimate:{status:'estimated',credits:'10'}}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
     const states=await page.evaluate(async()=>{
@@ -463,7 +463,7 @@ test('a referenced empty image joins the approved video batch and canvas index i
 
 test('a same-price prompt edit after DAG approval cannot dispatch a video',async t=>{
     const {page,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
-    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*route.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
     const error=await page.evaluate(async()=>{
         const [owner,,video]=nodes;owner.agentFrame=batchFrame.id;video.agentOwner=owner.id;
@@ -668,7 +668,7 @@ test('quote rejects a twenty second upstream video before requesting a price',as
 test('reviewed video dispatch checks current combined reference duration',async t=>{
     const {page}=await setup(t),submissions=[];
     page.on('request',request=>{if(request.method()==='POST'&&request.url().includes('/canvas-video-tasks'))submissions.push(request);});
-    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/batch-preview',route=>route.fulfill({json:{prepared:route.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*route.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/api/account/credits?*',route=>route.fulfill({json:{wallet:{availableBalance:100}}}));
     await installContracts(page);
     const result=await page.evaluate(async model=>{
@@ -882,7 +882,7 @@ test('Agent routes uncached images to vision and reuses pixel descriptions in su
 
 test('mixed batch persists the failure receipt, blocks only its downstream and scopes the next retry',async t=>{
     const {page,submissions,tasks}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
-    await page.route('**/batch-preview',r=>r.fulfill({json:{prepared:r.request().postDataJSON().items.map(i=>({nodeId:i.node_id})),skipped:[],estimated_credits:'10',unknownCount:0}}));
+    await page.route('**/batch-preview',r=>r.fulfill({json:{prepared:r.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:10}})),skipped:[],estimated_credits:String(10*r.request().postDataJSON().items.length),unknownCount:0}}));
     await page.route('**/generation-preview',r=>r.fulfill({json:{credit_estimate:{status:'estimated',credits:10}}}));
     await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:100}}}));
     let rejectedId;
@@ -1112,4 +1112,70 @@ test('a visual direction agreed in conversation is saved before a script exists'
         return [card.visualBrief.style,context.visual_setting.style,nodes.filter(n=>n.generationKind==='image').length];
     });
     assert.deepEqual(result,['暖色写实漫剧，灯下保留木纹','暖色写实漫剧，灯下保留木纹',0]);
+});
+for(const stop of [false,true])test('five ready image requests precede every admission reply · '+(stop?'stop and late cancellation':'per-image video cascade'),async t=>{
+    const {page,tasks,submissions}=await require('./helpers/shadoxai-batch.cjs').setup(t,{completed:true});
+    const posts=[],cancelled=new Set(),attempts=new Map();
+    let admit,late,deliver;
+    const hold=new Promise(r=>admit=r),last=new Promise(r=>late=r),rest=new Promise(r=>deliver=r);
+    t.after(()=>{admit();late();deliver();});
+    await page.route('**/api/canvas-image-tasks',async route=>{
+        const id=route.request().postDataJSON().client_task_id;posts.push(id);
+        await hold;if(stop&&posts.indexOf(id)>=2)await last;return route.fallback();
+    });
+    await page.route('**/api/canvas-image-tasks/*/cancel',route=>{
+        const id=new URL(route.request().url()).pathname.split('/').at(-2);attempts.set(id,(attempts.get(id)||0)+1);
+        if(!tasks.has(id))return route.fulfill({status:404,json:{detail:{code:'canvas_task_not_found'}}});
+        cancelled.add(id);tasks.get(id).status='cancelled';return route.fulfill({json:{status:'cancelled'}});
+    });
+    await page.route('**/api/canvas-image-tasks/*',async route=>{
+        const id=new URL(route.request().url()).pathname.split('/').at(-1);
+        if(stop||tasks.get(id)?.canvas_binding.target_node_id!=='img0')await rest;
+        return route.fallback();
+    });
+    await page.route('**/batch-preview',r=>r.fulfill({json:{prepared:r.request().postDataJSON().items.map(i=>({nodeId:i.node_id,credit_estimate:{status:'estimated',credits:2}})),skipped:[],estimated_credits:String(2*r.request().postDataJSON().items.length),unknownCount:0}}));
+    await page.route('**/generation-preview',r=>r.fulfill({json:{credit_estimate:{status:'estimated',credits:'2'}}}));
+    await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:100}}}));
+    await page.evaluate(()=>{
+        const [owner,img,vid]=nodes;owner.label='创作助手';owner.agentFrame=batchFrame.id;owner.assistantMessages=[];
+        owner.agentDraft={state:'READY',goal:'五张定妆照和对应视频',events:[],model:{providerId:'p',model:'test'}};
+        for(let i=0;i<5;i++){
+            const pair=[img,vid].map((n,j)=>({...structuredClone(n),id:(j?'vid':'img')+i,label:(j?'片段':'角色')+i,agentOwner:owner.id,frameId:batchFrame.id,agentState:'ready',agentRow:i}));
+            nodes.push(...pair);connectInputNode(pair[0].id,pair[1].id);
+        }
+        render();focusShadoxAINode(owner);
+        CanvasDagRunner.progress=async(id,kind,notify)=>{
+            notify({status:'queued'});if(kind!=='image')return;
+            const rec=await(await CanvasApi.getCanvasImageTaskRequest(id)).json();
+            if(rec.status==='succeeded')nodes.find(n=>n.id===rec.canvas_binding.target_node_id).images=rec.result.images.map(url=>({kind,url}));
+        };
+    });
+    await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-agent-mode]').click();
+    await page.locator('[data-estimate]').click();await page.locator('[data-run]').click();
+    async function until(check,description){
+        const end=Date.now()+10000;
+        while(!check()&&Date.now()<end)await new Promise(r=>setTimeout(r,20));
+        assert(check(),description+' posts='+posts.length+' admitted='+submissions.length);
+    }
+    try{
+        await until(()=>posts.length===5,'all five POSTs must arrive before any reply');assert.equal(submissions.length,0);
+        admit();
+        if(stop){
+            await until(()=>submissions.length===2,'first two admissions');
+            if(!await page.locator('[data-plan-list]').isVisible())await page.locator('[data-task-expand]').click();
+            await page.locator('[data-plan-list] p').filter({hasText:'已提交 · 生成中'}).first().waitFor();
+            assert(!(await page.locator('[data-plan-list]').innerText()).includes('排队中'));
+            await page.locator('[data-assistant-send]').click();
+            await until(()=>attempts.size===5,'stop targets all five client IDs');late();
+            await until(()=>cancelled.size===5,'late admissions cancelled');deliver();
+            assert.equal(submissions.filter(s=>s.model==='test-video').length,0);
+            await page.waitForFunction(()=>!CanvasDagRunner.busy(nodes.find(n=>n.agentDraft)));
+            assert.equal(await page.evaluate(()=>nodes.filter(n=>n.agentOwner&&n.agentState==='cancelled').length),10);
+        }else{
+            await until(()=>submissions.some(s=>s.model==='test-video'),'first image unlocks its own clip');
+            assert.deepEqual(submissions.filter(s=>s.model==='test-video').map(s=>s.canvas_target.target_node_id),['vid0']);
+            deliver();await page.waitForFunction(()=>nodes.filter(n=>n.agentOwner&&n.agentState==='succeeded').length===10);
+            assert.equal(submissions.length,10);assert(submissions.filter(s=>s.model==='test-video').every(s=>s.images.length===1));
+        }
+    }finally{admit();late();deliver();}
 });

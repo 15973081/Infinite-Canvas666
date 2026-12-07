@@ -156,6 +156,20 @@
             if((expectedTaskId && saved.id !== expectedTaskId) || receipts.get(saved.id) !== saved.key) throw pause();
             return saved;
         }
+        async function prepareSaved(){
+            check();
+            if(submitted)throw new Error('生成任务已提交，不能重新绑定输入。');
+            const savedRevision = revision(), hash = await sha256(expectedInput, crypto);
+            check();
+            if(!Number.isSafeInteger(savedRevision) || savedRevision < 1 || savedRevision !== revision()) throw pause();
+            submissionBinding = Object.freeze({
+                source_node_id:sourceId,
+                target_node_id:targetId,
+                base_revision:savedRevision,
+                input_sha256:hash
+            });
+            return {...submissionBinding};
+        }
         return {
             check,pause,mutate,verify,
             async prepare() {
@@ -163,20 +177,9 @@
                 if(submitted) throw new Error('生成任务已提交，不能重新绑定输入。');
                 submissionBinding = null;
                 if(!await flush()) throw new Error('画布尚未保存成功，请保存后再生成。');
-                // Both save and hashing yield control: recheck live input/permission
-                // after each await, and retain the revision captured before hashing.
-                check();
-                const savedRevision = revision(), hash = await sha256(expectedInput, crypto);
-                check();
-                if(!Number.isSafeInteger(savedRevision) || savedRevision < 1 || savedRevision !== revision()) throw pause();
-                submissionBinding = Object.freeze({
-                    source_node_id:sourceId,
-                    target_node_id:targetId,
-                    base_revision:savedRevision,
-                    input_sha256:hash
-                });
-                return {...submissionBinding};
+                return prepareSaved();
             },
+            prepareSaved,
             beginSubmission() {
                 check();
                 if(!submissionBinding || submissionBinding.base_revision !== revision()) throw pause();

@@ -36,7 +36,7 @@ async function fixture(t, kind, member, options={}) {
             send:(url,init,transport=fetch)=>transport(url,init), markDirty(){},
             async mount(options){
                 this.active={id:options.id,memberId:'member-1',workspaceId:'workspace-1',
-                    lease:{canEdit:true,epoch:1,generation:1,refresh:async()=>{}}};
+                    lease:{canEdit:true,epoch:1,generation:1,refresh:async()=>{},withMediaAdmissions:dispatch=>dispatch((path,init)=>window.MemberCanvasEdit.send(path,init))}};
                 this.options=options;
                 options.changed(this.active.lease);
             },

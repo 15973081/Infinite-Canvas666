@@ -199,7 +199,7 @@ function openShadoxAIAssistant(){
     function stop(){
         clearAllAgentCanvasAnimations();
         const r=active;if(!r)return;
-        ++requestSeq;r.controller.abort();paused=true;
+        void CanvasDagRunner.cancel(owner);++requestSeq;r.controller.abort();paused=true;
         if(owner?.agentDraft&&['PLANNING','OBSERVED','RUNNING'].includes(owner.agentDraft.state))owner.agentDraft.state='CANCELLED';
         finish(r,'已手动停止','stop');drawPlan();
     }
@@ -249,7 +249,7 @@ function openShadoxAIAssistant(){
     const auto=panel.querySelector('[data-auto-run]'),run=card.querySelector('[data-run]'),pause=card.querySelector('[data-pause]'),estimate=card.querySelector('[data-estimate]'),cost=card.querySelector('output');
     let quotation=null,paused=false,agentMode=false,pricing=false;
     const liveStatus=new Map();
-    const states={ready:'就绪',running:'生成中',failed:'失败',succeeded:'已完成',waiting_upstream:'等待上游',blocked_by_upstream:'上游失败，已跳过'};
+    const states={ready:'就绪',running:'生成中',failed:'失败',succeeded:'已完成',waiting_upstream:'等待上游',cancelled:'已取消',blocked_by_upstream:'上游失败，已跳过'};
     const preview=panel.querySelector('[data-agent-preview]'),apply=preview.querySelector('[data-agent-apply]');
     const canWrite=()=>panel.isConnected&&canvas===origin&&nodes.includes(owner)&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch;
     let missingPlanId=null;
@@ -1002,7 +1002,8 @@ function openShadoxAIAssistant(){
         drawReview();
         card.querySelector('[data-agent-continue]').hidden=!['FAILED','COMPLETED','PAUSED'].includes(owner.agentDraft?.state)||!owner.agentObservations?.results?.length;
         const list=card.querySelector('[data-plan-list]');list.replaceChildren();
-        const phases={queued:'排队中',submitting:'提交中',running:'生成中',polling:'生成中',finalizing:'写入结果',reconnecting:'重新查询原任务'};
+        if(owner.agentCancelError){const p=document.createElement('p');p.textContent='取消回执：'+owner.agentCancelError;list.append(p);}
+        const phases={queued:'已提交 · 生成中',submitting:'提交中',running:'生成中',polling:'生成中',finalizing:'写入结果',reconnecting:'重新查询原任务'};
         const lanes=new Map();
         for(const n of CanvasDagRunner.graph(owner).items){
             if(!lanes.has(n.agentRow))lanes.set(n.agentRow,[]);
@@ -1011,7 +1012,8 @@ function openShadoxAIAssistant(){
         for(const [row,items] of lanes){
             const group=document.createElement('div'),title=document.createElement('strong'),bar=document.createElement('span');
             title.textContent='镜头 '+(row+1);bar.className='assistant-shot-status';
-            bar.textContent=items.some(n=>n.agentState==='running')?'生成中':items.every(n=>n.agentState==='succeeded')?'已完成':items.some(n=>n.agentState==='failed')?'失败':'就绪';
+            const runningItems=items.filter(n=>n.agentState==='running');
+            bar.textContent=runningItems.length?(runningItems.some(n=>['queued','running','polling','finalizing'].includes(liveStatus.get(n.id)?.status))?'生成中':'提交中'):items.every(n=>n.agentState==='succeeded')?'已完成':items.some(n=>n.agentState==='failed')?'失败':items.some(n=>n.agentState==='blocked_by_upstream')?'已跳过':items.some(n=>n.agentState==='cancelled')?'已取消':items.some(n=>n.agentState==='waiting_upstream')?'等待上游':'待执行';
             group.append(title,bar);
             for(const n of items){
                 const line=document.createElement('p'),event=liveStatus.get(n.id);
@@ -1300,8 +1302,8 @@ function openShadoxAIAssistant(){
     cancel.onclick=()=>{
         clearAllAgentCanvasAnimations();
         if(!canWrite()||!owner.agentDraft)return;
-        paused=true;quotation=null;owner.agentDraft.state='CANCELLED';run.disabled=true;
-        scheduleSave();cost.textContent='已取消后续提交；已受理的任务继续交付';drawPlan();
+        void CanvasDagRunner.cancel(owner);paused=true;quotation=null;owner.agentDraft.state='CANCELLED';run.disabled=true;
+        scheduleSave();cost.textContent='已停止后续提交，正在核对在途任务的取消回执';drawPlan();
     };
     panel.querySelector('[data-assistant-send]').onclick=async event=>{
         const status=statusLine;
