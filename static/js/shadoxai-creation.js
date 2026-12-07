@@ -51,6 +51,7 @@ async function runShadoxAITextTask(node,request,apply,valid=()=>true,decode=text
             messages:(request.messages||[]).filter(m=>['user','assistant'].includes(m.role)&&m.content&&!(m.role==='assistant'&&CanvasAgentTrace.legacy(m.content))).slice(-100).map(({role,content})=>({role,content})),images:request.images||[],videos:request.videos||[]};
         if(request.agentPlan){payload.agent_plan=true;payload.agent_rounds=request.rounds||[];}
         if(request.visualStory)payload.visual_story=true;
+        if(request.storyboardDraft)payload.storyboard_draft=true;
         if(request.completedSummary)payload.completed_summary=request.completedSummary;
         if(request.videoSampling)payload.video_sampling=request.videoSampling;
         if(request.videoFrames)payload.video_frames=request.videoFrames;
@@ -1070,7 +1071,23 @@ function openShadoxAIAssistant(){
     const seriesButton=document.createElement('button');seriesButton.type='button';seriesButton.dataset.seriesMode='';seriesButton.textContent='狂暴出片';seriesButton.setAttribute('aria-pressed','false');
     panel.querySelector('.assistant-segments').append(seriesButton);
     panel.querySelector('.assistant-modes').after(document.querySelector('#assistant-series-content').content.cloneNode(true));
-    series=CanvasSeries.mount(panel.querySelector('[data-series]'),()=>canvas===origin&&panel.isConnected&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch);
+    const seriesDirector={
+        restore:e=>owner?.seriesBoards?.find(b=>b.title===e.title&&b.source===e.source),
+        save(e){
+            if(!owner)return;
+            owner.seriesBoards=[...(owner.seriesBoards||[]).filter(b=>b.title!==e.title||b.source!==e.source),{title:e.title,source:e.source,board:e.board,confirmed:e.confirmed}];
+            scheduleSave();
+        },
+        model:()=>shadoxaiTextModelValue(panel),
+        async write(request,signal,valid){
+            if(!owner){const point=viewportCenter();owner=createPromptNode(point.x,point.y,{select:false});owner.label='创作助手';render();}
+            let board;
+            await runShadoxAITextTask(owner,{...request,agentPlan:true,storyboardDraft:true},value=>{board=value;},valid,
+                text=>CanvasSeriesPlan.directed(JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))),{signal});
+            return board;
+        }
+    };
+    series=CanvasSeries.mount(panel.querySelector('[data-series]'),()=>canvas===origin&&panel.isConnected&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch,seriesDirector);
     function switchSidebar(next){
         if(busy)return;
         const bulk=next==='series';

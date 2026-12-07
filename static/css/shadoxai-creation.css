@@ -236,3 +236,13 @@
 .series-strategy input {position:absolute;opacity:0}
 .series-strategy label:has(:checked) {background:#27272a;color:#f4f4f5}
 .series-strategy label:focus-within {outline:1px solid #ffffff40}
+.series-fields [data-duration] {appearance:textfield}
+.series-fields [data-duration]::-webkit-inner-spin-button,.series-fields [data-duration]::-webkit-outer-spin-button {appearance:none;margin:0}
+.series-director {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.series-director button,.assistant-series [data-episodes] details button {padding:4px 7px;border:1px solid #ffffff14;border-radius:6px;background:#16161a;color:#dddde2}
+.series-director button:disabled {opacity:.38}
+.assistant-series [data-episodes] input[type=checkbox] {appearance:none;display:grid;place-content:center;width:14px;height:14px;flex:none;margin:0;border:1px solid #ffffff40;border-radius:4px;background:#16161a}
+.assistant-series [data-episodes] input[type=checkbox]:checked {background:#52525b}
+.assistant-series [data-episodes] input[type=checkbox]:checked::after {content:"";width:6px;height:3px;border-left:1.65px solid white;border-bottom:1.65px solid white;transform:rotate(-45deg)}
+.assistant-series [data-episodes] textarea {display:block;width:100%;min-height:64px;background:#16161a;color:#e4e4e7;border:1px solid #ffffff14;resize:none}
+.series-billing [data-text-cost] {font-size:11px;color:#a1a1aa;margin-bottom:4px}

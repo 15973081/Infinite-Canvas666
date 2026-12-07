@@ -528,7 +528,7 @@
                 <span class="series-file-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg></span>
                 <span><strong>导入剧本、分镜或小说</strong><small>点击或拖入 .md / .txt</small></span><input type="file" accept=".md,.txt" data-file>
             </label>
-            <section class="series-card"><h3>分集 <small data-series-count></small></h3><div data-picks><button data-limit="10">前 10 集</button><button data-limit="20">前 20 集</button><button data-limit="all">全选</button></div><label class="series-field">自定义选集<input data-selection placeholder="前 N 集、1-12 或 3,5,8"></label><div data-divide hidden><label>目标总集数<input data-parts type="number" min="1"></label><button data-apply-parts>按段落分集</button></div><div data-episodes></div></section>
+            <section class="series-card"><h3>分集 <small data-series-count></small></h3><div data-picks><button data-limit="10">前 10 集</button><button data-limit="20">前 20 集</button><button data-limit="all">全选</button></div><label class="series-field">自定义选集<input data-selection placeholder="前 N 集、1-12 或 3,5,8"></label><div data-divide hidden><label>目标总集数<input data-parts type="number" min="1"></label><button data-apply-parts>按段落分集</button></div><div data-episodes></div><div class="series-director"><button data-write-board disabled>生成分镜稿</button><button data-confirm-board hidden>确认分镜并报价</button></div></section>
             <section class="series-card"><h3>生成规格</h3>
                 <div class="series-fields">
                     <label class="series-model">生图模型<select data-image></select></label>
@@ -543,8 +543,8 @@
             </section>
             <details><summary data-ref-summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span>@ 全局参考</span></summary><div class="series-strategy" aria-label="素材策略"><label><input type="radio" name="series-strategy" value="fill" checked>画布优先 + 模型补全</label><label><input type="radio" name="series-strategy" value="existing">仅用画布已有素材</label><label><input type="radio" name="series-strategy" value="fresh">全由模型生成</label></div><input data-ref-search aria-label="搜索全局参考" placeholder="@ 输入素材名筛选"><div data-refs></div></details>
             </div>
-            <div class="series-billing"><output data-bill></output><p role="status" data-notice></p>
-            <div class="series-actions"><button data-outline disabled>仅批量拆镜（0 积分）</button><button data-launch disabled>启动狂暴出片</button></div>
+            <div class="series-billing"><output data-text-cost></output><output data-bill></output><p role="status" data-notice></p>
+            <div class="series-actions"><button data-outline disabled>分镜落画布（0 积分）</button><button data-launch disabled>启动狂暴出片</button></div>
             <button data-stop hidden>停止批处理</button><progress data-progress hidden></progress><output data-summary></output></div>
         </section>
     </template>

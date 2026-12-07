@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {setup}=require('./helpers/shadoxai-batch.cjs');
-const spec={api_providers:[{id:'p',name:'Test',enabled:true,has_key:true,image_models:['test'],video_models:['test-video'],
+const spec={api_providers:[{id:'p',name:'Test',enabled:true,has_key:true,chat_models:['test'],image_models:['test'],video_models:['test-video'],
     capabilities:{test:{resolutions:['1k'],aspect_ratios:['16:9']},'test-video':{resolutions:['720p'],output_duration:{min:3,max:9,default:6,allowed:[3,6,9]},duration_max_by_resolution:{'720p':7}}}}]};
 async function open(t,{catalog=spec}={}){
     const f=await setup(t,{completed:true}),{page}=f;
@@ -14,7 +14,7 @@ async function open(t,{catalog=spec}={}){
     await page.getByRole('button',{name:'打开创作助手',exact:true}).click();await page.locator('[data-series-mode]').click();
     await page.waitForFunction(()=>document.querySelector('[data-video]')?.options.length);
     const root=page.locator('[data-series]');
-    const file=async (name,n)=>root.locator('[data-file]').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(Array.from({length:n},(_,i)=>'# 第'+(i+1)+'集 开球\n球馆里第'+(i+1)+'位球员入场。').join('\n'))});
+    const file=async (name,n)=>root.locator('[data-file]').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(Array.from({length:n},(_,i)=>'# 第'+(i+1)+'集 开球\n镜头1（6秒）球馆里第'+(i+1)+'位球员入场。').join('\n'))});
     return {...f,root,file};
 }
 test('series imports twenty episodes, guards paid admission, builds separate frames and continues after one rejected image',async t=>{
@@ -62,13 +62,13 @@ test('multi-shot episodes preserve successful siblings, assemble in order and re
     await page.route('**/api/account/credits?*',r=>r.fulfill({json:{wallet:{availableBalance:balance}}}));
     await page.route('**/api/smart-canvas/timeline-concat',r=>{merged=r.request().postDataJSON().urls;return r.fulfill({json:{url:'/output/series.mp4',kind:'video',name:'第一集成片'}});});
     await page.route('**/api/canvas-image-tasks',r=>r.request().postDataJSON().prompt.includes('拒绝镜头')?r.fulfill({status:422,json:{detail:{code:'TEST_REJECTION',message:'拒绝'}}}):r.fallback());
-    const text='# 第一集\n镜头1 入店。\n镜头2 对话。\nEpisode 2\n镜头1 拒绝镜头。\n镜头2 离场。';
+    const text='# 第一集\n镜头1（6秒）入店。\n镜头2（6秒）对话。\nEpisode 2\n镜头1（6秒）拒绝镜头。\n镜头2（6秒）离场。';
     await root.locator('[data-file]').setInputFiles({name:'分镜.txt',mimeType:'text/plain',buffer:Buffer.from(text)});
     await root.getByText('余额不足',{exact:true}).waitFor();assert(await root.locator('[data-launch]').isDisabled());assert(await root.locator('[data-outline]').isDisabled());assert.equal(submissions.length,0);
     balance=100;await root.getByRole('button',{name:'全选',exact:true}).click();await root.getByRole('button',{name:'启动狂暴出片 · 20 积分'}).click();
     await root.getByText('成功 3 镜，失败 1 镜',{exact:true}).waitFor({timeout:60000});
     assert.equal(merged.length,2);assert.equal(submissions.filter(v=>v.model==='test-video').length,3);
-    assert.deepEqual(await page.evaluate(()=>CanvasSeries.parse(CanvasSeries.decode(new Uint8Array([0xb5,0xda,0xd2,0xbb,0xbc,0xaf,10,0xc7,0xf2,0xcc,0xfc])))[0].shots),['球厅']);
+    assert.deepEqual(await page.evaluate(()=>CanvasSeries.parse(CanvasSeries.decode(new Uint8Array([0xb5,0xda,0xd2,0xbb,0xbc,0xaf,10,0xc7,0xf2,0xcc,0xfc])))[0].source),'球厅');
 });
 test('batch visual brief resolves real shared references on every episode without paid tasks',async t=>{
     const {page,root,file,submissions}=await open(t);
@@ -144,13 +144,13 @@ test('explicit and automatic segments use their own duration quotes and source r
     const data=await page.evaluate(id=>{const images=nodes.filter(n=>n.agentOwner&&n.generationKind==='image'),videos=nodes.filter(n=>n.agentOwner&&n.generationKind==='video');
         const asset=images.find(n=>n.label==='小林 · 参考图');
         return {durations:videos.map(n=>n.runSettings.videoDuration),imageCount:images.length,bindings:canvas.connections.filter(e=>e.from===asset?.id||e.from===id).map(e=>e.from),asset:asset?.id,
-            automatic:CanvasSeriesPlan.compile('他进门。他回头。他离开。','auto',12,{min:2,max:30})};},ref);
+            automatic:CanvasSeriesPlan.pack({shots:['他进门','他回头','他离开'].map(raw=>({raw,count:1,assets:[],seconds:4}))},'auto',12,{min:2,max:30})};},ref);
     assert.deepEqual(data.durations,[15,8]);assert.equal(data.imageCount,3);assert(data.bindings.includes(ref)&&data.bindings.includes(data.asset));
     assert.equal(data.automatic.length,1);assert.match(data.automatic[0].text,/\[8-12s\]/);assert.equal(submissions.length,0);
 });
 test('episode assets are quoted once, delivered before dependent shots and shared across episodes',async t=>{
     const {root,page,submissions}=await open(t);
-    const script='# 第一集\n人物：小林\n小林推门。\n# 第二集\n人物：小林\n小林离开。';
+    const script='# 第一集\n人物：小林\n镜头1（6秒）小林推门。\n# 第二集\n人物：小林\n镜头1（6秒）小林离开。';
     await root.locator('[data-file]').setInputFiles({name:'剧本.md',mimeType:'text/plain',buffer:Buffer.from(script)});
     await root.getByRole('button',{name:'启动狂暴出片 · 12 积分'}).click();
     await root.getByText('成功 2 镜，失败 0 镜',{exact:true}).waitFor({timeout:60000});
@@ -165,16 +165,64 @@ test('scene boundaries, fixed timing and explicit durations respect the selected
     const {page}=await open(t);
     const result=await page.evaluate(()=>{
         const range={min:2,max:24};
-        const compile=(source,mode='auto')=>CanvasSeriesPlan.compile(source,mode,12,range).map(s=>[s.count,s.duration,s.adjustment]);
-        return {
-            automatic:compile('场景：球厅\n推门。\n回头。\n落座。\n场景：客厅\n起身。\n开灯。'),
-            fixed:compile('镜头1 推门\n镜头2（8秒）回头','fixed'),
-            bounded:compile('[30s / 4镜头] 推门。回头。落座。开灯。'),
-            inferred:CanvasSeriesPlan.assets('配角小林走进旧球厅。')
-        };
+        const pack=(board,mode='auto')=>CanvasSeriesPlan.pack(board,mode,12,range).map(s=>[s.count,s.duration,s.adjustment]);
+        const board=CanvasSeriesPlan.directed({assets:[],shots:['进门','回头','落座','起身','开灯'].map((action,i)=>({action,subject:'老张',framing:'中景',scene:i<3?'球厅':'客厅',seconds:i<3?4:6,assets:[]}))});
+        return {automatic:pack(board),fixed:pack(CanvasSeriesPlan.imported('镜头1（12秒）推门\n镜头2（8秒）回头'),'fixed'),
+            bounded:pack(CanvasSeriesPlan.imported('[30s / 4镜头] 推门。回头。落座。开灯。'))};
     });
     assert.deepEqual(result.automatic,[[3,12,''],[2,12,'']]);
     assert.deepEqual(result.fixed,[[1,12,''],[1,8,'']]);
     assert.deepEqual(result.bounded,[[4,24,'30s → 24s']]);
-    assert.deepEqual(result.inferred,['小林','旧球厅']);
+});
+test('ordinary drama needs a quoted director task and confirmed shots before media packaging',async t=>{
+    const catalog=structuredClone(spec);catalog.api_providers[0].capabilities['test-video']={resolutions:['720p'],output_duration:{min:2,max:30,default:5}};
+    const {root,page,submissions}=await open(t,{catalog});
+    await page.addScriptTag({url:'/static/js/canvas-llm-tasks.js'});
+    const calls=[],quotes=[],records=new Map();
+    await page.route('**/generation-preview',r=>{const kind=r.request().postDataJSON().kind;quotes.push(kind);return r.fulfill({json:{credit_estimate:{status:'estimated',credits:kind==='llm'?7:2}}});});
+    const board={assets:[{name:'酒店经理',type:'character',aliases:['经理']},{name:'经理',type:'character'},{name:'晚上',type:'scene'}],
+        shots:[2,7,3].map((seconds,i)=>({scene:'宴会厅',subject:'酒店经理',framing:['特写','中景','近景'][i],action:['银行卡落下','经理停下，观察两人','视线转向门口'][i],dialogue:i===1?'苏倩：分手吧。':'',seconds,assets:['经理','酒店经理','晚上']}))};
+    await page.route('**/api/canvas-llm-tasks**',async r=>{
+        if(r.request().method()==='POST'){
+            const body=r.request().postDataJSON(),target=body.canvas_target;calls.push(body);
+            const rec={id:body.client_task_id,status:'succeeded',result:{text:JSON.stringify(board)},canvas_binding:{version:3,canvas_id:body.canvas_id,canvas_kind:'smart',source_node_id:target.source_node_id,target_node_id:target.target_node_id,submitted_revision:target.base_revision,graph_sha256:target.input_sha256,request_sha256:'a'.repeat(64)}};
+            records.set(rec.id,rec);return r.fulfill({json:{...rec,task_id:rec.id}});
+        }
+        return r.fulfill({json:records.get(new URL(r.request().url()).pathname.split('/').pop())});
+    });
+    const source='场景：宴会厅，晚上\n酒店经理在场。苏倩拿出银行卡：“分手吧。”经理转头。';
+    await root.locator('[data-file]').setInputFiles({name:'普通剧本.md',mimeType:'text/plain',buffer:Buffer.from('# 第一集\n'+source)});
+    await root.getByText(/待生成分镜/).first().waitFor();assert.deepEqual(quotes,[]);
+    await root.locator('[data-write-board]').click();await root.getByRole('button',{name:'确认生成分镜稿 · 7 积分'}).click();
+    await root.locator('[data-confirm-board]').waitFor();assert.equal(calls.length,1);
+    assert.equal(calls[0].storyboard_draft,true);assert.equal(JSON.parse(calls[0].message).script,source);assert(quotes.every(k=>k==='llm'));
+    await root.locator('[data-episodes] summary').first().click();
+    await root.getByText('参考资产：酒店经理',{exact:true}).waitFor();
+    await root.locator('[data-confirm-board]').click();
+    await root.getByText(/3 镜 \/ 1 段 · 补图 1 张/).waitFor();assert.match(await root.locator('[data-episodes]').textContent(),/\[2-9s\]/);
+    await root.locator('[data-duration]').fill('7');await root.locator('[data-duration]').press('Tab');
+    await root.getByText(/3 镜 \/ 3 段 · 补图 1 张/).waitFor();assert.equal(calls.length,1);assert.equal(submissions.length,0);
+    await root.getByRole('button',{name:'修改第 2 镜'}).click();
+    await root.getByRole('textbox',{name:'镜头内容'}).fill('近景，酒店经理看向门口，留出反应停顿。');
+    await root.getByRole('spinbutton',{name:'镜头秒数'}).fill('8');
+    await root.getByRole('button',{name:'保存本镜'}).click();
+    await root.locator('[data-confirm-board]').waitFor();assert(await root.locator('[data-launch]').isDisabled());
+    assert.equal(calls.length,1);
+    await root.locator('[data-confirm-board]').click();
+    const saved=await page.evaluate(()=>nodes.find(n=>n.seriesBoards)?.seriesBoards[0]);
+    assert.deepEqual(saved.board.shots.map(s=>s.seconds),[2,8,3]);assert.equal(saved.confirmed,true);
+    await root.getByRole('button',{name:'重写本集分镜'}).click();
+    await root.getByRole('button',{name:'确认生成分镜稿 · 7 积分'}).click();
+    await root.locator('[data-confirm-board]').waitFor();assert.equal(calls.length,2);assert.equal(submissions.length,0);
+});
+test('numbered imported shot tables and explicit groups keep their authored order and seconds',async t=>{
+    const {page}=await open(t);
+    const data=await page.evaluate(()=>{
+        const range={min:2,max:30};
+        const original='【12s · 3镜】\n镜头1（2秒）全景\n镜头2（7秒）反应镜头\n镜头3（3秒）回视';
+        const board=CanvasSeriesPlan.imported(original);
+        const table='| 镜号 | 画面 | 时长 |\n| --- | --- | --- |\n| 01 | 入场 | 2秒 |\n| 02 | 停顿 | 7秒 |';
+        return {times:board.shots.map(s=>s.seconds),group:CanvasSeriesPlan.pack(board,'auto',5,range),table:CanvasSeriesPlan.imported(table).shots.map(s=>s.seconds)};
+    });
+    assert.deepEqual(data.times,[2,7,3]);assert.deepEqual(data.table,[2,7]);assert.equal(data.group.length,1);assert.match(data.group[0].text,/\[2-9s\].*反应镜头/);
 });

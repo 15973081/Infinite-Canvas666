@@ -28,57 +28,120 @@ const CanvasSeriesPlan=(()=>{
         }
         return groups;
     }
-    const marker=/[【\[]\s*(\d+(?:\.\d+)?)\s*(?:s|秒)\s*[·/｜|]\s*(\d+)\s*镜(?:头)?\s*[】\]]/ig;
-    const scene=/^(?:#{1,6}\s*)?(?:第[\d一二三四五六七八九十]+场|场景\s*[:：]|场次\s*[:：]|(?:INT|EXT)\.)/i;
-    const shot=/(?=(?:镜头\s*\d+|第\s*[\d一二三四五六七八九十]+\s*镜|shot\s+\d+)\s*[:：、.\s])/i;
-    const seconds=/(?:^|[\s(（【\[:：·])(?:时长\s*[:：]?\s*)?(\d+(?:\.\d+)?)\s*(?:秒|s\b)/i;
-    function compile(source,mode,target,range){
-        const segments=[];let pending=[],heading='',cast='';
-        function add(lines,wanted,number=lines.length){
-            const duration=VideoDurationPolicy.clamp(wanted,range);
-            const pieces=lines.map((text,i)=>'['+Number((duration*i/lines.length).toFixed(2))+'-'+Number((duration*(i+1)/lines.length).toFixed(2))+'s] '+text);
-            segments.push({count:number,duration,adjustment:duration===wanted?'':wanted+'s → '+duration+'s',text:[heading,cast,...pieces].filter(Boolean).join('\n')});
+    const weather=/^(?:晚上|夜晚|白天|夜间|日间|雨夜|深夜|清晨|凌晨|黄昏|傍晚|午后|上午|下午|中午|夜|日|晴天|阴天|下雨|白昼|夜色|夜景|日景|夜晚灯光|晨光|薄暮|暴雨|雪夜|黄昏时分)$/;
+    const marker=/[【\[]\s*(\d+(?:\.\d+)?)\s*(?:s|秒)\s*[·/｜|]\s*(\d+)\s*镜(?:头)?\s*[】\]]/gi;
+    const shotLine=/^\s*(?:#{1,6}\s*)?(?:镜头\s*\d+|第\s*[\d一二三四五六七八九十]+\s*镜|shot\s*\d+)/i;
+    const time=/[（(【\[\s：:]?(\d+(?:\.\d+)?)\s*(?:秒|s\b)/i;
+    function sceneSummary(source){
+        return [...new Set(source.split('\n').map(s=>s.trim()).filter(s=>/^(?:#{1,6}\s*)?(?:第[\d一二三四五六七八九十]+场|场景\s*[:：]|(?:INT|EXT)\.)/i.test(s)))].join('；');
+    }
+    function names(value){return (Array.isArray(value)?value:[value]).flatMap(v=>typeof v==='string'?v.split(/[、,，；;]/):[]).map(n=>n.trim().replace(/[。.]$/,'')).filter(Boolean);}
+    function normalize(shots,assets){
+        const entities=[],aliases=new Map();
+        for(const a of assets){
+            if(!a||typeof a.name!=='string')throw Error('分镜资产缺少名称');
+            const label=names(a.name).filter(n=>!weather.test(n)).join('、');
+            if(!label||weather.test(label)||!['character','scene','prop'].includes(a.type))continue;
+            entities.push({name:label,type:a.type,aliases:names(a.aliases).filter(n=>!weather.test(n))});
         }
+        for(const entity of entities)for(const alias of entity.aliases)aliases.set(alias,entity.name);
+        for(const entity of entities){
+            const longer=entities.filter(other=>other.type===entity.type&&other.name!==entity.name&&other.name.endsWith(entity.name));
+            if(!aliases.has(entity.name)&&entity.type==='character'&&longer.length===1)aliases.set(entity.name,longer[0].name);
+        }
+        const canonical=n=>aliases.get(n)||n;
+        for(const shot of shots){
+            const context=names(shot.scene);
+            const raw=names(shot.assets);
+            shot.lighting=[...new Set([shot.lighting,...context.filter(n=>weather.test(n)),...raw.filter(n=>weather.test(n))].filter(Boolean))].join('、');
+            if(!shot.raw&&context.some(n=>weather.test(n)))shot.scene=context.filter(n=>!weather.test(n)).join('、');
+            shot.assets=[...new Set(raw.filter(n=>!weather.test(n)).map(canonical))];
+        }
+        return {shots,assets:[...new Set(shots.flatMap(s=>s.assets))],aliases:Object.fromEntries(aliases),entities};
+    }
+    function directed(value){
+        if(!Array.isArray(value?.shots)||!value.shots.length||!Array.isArray(value.assets))throw Error('分镜稿缺少镜头或资产表');
+        const shots=value.shots.map((s,index)=>{
+            if(!(Number.isFinite(s.seconds)&&s.seconds>0)||!['scene','framing','subject','action'].every(k=>typeof s[k]==='string'&&s[k].trim())||!Array.isArray(s.assets))throw Error('第 '+(index+1)+' 镜缺少时长、场景、景别、主体、动作或素材引用');
+            return {scene:s.scene,framing:s.framing,subject:s.subject,action:s.action,dialogue:s.dialogue||'',lighting:s.lighting||'',seconds:s.seconds,assets:s.assets,count:1};
+        });
+        return normalize(shots,value.assets);
+    }
+    function imported(source){
+        const assets=[];
+        for(const m of source.matchAll(/(?:角色|人物|场景|地点)\s*[:：]\s*([^\n。；;]+)/g)){
+            for(const name of names(m[1]))assets.push({name,type:/^(场景|地点)/.test(m[0])?'scene':'character'});
+        }
+        const table=source.split('\n').map(line=>line.split('|').map(col=>col.trim()).filter(Boolean));
+        const header=table.findIndex(cols=>cols.some(c=>/^(镜号|镜头号|镜头编号)$/.test(c))&&cols.some(c=>c.includes('时长')));
+        if(header>=0){
+            const cols=table[header],id=cols.findIndex(c=>/^(镜号|镜头号|镜头编号)$/.test(c)),duration=cols.findIndex(c=>c.includes('时长')),scene=cols.findIndex(c=>/场景|场次/.test(c));
+            const rows=table.slice(header+1).filter(r=>r.length>1&&!r.every(c=>/^:?-+:?$/.test(c)));
+            if(rows.length&&rows.every(r=>r.length===cols.length&&r[id]&&/^\d+(?:\.\d+)?(?:\s*(?:s|秒))?$/i.test(r[duration])&&parseFloat(r[duration])>0)){
+                return normalize(rows.map(r=>({raw:r.join(' | '),scene:r[scene]||'',count:1,seconds:parseFloat(r[duration]),fixed:true,
+                    assets:assets.filter(a=>r.some(c=>c.includes(a.name))).map(a=>a.name)})),assets);
+            }
+        }
+        const make=(raw,seconds,count,scene)=>({raw,seconds,count,scene,assets:assets.filter(a=>raw.includes(a.name)||scene.includes(a.name)).map(a=>a.name),fixed:true});
+        const marks=[...source.matchAll(marker)],shots=[];
+        if(marks.length){
+            const prefix=source.slice(0,marks[0].index).trim();
+            if(prefix.split('\n').some(l=>l&&!/^(?:#|场景|地点|角色|人物|场次)/.test(l)))return null;
+            for(const [i,m] of marks.entries()){
+                const raw=source.slice(m.index+m[0].length,marks[i+1]?.index).trim();
+                if(!raw||!Number(m[1])||!Number(m[2]))return null;
+                const lines=raw.split('\n'),subshots=[];
+                for(const line of lines){
+                    if(shotLine.test(line)&&time.test(line)){
+                        subshots.push(make(line,Number(line.match(time)[1]),1,prefix));
+                    }else if(subshots.length)subshots.at(-1).raw+='\n'+line;
+                }
+                if(subshots.length===Number(m[2])&&subshots.every(s=>s.seconds>0)){
+                    shots.push(...subshots.map(s=>({...s,group:i,groupSeconds:Number(m[1])})));
+                }else shots.push(make(raw,Number(m[1]),Number(m[2]),prefix));
+            }
+        }else{
+            let current=null,scene='';
+            for(const line of source.split('\n').map(l=>l.trim()).filter(Boolean)){
+                if(/^(场景|地点|角色|人物|场次)[:：]/.test(line)){scene+='\n'+line;continue;}
+                if(shotLine.test(line)){
+                    const duration=line.match(time);if(!duration||!Number(duration[1]))return null;
+                    current=make(line,Number(duration[1]),1,scene.trim());shots.push(current);
+                }else if(current){current.raw+='\n'+line;}else return null;
+            }
+        }
+        if(!shots.length)return null;
+        for(const s of shots)s.assets=assets.filter(a=>(s.raw+s.scene).includes(a.name)).map(a=>a.name);
+        return normalize(shots,assets);
+    }
+    function description(s){
+        return s.raw||[s.framing,s.subject,s.action,s.dialogue,s.lighting].filter(Boolean).join(' · ');
+    }
+    function pack(board,mode,target,range){
+        const segments=[];let group=[],sum=0;
         function flush(){
-            const limit=mode==='auto'&&target>=10?Math.min(4,Math.max(2,Math.round(target/4))):1;
-            while(pending.length){let n=Math.min(limit,pending.length);if(n>=3&&pending.length===n+1)n--;add(pending.splice(0,n),target);}
+            if(!group.length)return;
+            const wanted=group[0].groupSeconds??(mode==='fixed'&&!group[0].fixed?target:sum);
+            const duration=VideoDurationPolicy.clamp(wanted,range);
+            let end=0;
+            const lines=group.map((s,index)=>{
+                const start=end;end=index===group.length-1?duration:Math.round((end+s.seconds*duration/sum)*100)/100;
+                return '['+start+'-'+end+'s] '+description(s);
+            });
+            segments.push({duration,count:group.reduce((n,s)=>n+s.count,0),text:[group[0].scene,...lines].filter(Boolean).join('\n'),
+                assets:[...new Set(group.flatMap(s=>s.assets))],adjustment:duration===wanted?'':wanted+'s → '+duration+'s'});
+            group=[];sum=0;
         }
-        function parseBody(body,explicit){
-            const lines=body.trim().split(/\n+/).flatMap(l=>l.split(shot)).map(l=>l.trim()).filter(Boolean);
-            const actionsOnly=[];
-            for(const line of lines){
-                if(scene.test(line)){flush();heading=line;cast='';continue;}
-                if(/^(?:角色|人物)\s*[:：]/.test(line)){flush();cast=line;continue;}
-                if(explicit){actionsOnly.push(line);continue;}
-                const timing=line.match(seconds);
-                if(timing){flush();add([line],Number(timing[1]));continue;}
-                const actions=mode==='auto'&&!shot.test(line)?line.split(/(?<=[。！？；;])/).filter(Boolean):[line];
-                pending.push(...actions);
+        for(const shot of board.shots){
+            if(shot.group!==undefined){
+                if(group.length&&group[0].group!==shot.group)flush();
+                group.push(shot);sum+=shot.seconds;continue;
             }
-            if(explicit){
-                if(!actionsOnly.length)throw Error('分组标注后缺少分镜正文');
-                const actions=actionsOnly.length===1?actionsOnly[0].split(/(?<=[。！？；;])/).filter(Boolean):actionsOnly;
-                add(actions,explicit.seconds,explicit.count);
-            }
-            flush();
+            if(group.length&&(group[0].group!==undefined||shot.fixed||mode==='fixed'||group[0].scene!==shot.scene||sum+shot.seconds>Math.min(target,range.max)))flush();
+            group.push(shot);sum+=shot.seconds;
+            if(shot.fixed||mode==='fixed')flush();
         }
-        const marks=[...source.matchAll(marker)];
-        parseBody(source.slice(0,marks[0]?.index),null);
-        for(const [i,m] of marks.entries())parseBody(source.slice(m.index+m[0].length,marks[i+1]?.index),{seconds:Number(m[1]),count:Number(m[2])});
-        if(!segments.length&&heading)add([heading],target);
-        return segments;
+        flush();return segments;
     }
-    function assets(text){
-        const names=new Set();
-        for(const m of text.matchAll(/(?:角色|人物|场景|地点)\s*[:：]\s*([^\n。；;]+)/g)){
-            for(const name of m[1].split(/[、,，/]/).map(s=>s.trim()).filter(Boolean))names.add(name);
-        }
-        for(const m of text.matchAll(/(?:^|\n|\]\s)([\u4e00-\u9fff]{2,8})(?:[（(][^）)]+[）)])?[:：]\s*(?=\S)/g)){
-            if(!/^(?:场景|场次|人物|角色|镜头|画面|旁白|台词|音效|地点|对白|时长|环境音|字幕)$/.test(m[1]))names.add(m[1]);
-        }
-        for(const match of text.matchAll(/(?:新角色|配角|名叫|名为)\s*[“「]?([\u4e00-\u9fff]{2,6}?)(?=[”」\s，。；：]|走|说|推|拿|站|来|登场|出现|$)/g))names.add(match[1]);
-        for(const match of text.matchAll(/(?:走进|来到|进入|回到|转至|切到)\s*([^，。；、：\n]{1,12}?(?:球厅|球馆|医院|病房|车站|办公室|客厅|卧室|餐厅|教室|街口|商场|酒吧|咖啡馆))(?=[，。；\s里内门]|$)/g))names.add(match[1]);
-        return [...names];
-    }
-    return {selection,divide,compile,assets,chapter};
+    return {selection,divide,chapter,sceneSummary,imported,directed,description,normalize,pack};
 })();

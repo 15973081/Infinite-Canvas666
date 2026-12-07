@@ -1227,7 +1227,7 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
     try:
         async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
             req_body = {"model": model, "messages": upstream_messages}
-            if payload.agent_plan and not payload.completed_summary:
+            if payload.agent_plan and not payload.completed_summary and not payload.storyboard_draft:
                 from app.services.canvas_agent import conversation, tools
                 upstream_messages.extend(conversation(payload.agent_rounds))
                 req_body.update(tools=tools(payload.visual_story), tool_choice='required' if payload.visual_story else 'auto')
@@ -1256,7 +1256,7 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
         raise HTTPException(status_code=502, detail=f"解析上游响应失败：{exc}") from exc
     try:
         text = text_from_chat_response(raw).strip() if isinstance(raw, dict) else ""
-        if payload.agent_plan and not payload.completed_summary:
+        if payload.agent_plan and not payload.completed_summary and not payload.storyboard_draft:
             data = unwrap_apimart_response(raw)
             calls = data['choices'][0]['message'].get('tool_calls') or []
             if calls:
@@ -1267,6 +1267,13 @@ async def _canvas_llm_reply(payload: CanvasLLMRequest, *, durable: bool):
             else:
                 from app.services.canvas_agent import text_reply
                 text = text_reply(data['choices'][0], text)
+        if payload.storyboard_draft:
+            from app.models import DirectorStoryboard
+            clean = re.sub(r'^```(?:json)?\s*|\s*```$', '', text, flags=re.I)
+            try:
+                text = DirectorStoryboard.model_validate_json(clean).model_dump_json()
+            except ValueError:
+                raise ValueError('分镜稿缺少有效镜头、时长或资产信息') from None
         if payload.completed_summary and not (unwrap_apimart_response(raw).get('choices') or [{}])[0].get('message', {}).get('content'):
             text = ''
         billing_outcome = 'succeeded' if text else 'uncertain'

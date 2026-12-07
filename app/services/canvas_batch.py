@@ -27,7 +27,7 @@ class CanvasBatchPreview(BaseModel):
 
 class CanvasGenerationPreview(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    kind: Literal['image', 'video']
+    kind: Literal['image', 'video', 'llm']
     request: dict[str, Any]
 
 
@@ -76,12 +76,18 @@ def series_catalog(providers, rules):
     return result
 
 
+class DirectorTextQuote(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    provider_id: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+
+
 def generation_preview(canvas_id, payload):
     from app.services.canvas import load_canvas
     from app.providers.registry import get_api_provider_exact
     from app.services.model_commercial import enforce
     load_canvas(canvas_id)
-    model = OnlineImageRequest if payload.kind == 'image' else CanvasVideoRequest
+    model = {'image': OnlineImageRequest, 'video': CanvasVideoRequest, 'llm': DirectorTextQuote}[payload.kind]
     try:
         request = model(**payload.request)
     except ValidationError:
@@ -92,13 +98,16 @@ def generation_preview(canvas_id, payload):
         apply(request)
     provider = get_api_provider_exact(request.provider_id)
     values = request.model_dump(mode='json')
-    enforce(provider, payload.kind, values)
+    enforce(provider, 'chat' if payload.kind == 'llm' else payload.kind, values)
     if payload.kind == 'video':
         from app.routers.canvas import _validate_video_output_format, _validate_video_input_roles
         _validate_video_output_format(request, provider)
         _validate_video_input_roles(request, provider)
     if not postgres_enabled():
         return {'credit_estimate': {'status': 'unknown'}}
+    if payload.kind == 'llm' and not media_credits.task_model_code('llm', values):
+        # Unmapped chat models create no canvas-task credit hold.
+        return {'credit_estimate': {'status': 'estimated', 'credits': '0'}}
     with connection() as conn:
         return {'credit_estimate': estimate(conn, credit_policy.read(conn)['config'], payload.kind, values)}
 

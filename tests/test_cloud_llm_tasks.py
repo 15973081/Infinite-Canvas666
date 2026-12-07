@@ -441,3 +441,32 @@ def test_visual_story_worker_offers_only_draft_tool_and_keeps_all_scene_text(wor
         task = execute(world, receipt.json()['task_id'])
     assert task['status'] == 'succeeded', task
     assert json.loads(task['result']['text']) == [{'tool': 'propose_visual_story', 'args': draft}]
+def test_storyboard_draft_is_one_isolated_text_call_with_full_script(world):
+    import json
+    path, _, lease, body = prepared(world, 'smart')
+    body.update(agent_plan=True, storyboard_draft=True, message='第一场\n' + '宴会厅，晚上。' * 1000 + '\n最后一场')
+    draft = {'assets': [], 'shots': [{'scene':'宴会厅','action':'经理转身','seconds':7,'assets':[],'framing':'近景','subject':'经理','dialogue':'','lighting':'晚上'}]}
+    async def respond(client, url, **kwargs):
+        upstream = kwargs['json']
+        assert 'tools' not in upstream
+        assert upstream['messages'][-1]['content'] == body['message']
+        return httpx.Response(200,request=httpx.Request('POST',url),json={'choices':[{'message':{'content':json.dumps(draft)}}],'usage':USAGE})
+
+    receipt = submit(world, body, lease)
+    assert receipt.status_code == 200, receipt.text
+    with patch.object(httpx.AsyncClient, 'post', respond):
+        task = execute(world, receipt.json()['task_id'])
+    assert task['status'] == 'succeeded'
+    assert json.loads(task['result']['text']) == draft
+    preview=world['editor'].post(path+'/generation-preview',headers=headers(world['a']),json={
+        'kind':'llm','request':{'provider_id':body['provider_id'],'model':body['model']}})
+    assert preview.status_code == 200,preview.text
+    assert preview.json()['credit_estimate']['status'] == 'estimated'
+def test_invalid_director_output_is_not_a_completed_storyboard(world):
+    _, _, lease, body = prepared(world, 'smart')
+    body.update(agent_plan=True, storyboard_draft=True)
+    receipt = submit(world, body, lease)
+    assert receipt.status_code == 200
+    with patch.object(httpx.AsyncClient, 'post', supplier([])):
+        task = execute(world, receipt.json()['task_id'])
+    assert task['status'] != 'succeeded'

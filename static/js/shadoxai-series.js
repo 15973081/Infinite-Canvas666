@@ -45,17 +45,19 @@ const CanvasSeries=(()=>{
         if(block)result.push(block);
         return result;
     }
-    function shots(text){
-        const scenes=text.split(/\n(?=\s*(?:#{1,6}\s*)?(?:镜头\s*[\d一二三四五六七八九十]+|第\s*[\d一二三四五六七八九十]+\s*镜|shot\s+\d+|\d+[、.)]\s*))/i);
-        return scenes.flatMap(scene=>chunks(scene,240));
+    function episode(title,source){
+        const board=CanvasSeriesPlan.imported(source);
+        return {title,source,board,confirmed:Boolean(board),checked:true};
     }
     function parse(text){
         const groups=[];let title='',lines=[];
-        function flush(){if(lines.join('').trim())groups.push({title,source:lines.join('\n'),shots:shots(lines.join('\n'))});lines=[];}
+        function flush(){if(lines.join('').trim())groups.push(episode(title,lines.join('\n')));lines=[];}
         const heading=/^\s*(?:#{1,6}\s*)?(第\s*[零〇一二三四五六七八九十百千万两\d]+\s*[集章回]|episode\s+\d+)(?=$|[\s·:：.、—-]|[^\x00-\x7f])(.*)$/i;
         const source=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
         if(!source.split('\n').some(line=>heading.test(line))){
-            return chunks(source,2000).map((part,i)=>({title:'第 '+(i+1)+' 集',source:part,shots:shots(part)}));
+            const standalone=episode('第 1 集',source);
+            if(standalone.confirmed)return [standalone];
+            return chunks(source,2000).map((part,i)=>episode('第 '+(i+1)+' 集',part));
         }
         for(const line of source.split('\n')){
             const match=line.match(heading);
@@ -73,10 +75,10 @@ const CanvasSeries=(()=>{
         try{return new TextDecoder('utf-8',{fatal:true}).decode(buffer);}
         catch{return new TextDecoder('gbk',{fatal:true}).decode(buffer);}
     }
-    function mount(root,editable){
+    function mount(root,editable,director){
         const q=name=>root.querySelector('[data-'+name+']'),origin=canvas;
         let episodes=[],catalog=null,invoice=null,revision=0,fileSeq=0,working=false,halted=false,disposed=false;
-        let current=null,loading=false,reading=false,sourceText='',scriptAssets=[],selectionError='';
+        let current=null,loading=false,reading=false,sourceText='',selectionError='';
         const admitted=new Map(),submitting=new Set();
         async function cancel(id,kind){
             if(!admitted.delete(id))return;
@@ -145,18 +147,15 @@ const CanvasSeries=(()=>{
         }
         function planEpisode(e,cfg){
             if(e.frame)return e.plan;
-            const segments=CanvasSeriesPlan.compile(e.source,q('pacing').value,cfg.video.videoDuration,cfg.range);
-            const named=scriptAssets;
+            const segments=CanvasSeriesPlan.pack(e.board,q('pacing').value,cfg.video.videoDuration,cfg.range);
             const missing=new Set(),pool=nodes.filter(n=>n.images?.some(m=>m.url&&mediaKindForItem(m)==='image'));
             for(const segment of segments){
                 const refs=new Set(cfg.strategy==='fresh'?[]:cfg.images),needs=[];
                 if(cfg.strategy!=='fresh'){
-                    for(const node of pool){
-                        if(node.label&&segment.text.includes(node.label))refs.add(node);
-                    }
-                    for(const name of named.filter(name=>segment.text.includes(name))){
-                        const match=pool.find(n=>n.id===cfg.bindings[name])||
-                            [...refs,...pool].find(n=>[n.label,n.visualMeta?.description,...(n.images||[]).map(m=>m.name)].some(value=>value?.includes(name)));
+                    for(const name of segment.assets){
+                        const aliases=[name,...Object.keys(e.board.aliases).filter(a=>e.board.aliases[a]===name)];
+                        const match=pool.find(n=>aliases.some(a=>n.id===cfg.bindings[a]))||
+                            [...refs,...pool].find(n=>[n.label,n.visualMeta?.description,...(n.images||[]).map(m=>m.name)].some(value=>aliases.some(alias=>value?.includes(alias))));
                         if(match)refs.add(match);else{needs.push(name);missing.add(name);}
                     }
                 }
@@ -164,45 +163,115 @@ const CanvasSeries=(()=>{
             }
             return {segments,missing:[...missing],strategy:cfg.strategy};
         }
+        let writing=null,textQuote=null,textEstimated=0;
+        const directorRules='你是分镜导演。完整阅读本集剧本与视觉设定，按戏剧节拍、视点和反应组织镜头。允许一句对白跨镜、两句同镜。自然估计每镜秒数，不按标点切镜或等分时长。输出纯 JSON：{assets:[{name,type:"character|scene|prop",aliases:[]}],shots:[{scene,framing,subject,action,dialogue,lighting,seconds,assets:[]}]}. dialogue 包含说话人或旁白及原词；时间天气归 lighting，禁止作为实体；合并同一人物简称。shots.assets 只列本镜需要的规范实体名称。';
+        function directorContext(){
+            const setting=CanvasVisualStory.settings();
+            const ids=[...q('refs').querySelectorAll('input:checked')].map(el=>el.value);
+            return {setting,references:nodes.filter(n=>ids.includes(n.id)).map(n=>({id:n.id,name:n.label,
+                description:n.visualMeta?.description||n.images?.[0]?.visualMeta?.description,setting:n.visualSetting?n.text:undefined}))};
+        }
+        async function writeBoards(group){
+            if(!valid()||working||writing||!group.length||group.some(e=>e.frame))return;
+            const controller=new AbortController();writing=controller;const previous=textQuote;textQuote=null;invoice=null;display();
+            try{
+                const model=director.model(),context=directorContext();
+                async function textPrice(){
+                    const response=await request('/api/canvases/'+encodeURIComponent(origin.id)+'/generation-preview',post({kind:'llm',request:{model:model.model,provider_id:model.providerId}}));
+                    const quote=response.credit_estimate,unit=Number(quote?.credits);
+                    if(quote?.status!=='estimated'||!Number.isFinite(unit)||unit<0)throw Error('文本任务报价不可用');
+                    return unit;
+                }
+                const unit=await textPrice();
+                if(!valid()||controller.signal.aborted)return;
+                const total=unit*group.length;
+                if(!previous||previous.total!==total||previous.model!==JSON.stringify(model)||previous.group.length!==group.length||group.some((e,i)=>e!==previous.group[i])){
+                    textQuote={group,total,model:JSON.stringify(model),name:model.model};q('notice').textContent='所选 '+group.length+' 集，每集独立调用一次助手模型';return;
+                }
+                for(const e of group){
+                    if(e!==group[0]&&await textPrice()!==unit)throw Error('文本模型单价已变化，请重新确认剩余集数');
+                    if(!valid()||controller.signal.aborted)break;
+                    q('notice').textContent='正在创作 '+e.title;
+                    const board=await director.write({...model,systemPrompt:directorRules,message:JSON.stringify({episode:e.title,script:e.source,...context})},controller.signal,()=>valid()&&!controller.signal.aborted);
+                    e.board=board;e.confirmed=false;textEstimated+=unit;
+                    director.save(e);
+                }
+                q('notice').textContent=controller.signal.aborted?'分镜创作已停止':'分镜稿已生成，请展开审阅并确认。';
+            }catch(error){if(!disposed)q('notice').textContent=controller.signal.aborted?'分镜创作已停止':errorText(error);}
+            finally{writing=null;if(!disposed){display();if(!textQuote&&chosen().every(e=>e.confirmed))void price();}}
+        }
+        function button(label,action){
+            const el=document.createElement('button');el.type='button';el.textContent=label;el.disabled=Boolean(writing)||working;el.onclick=action;return el;
+        }
+        function review(e,box){
+            const source=document.createElement('details'),summary=document.createElement('summary'),original=document.createElement('p');
+            summary.textContent='原文 · '+(CanvasSeriesPlan.sceneSummary(e.source)||e.title);original.textContent=e.source;source.append(summary,original);box.append(source);
+            if(!e.board)return;
+            const assets=document.createElement('p');assets.textContent='参考资产：'+(e.board.assets.join('、')||'无');box.append(assets);
+            e.board.shots.forEach((shot,i)=>{
+                const line=document.createElement('p');line.textContent=(i+1)+' · '+shot.seconds+'s · '+CanvasSeriesPlan.description(shot);box.append(line);
+                if(!e.frame)box.append(button('修改第 '+(i+1)+' 镜',()=>{
+                    const field=document.createElement('textarea'),duration=document.createElement('input');
+                    field.value=CanvasSeriesPlan.description(shot);field.setAttribute('aria-label','镜头内容');duration.type='number';duration.step='any';duration.value=shot.seconds;duration.setAttribute('aria-label','镜头秒数');
+                    const refs=document.createElement('input');refs.value=shot.assets.join('、');refs.setAttribute('aria-label','本镜参考资产');
+                    line.replaceChildren(field,duration,refs,button('保存本镜',()=>{
+                        if(!field.value.trim()||!(Number(duration.value)>0))return;
+                        shot.raw=field.value.trim();const seconds=Number(duration.value);
+                        if(shot.group!==undefined){
+                            const group=e.board.shots.filter(s=>s.group===shot.group);
+                            for(const s of group)s.groupSeconds=Number((s.groupSeconds+seconds-shot.seconds).toFixed(2));
+                        }
+                        shot.seconds=seconds;shot.assets=refs.value.split(/[、，,]/);
+                        e.board=CanvasSeriesPlan.normalize(e.board.shots,e.board.entities);e.confirmed=false;director.save(e);void price();
+                    }));field.focus();
+                }));
+            });
+            if(!e.frame)box.append(button('重写本集分镜',()=>writeBoards([e])));
+        }
         function display(){
             const list=q('episodes'),opened=new Set(Array.from(list.querySelectorAll('details[open]'),d=>Number(d.dataset.index)));
             list.replaceChildren();
             episodes.forEach((e,i)=>{
                 const box=document.createElement('details'),head=document.createElement('summary'),cb=document.createElement('input');
-                box.dataset.index=i;box.open=opened.has(i);cb.type='checkbox';cb.checked=e.checked&&!e.finished;cb.disabled=working||!!e.finished;
+                box.dataset.index=i;box.open=opened.has(i);cb.type='checkbox';cb.checked=e.checked&&!e.finished;cb.disabled=Boolean(writing)||working||!!e.finished;
                 cb.setAttribute('aria-label','选择 '+e.title);cb.onclick=ev=>ev.stopPropagation();cb.onchange=()=>{selectionError='';q('selection').value='';e.checked=cb.checked;void price();};
                 const planned=invoice?.plans.get(e)??e.plan;
-                const shotSummary=planned?planned.segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+planned.segments.length+' 段':e.shots.length+' 镜';
-                head.append(q('arrow').content.cloneNode(true),cb,document.createTextNode(e.title+' · '+shotSummary+' · '+(e.phase||'排队中')));box.append(head);
+                const shotSummary=planned?planned.segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+planned.segments.length+' 段':e.board?e.board.shots.reduce((n,s)=>n+s.count,0)+' 镜':'待生成分镜';
+                head.append(q('arrow').content.cloneNode(true),cb,document.createTextNode(e.title+' · '+shotSummary+' · '+(e.phase||(e.confirmed?'已就绪':e.board?'待确认':'已导入'))));box.append(head);
                 if(e.frame){const view=document.createElement('button');view.textContent='定位分镜框';view.onclick=()=>fitAllNodesViewport([e.frame],80);box.append(view);}
                 if(e.frame?.seriesResult){
                     const result=document.createElement('button');result.textContent='查看成片';
                     result.onclick=()=>{const node=nodes.find(n=>n.id===e.frame.seriesResult);if(node)fitAllNodesViewport([node],80);};box.append(result);
                 }
                 const details=planned?.segments.map(s=>s.duration+'s · '+s.count+' 镜'+(s.adjustment?'（'+s.adjustment+'）':'')+'\n'+s.text+(s.needs.length?'\n'+(planned.strategy==='existing'?'待补充参考图':'补全参考图')+'：'+s.needs.join('、'):'')).join('\n');
-                const info=document.createElement('p');info.textContent=(e.errors||[]).join('\n')||details||e.shots.map((s,j)=>(j+1)+'. '+s).join('\n');box.append(info);list.append(box);
+                const info=document.createElement('p');info.textContent=(e.errors||[]).join('\n')||details||'';if(info.textContent)box.append(info);review(e,box);list.append(box);
             });
             q('series-count').textContent='已解析 '+episodes.length+' 集 · 已选 '+chosen().length+' 集';
             const locked=episodes.some(e=>e.frame);q('locked-note').hidden=!locked;
-            for(const e of root.querySelectorAll('.series-fields input,.series-fields select,[data-refs] input'))e.disabled=working||locked;
-            q('selection').disabled=working;q('apply-parts').disabled=working||locked;q('parts').disabled=working||locked;
-            for(const control of root.querySelectorAll('.series-strategy input'))control.disabled=working||locked;
-            q('file').disabled=working;
-            for(const b of q('picks').children)b.disabled=working;
+            for(const e of root.querySelectorAll('.series-fields input,.series-fields select,[data-refs] input'))e.disabled=Boolean(writing)||working||locked;
+            q('selection').disabled=Boolean(writing)||working;q('apply-parts').disabled=Boolean(writing)||working||locked;q('parts').disabled=Boolean(writing)||working||locked;
+            for(const control of root.querySelectorAll('.series-strategy input'))control.disabled=Boolean(writing)||working||locked;
+            q('write-board').disabled=Boolean(writing)||working||reading||(!textQuote&&!chosen().some(e=>!e.board));
+            q('write-board').textContent=textQuote?'确认生成分镜稿 · '+textQuote.total+' 积分':'生成分镜稿';
+            q('confirm-board').hidden=!chosen().some(e=>e.board&&!e.confirmed);
+            q('confirm-board').disabled=Boolean(writing)||working||chosen().some(e=>!e.board);
+            q('text-cost').textContent=textQuote?'分镜文本 · '+textQuote.name+' · '+textQuote.total+' 积分':'本次已生成分镜 · 文本预估 '+textEstimated+' 积分';
+            q('file').disabled=working||Boolean(writing);
+            for(const b of q('picks').children)b.disabled=Boolean(writing)||working;
 
-            q('outline').disabled=q('launch').disabled=reading||working||!invoice||!chosen().length||invoice.total>invoice.balance;
+            q('outline').disabled=q('launch').disabled=reading||Boolean(writing)||working||!invoice||!chosen().length||invoice.total>invoice.balance;
             if(invoice?.unresolved)q('launch').disabled=true;
             q('launch').textContent='启动狂暴出片'+(invoice?' · '+invoice.total+' 积分':'');
-            q('stop').hidden=!working;q('stop').disabled=halted;
+            q('stop').hidden=!working&&!writing;q('stop').disabled=!writing&&halted;
         }
         async function request(url,init){const r=url.endsWith('/generation-preview')?await fetch(url,init):await MemberCanvasEdit.send(url,init);if(!r.ok)throw Error(errorText(await r.text(),r.status));return r.json();}
         const post=body=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         async function price(){
-            const ticket=++revision;invoice=null;display();
-            const group=chosen(),count=group.reduce((sum,e)=>sum+e.shots.length,0);
-            q('bill').textContent='已选 '+group.length+' 集 · 预估 '+count+' 镜';
+            const ticket=++revision;invoice=null;textQuote=null;display();
+            const group=chosen(),count=group.length;
+            q('bill').textContent='已选 '+group.length+' 集 · 媒体待报价';
             if(selectionError){q('notice').textContent=selectionError;return;}
-            if(!catalog)return;
+            if(!catalog||writing||group.some(e=>!e.confirmed))return;
             if(!count){if(model('video')){try{config();}catch(error){q('notice').textContent=errorText(error);}}return;}
             try{
                 const cfg=config(),plans=new Map(group.map(e=>[e,planEpisode(e,cfg)]));
@@ -243,7 +312,7 @@ const CanvasSeries=(()=>{
                 const total=imageCount*image+segments.reduce((sum,s)=>sum+video.get(s.duration),0);
                 const unresolved=cfg.strategy==='existing'&&segments.some(s=>s.needs.length||!s.refs.length);
                 invoice={cfg,plans,image,video,total,balance,unresolved};
-                q('bill').textContent='已选 '+group.length+' 集 · '+segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+segments.length+' 段 · 补图 '+supplement+' 张 · 预计 '+total+' 积分 · 可用 '+balance+' 积分';
+                q('bill').textContent='已选 '+group.length+' 集 · '+segments.reduce((sum,s)=>sum+s.count,0)+' 镜 / '+segments.length+' 段 · 补图 '+supplement+' 张 · 生图 '+(image*imageCount)+' + 视频 '+(total-image*imageCount)+' = '+total+' 积分 · 可用 '+balance+' 积分';
                 if(!halted)q('notice').textContent=balance<total?'余额不足':unresolved?'待补充参考图，可先拆镜查看明细':segments.filter(s=>s.adjustment).map(s=>s.adjustment).filter((v,i,a)=>a.indexOf(v)===i).join('、');
             }catch(e){if(ticket===revision)q('notice').textContent=errorText(e);}
             if(ticket===revision)display();
@@ -390,12 +459,12 @@ const CanvasSeries=(()=>{
             await Promise.all([...admitted].map(([id,kind])=>cancel(id,kind)));
         }
         async function file(f){
-            if(!f||working)return;
+            if(!f||working||writing)return;
             if(!/\.(md|txt)$/i.test(f.name)){q('notice').textContent='狂暴出片仅支持 .md 和 .txt 文件';return;}
             const seq=++fileSeq;reading=true;invoice=null;++revision;display();
             try{const source=decode(await f.arrayBuffer()),parsed=parse(source);if(seq!==fileSeq||disposed)return;
                 if(!parsed.length)throw Error('文件中没有可拆分的正文');if(working)return;
-                sourceText=source;scriptAssets=CanvasSeriesPlan.assets(source);selectionError='';q('selection').value='';q('divide').hidden=CanvasSeriesPlan.chapter.test(source);episodes=parsed.map(e=>({...e,checked:true}));q('summary').textContent='';q('notice').textContent='';await price();
+                sourceText=source;textEstimated=0;selectionError='';q('selection').value='';q('divide').hidden=CanvasSeriesPlan.chapter.test(source);episodes=parsed.map(e=>Object.assign(e,director.restore(e)));q('summary').textContent='';q('notice').textContent='';await price();
             }catch(e){q('notice').textContent=errorText(e);}finally{if(seq===fileSeq){reading=false;display();}}
         }
         q('file').onchange=e=>{void file(e.target.files[0]);e.target.value='';};
@@ -409,12 +478,14 @@ const CanvasSeries=(()=>{
         };
         q('apply-parts').onclick=()=>{
             if(working||episodes.some(e=>e.frame))return;
-            try{episodes=CanvasSeriesPlan.divide(sourceText,Number(q('parts').value)).map((part,i)=>({source:part,title:'第 '+(i+1)+' 集',shots:shots(part),checked:true}));
+            try{episodes=CanvasSeriesPlan.divide(sourceText,Number(q('parts').value)).map((part,i)=>episode('第 '+(i+1)+' 集',part));
                 selectionError='';q('selection').value='';void price();
             }catch(error){selectionError=errorText(error);void price();}
         };
         q('picks').onclick=e=>{const limit=e.target.dataset.limit;if(!limit||working)return;selectionError='';q('selection').value='';episodes.forEach((ep,i)=>ep.checked=!ep.finished&&(limit==='all'||i<Number(limit)));void price();};
-        q('outline').onclick=()=>run(false);q('launch').onclick=()=>run(true);q('stop').onclick=stop;
+        q('write-board').onclick=()=>writeBoards(textQuote?.group||chosen().filter(e=>!e.board));
+        q('confirm-board').onclick=()=>{for(const e of chosen()){e.confirmed=true;director.save(e);}q('notice').textContent='';void price();};
+        q('outline').onclick=()=>run(false);q('launch').onclick=()=>run(true);q('stop').onclick=()=>writing?writing.abort():stop();
         function filterRefs(){
             const term=q('ref-search').value.trim().replace(/^@/,'').toLowerCase();
             for(const label of q('refs').children)label.hidden=!label.textContent.toLowerCase().includes(term);
@@ -441,7 +512,7 @@ const CanvasSeries=(()=>{
             }catch(error){catalog=null;q('notice').textContent=errorText(error);}
             finally{loading=false;display();}
         }
-        return {open,running:()=>working,dispose(){void stop();disposed=true;++revision;}};
+        return {open,running:()=>working||Boolean(writing),dispose(){writing?.abort();void stop();disposed=true;++revision;}};
     }
     return {parse,decode,mount};
 })();

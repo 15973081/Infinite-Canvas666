@@ -208,6 +208,28 @@ class CanvasAgentObservation(BaseModel):
     output: str = Field(max_length=16000)
 
 
+class DirectorAsset(BaseModel):
+    name: str = Field(min_length=1)
+    type: Literal['character', 'scene', 'prop']
+    aliases: list[str] = Field(default_factory=list)
+
+
+class DirectorShot(BaseModel):
+    scene: str = Field(min_length=1)
+    framing: str = Field(min_length=1)
+    subject: str = Field(min_length=1)
+    action: str = Field(min_length=1)
+    dialogue: str = ''
+    lighting: str = ''
+    seconds: float = Field(gt=0, allow_inf_nan=False)
+    assets: list[str]
+
+
+class DirectorStoryboard(BaseModel):
+    assets: list[DirectorAsset]
+    shots: list[DirectorShot] = Field(min_length=1)
+
+
 class CanvasLLMRequest(BaseModel):
     message: str = Field(min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
     system_prompt: str = ""
@@ -217,6 +239,7 @@ class CanvasLLMRequest(BaseModel):
     images: List[str] = []   # 可以是 /output/*.png、/assets/*.png 本地路径 或 http(s) URL 或 data URL
     videos: List[str] = []   # 可以是 /output/*.mp4、/assets/*.mp4 本地路径 或 http(s) URL 或 data URL
     agent_plan: bool = False
+    storyboard_draft: bool = False
     visual_story: bool = False
     completed_summary: str | None = Field(default=None, min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
     agent_rounds: list[list[CanvasAgentObservation]] = Field(default_factory=list, max_length=8)
@@ -225,6 +248,8 @@ class CanvasLLMRequest(BaseModel):
 
     @model_validator(mode='after')
     def sampling_requires_video(self):
+        if self.storyboard_draft and (not self.agent_plan or self.visual_story or self.completed_summary is not None):
+            raise ValueError("分镜稿需要独立的助手任务")
         if self.visual_story and (not self.agent_plan or self.completed_summary is not None):
             raise ValueError('视觉拆镜需要单独的 Agent 规划任务')
         if self.completed_summary is not None and (not self.agent_plan or not self.completed_summary.strip()):
@@ -253,6 +278,7 @@ class CanvasLLMTaskRequest(BaseModel):
     images: List[str] = Field(default_factory=list, max_length=8)
     videos: List[str] = Field(default_factory=list, max_length=3)
     agent_plan: bool = False
+    storyboard_draft: bool = False
     visual_story: bool = False
     completed_summary: str | None = Field(default=None, min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
     agent_rounds: list[list[CanvasAgentObservation]] = Field(default_factory=list, max_length=8)
@@ -261,6 +287,8 @@ class CanvasLLMTaskRequest(BaseModel):
 
     @model_validator(mode='after')
     def sampling_requires_video(self):
+        if self.storyboard_draft and (not self.agent_plan or self.visual_story or self.completed_summary is not None):
+            raise ValueError("分镜稿需要独立的助手任务")
         if self.visual_story and (not self.agent_plan or self.completed_summary is not None):
             raise ValueError('视觉拆镜需要单独的 Agent 规划任务')
         if self.completed_summary is not None and (not self.agent_plan or not self.completed_summary.strip()):
