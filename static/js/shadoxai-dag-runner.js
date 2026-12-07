@@ -143,7 +143,7 @@ const CanvasDagRunner=(()=>{
         CanvasAgentTools.restoreDeclaredEdges(owner,[...waiting]);
         for(const node of waiting)requireSlots(node,estimate.internal);
         const running=new Map(),failed=new Set();active.add(owner);
-        function state(n,value,message=''){n.agentState=value;n.agentError=message;refreshSmartNodes([n.id]);scheduleSave();changed();}
+        function state(n,value,message=''){n.agentState=value;n.agentError=message;refreshSmartNodes([n.id]);if(valid()&&value!=='running')AgentCanvasMotion.state(n,value);scheduleSave();changed();}
         let admission=Promise.resolve();
         const editGuard=canvasTaskWriteGuard(owner,estimate.frame);
         const dependencies=new Map(items.map(n=>[n,edges.filter(e=>e.to===n.id).map(e=>all.find(p=>p.id===e.from)).filter(p=>p?.generationKind)]));
@@ -188,6 +188,7 @@ const CanvasDagRunner=(()=>{
             if(!valid()||!editGuard.valid())return;
             const receipt=await ShadoxAIBatchExecution.submit(snap);
             if(!receipt.accepted.length)throw Object.assign(Error(receipt.failed[0]?.message||'提交失败'),{mediaFailure:receipt.failed[0]?.mediaFailure});
+            if(valid()&&editGuard.valid())AgentCanvasMotion.state(n,'running');
             return {entry,receipt};
         }
         async function execute(n){
@@ -242,6 +243,8 @@ const CanvasDagRunner=(()=>{
                 await Promise.race(running.values());
             }
             if(valid())for(const n of waiting)state(n,'waiting_upstream');
+        }catch(error){
+            clearAllAgentCanvasAnimations();throw error;
         }finally{await Promise.all(running.values());active.delete(owner);}
     }
     return {quote,run,graph,progress,busy:owner=>active.has(owner)};

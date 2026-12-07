@@ -1784,6 +1784,7 @@ function shellPoint(event){
 }
 
 function renderConnections(nodeIds=null,topology){
+    window.AgentMotionRefresh?.();
     return withSmartComputation(() => renderSmartConnectionPaths(nodeIds,topology),topology);
 }
 
@@ -2306,7 +2307,7 @@ function smartAffectedNodeIds(ids){
     return affected;
 }
 
-function refreshSmartNodes(...args){const result=smartWorkspaceView.refreshNodes(...args);void window.ShadoxAITextGeneration?.sync();return result;}
+function refreshSmartNodes(...args){const result=smartWorkspaceView.refreshNodes(...args);window.AgentMotionRefresh?.();void window.ShadoxAITextGeneration?.sync();return result;}
 
 function measureSmartNodeImages(root=world){
     root.querySelectorAll('.image-node img,.image-node video').forEach(imgEl => {

@@ -501,6 +501,7 @@ const CanvasAgentTools=(()=>{
             refreshSmartNodes([...dirty]);
         }
         if(moves.length)render();
+        if(created.length||edges.length)AgentCanvasMotion.built(created,edges.filter(e=>sources.has(e.source_id)&&objects.has(e.target_id)).map(e=>({from:sources.get(e.source_id).id,to:objects.get(e.target_id).id})));
         const mapIds=ids=>ids.map(id=>objects.get(id).id);
         owner.agentRange=selection?{roots:mapIds(selection.root_node_ids),targets:mapIds(selection.target_node_ids)}:null;
         owner.agentObservations={queries,deleted:[...removed],disconnected:detached.map(e=>({source_id:e.from,target_id:e.to})),moves:moves.map(a=>({node_id:objects.get(a.node_id).id,position:[a.x,a.y]})),nodes:created.map((n,i)=>({node_id:n.id,temp_id:creates[i].temp_id,position:[n.x,n.y]})),edges:calls.filter(c=>c.tool==='connect_nodes').map(({args:e})=>edgeResults.get(e)||{edge_id:sources.get(e.source_id).id+'->'+objects.get(e.target_id).id,status:'connected'}),updates:updates.map(a=>({node_id:objects.get(a.node_id).id,updated_fields:Object.keys(a).filter(k=>k!=='node_id')})),results:inspections.map(id=>describe(sources.get(id)))};

@@ -5,6 +5,7 @@ const CanvasAgentContext=(()=>{
     function bindCanvas(){
         const id=typeof canvas==='undefined'?null:canvas?.id,workspace=window.CanvasSession?.context?.workspace?.id;
         if(id!==binding.boundCanvasId||workspace!==binding.workspace_id){
+            window.clearAllAgentCanvasAnimations?.();
             Object.assign(binding,{boundCanvasId:id,workspace_id:workspace,conversation_id:null,run_id:null});
             binding.canvasBindingRevision++;
         }
@@ -21,6 +22,7 @@ const CanvasAgentContext=(()=>{
             (event.workspace_id!=null&&event.workspace_id!==token.workspace_id)||[event.canvas_id,event.canvas_binding?.canvas_id].some(id=>id!=null&&id!==token.canvas_id);
         const stale=token!==activeToken||token.run_id!==binding.run_id||token.conversation_id!==binding.conversation_id||
             (event.run_id!=null&&event.run_id!==token.run_id)||(event.conversation_id!=null&&event.conversation_id!==token.conversation_id);
+        if(mismatched&&token===activeToken)window.clearAllAgentCanvasAnimations?.();
         if(mismatched||stale){binding.lastDiscard={reason:mismatched?'canvas_mismatch':'run_mismatch',canvas_id:event.canvas_id??token.canvas_id,run_id:token.run_id};return false;}
         return true;
     }

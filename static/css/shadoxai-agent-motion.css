@@ -1,0 +1,29 @@
+.agent-motion-overlay,.agent-ghost {pointer-events:none;position:absolute;box-sizing:border-box;border-radius:inherit;overflow:hidden}
+.agent-motion-overlay {inset:0;z-index:3}
+.agent-motion-badge {position:absolute;right:6px;top:6px;padding:3px 7px;border-radius:6px;background:#16161aec;color:#dddde2;font:11px/1.4 system-ui}
+.node-agent-reading .agent-motion-overlay::before,.node-agent-delivered .agent-motion-overlay::before {content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid #ffffff3d;animation:agent-pulse 1s ease-in-out infinite alternate}
+.agent-ghost {display:grid;place-items:center;border:1px dashed #ffffff24;border-radius:10px;background:#121215;color:#9999a0;font:12px system-ui}
+.agent-ghost::before,.node-agent-generating .agent-motion-overlay::before {content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 20%,#9dabb21c,transparent 80%);animation:agent-sweep 1.65s linear infinite}
+.node-agent-generating .agent-motion-overlay {border:1px solid #c4dce149}
+.node-agent-generating .agent-motion-overlay::after {content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,#d0ebef,transparent);animation:agent-sweep 1.65s linear infinite}
+.node-agent-enter {animation:agent-arrive 240ms cubic-bezier(.22,1,.36,1)}
+.edge-agent-drawing {stroke-dasharray:var(--agent-path-length);animation:agent-wire 300ms ease-out}
+.edge-agent-flowing {stroke-dasharray:7 9;animation:agent-flow .9s linear infinite}
+.node-agent-delivered .node-body :is(img,video) {animation:agent-reveal 350ms ease-out}
+.node-agent-delivered .agent-motion-overlay::before {border-color:#34d39952;box-shadow:inset 0 0 10px #34d39929;animation:agent-confirm 500ms ease-out}
+.node-agent-failed .agent-motion-overlay {border:1px solid #ba555965}
+.node-agent-failed {animation:agent-shake 260ms ease-out}
+.node-agent-delivered .agent-motion-overlay::after {content:"";position:absolute;inset:0;backdrop-filter:blur(6px);animation:agent-confirm 350ms ease-out both}
+@keyframes agent-arrive {from{transform:scale(.95) translateY(6px);opacity:0}to{transform:none;opacity:1}}
+@keyframes agent-wire {from{stroke-dashoffset:var(--agent-path-length)}to{stroke-dashoffset:0}}
+@keyframes agent-flow {to{stroke-dashoffset:-32}}
+@keyframes agent-sweep {from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes agent-pulse {from{opacity:.45}to{opacity:1}}
+@keyframes agent-confirm {from{opacity:1}to{opacity:0}}
+@keyframes agent-reveal {from{opacity:.4}to{opacity:1}}
+@keyframes agent-shake {25%,75%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+@media(prefers-reduced-motion:reduce){
+ .agent-ghost::before,.node-agent-generating .agent-motion-overlay::before,.node-agent-generating .agent-motion-overlay::after,.node-agent-reading .agent-motion-overlay::before,.node-agent-delivered .agent-motion-overlay::before,.node-agent-enter,.node-agent-failed,.edge-agent-drawing,.edge-agent-flowing,.node-agent-delivered .node-body :is(img,video){animation:none}
+ .node-agent-delivered .agent-motion-overlay::after {display:none}
+ .edge-agent-flowing {stroke-dasharray:none;opacity:.85}
+}

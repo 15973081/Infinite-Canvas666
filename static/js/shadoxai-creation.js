@@ -133,6 +133,7 @@ function openShadoxAIAssistant(){
     let series,disposeSelects,leaseObserver,active=null,requestSeq=0;
     let overlay,overlayDraft;const clearOverlay=()=>{overlay?.remove();overlay=null;overlayDraft=null;};
     const close=()=>{
+        clearAllAgentCanvasAnimations();
         if(active){CanvasAgentContext.endRun(active.binding);clearInterval(active.timer);active=null;++requestSeq;}
         series?.dispose();pickerListeners.abort();
         if(panel.dataset.picking)composer.style.visibility=panel.dataset.previousComposerVisibility||'';clearOverlay();leaseObserver?.disconnect();disposeSelects?.();panel.remove();
@@ -184,6 +185,7 @@ function openShadoxAIAssistant(){
     function phase(label){if(active)active.el.querySelector('[data-run-phase]').textContent=label;}
     function finish(r,label,state,reason){
         if(!r||active!==r)return;
+        if(state==='error')clearAllAgentCanvasAnimations();else AgentCanvasMotion.endReads();
         clearInterval(r.timer);
         const elapsed=((performance.now()-r.start)/1000).toFixed(1)+'s';
         if(CanvasAgentContext.accepts(r.binding)&&owner&&nodes.includes(owner)&&canvas===origin&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch){
@@ -194,6 +196,7 @@ function openShadoxAIAssistant(){
         CanvasAgentContext.endRun(r.binding);active=null;busy=false;field.readOnly=false;mode.disabled=false;draw();syncSend();
     }
     function stop(){
+        clearAllAgentCanvasAnimations();
         const r=active;if(!r)return;
         ++requestSeq;r.controller.abort();paused=true;
         if(owner?.agentDraft&&['PLANNING','OBSERVED','RUNNING'].includes(owner.agentDraft.state))owner.agentDraft.state='CANCELLED';
@@ -201,6 +204,7 @@ function openShadoxAIAssistant(){
     }
     async function showTools(calls,r){
         if(!r||active!==r)return;
+        AgentCanvasMotion.read(calls.filter(c=>Object.hasOwn(CanvasAgentContext.readers,c.tool)).flatMap(c=>[c.args.node_id,...(c.args.node_ids||[])]));
         r.tools=calls.filter(c=>c.tool!=='answer_user');
         phase(r.tools.length?'正在调用工具：'+[...new Set(r.tools.map(c=>CanvasAgentTrace.labels[c.tool]||c.tool))].join('、')+'…':'正在生成回复…');
         draw();
@@ -525,6 +529,7 @@ function openShadoxAIAssistant(){
     const editBar=document.querySelector('[data-canvas-action="edit"]')?.closest('[data-state]');
     if(editBar){leaseObserver=new MutationObserver(()=>{if(!busy)showPreview();});leaseObserver.observe(editBar,{attributes:true,attributeFilter:['data-state']});}
     preview.querySelector('[data-agent-cancel]').onclick=()=>{
+        clearAllAgentCanvasAnimations();
         if(!canWrite()||!['PLANNING','WAITING_APPROVAL'].includes(owner.agentDraft?.state))return;
         if(active){stop();return;}
         owner.agentDraft.state='CANCELLED';(owner.agentDraft.events||=[]).push({state:'CANCELLED',at:Date.now()});delete owner.agentDraft.baseline;scheduleSave();showPreview();
@@ -576,6 +581,7 @@ function openShadoxAIAssistant(){
         draft.calls=calls;
         CanvasAgentTools.apply(owner,calls,CanvasAgentContext.references(owner),true);
         draft.node_update_confirmation=CanvasAgentTools.confirmation(draft,calls);
+        AgentCanvasMotion.plan(CanvasAgentTools.previewNodes(owner,calls));
         draft.state='WAITING_APPROVAL';draft.baseline=CanvasAgentContext.baseline(owner);
     }
     function visualChoices(){
@@ -778,6 +784,7 @@ function openShadoxAIAssistant(){
             }
         }
         draft.media_delivery_status='not_dispatched';draft.sidebar_summary_status='pending';draft.node_update_confirmation=CanvasAgentTools.confirmation(draft,calls);draft.calls=calls;draft.log=steps.map(step=>({task_id:step.task_id,tool:step.task_type,status:'WAITING_APPROVAL'}));
+        AgentCanvasMotion.plan(CanvasAgentTools.previewNodes(owner,calls));
         draft.state='WAITING_APPROVAL';(draft.events||=[]).push({state:'WAITING_APPROVAL',at:Date.now()});
 
     }
@@ -1271,9 +1278,10 @@ function openShadoxAIAssistant(){
         if(!field.value.trim())field.value='根据已交付结果与失败原因重新评估目标：'+(owner.agentDraft?.goal||'')+'。保留成功节点，仅规划剩余工作；目标已完成时返回工作流检查结果。';
         field.dispatchEvent(new Event('input'));send.click();
     };
-    pause.onclick=()=>{paused=true;cost.textContent='已暂停后续提交';};
+    pause.onclick=()=>{clearAllAgentCanvasAnimations();paused=true;cost.textContent='已暂停后续提交';};
     const cancel=card.querySelector('[data-run-cancel]');
     cancel.onclick=()=>{
+        clearAllAgentCanvasAnimations();
         if(!canWrite()||!owner.agentDraft)return;
         paused=true;quotation=null;owner.agentDraft.state='CANCELLED';run.disabled=true;
         scheduleSave();cost.textContent='已取消后续提交；已受理的任务继续交付';drawPlan();
@@ -1376,6 +1384,7 @@ function openShadoxAIAssistant(){
                 const confirmsStyle=/^(?:可以|确认|就按|就用|采用|定下来)/.test(input)&&/全片|画风|风格|基调|视觉设定/.test(priorReply);
                 const settingOnly=(confirmsStyle||/视觉设定|全片画风|全片风格|定妆照对应|素材对应关系/.test(input)&&!/建议|怎么选|比较|备选|可以吗|[？?]/.test(input))&&!breakdown;
                 const visualRequest=(scripts.length&&breakdown&&/拆|做成|分镜|盘点|定调|制作|先看|生成|编排/.test(input)||settingOnly)&&!isAssetVerificationRequest(input);
+                if(scope)AgentCanvasMotion.read(scope.reference);
                 const scopedImages=scope&&[...scope.reference,...scope.modify].some(id=>nodes.find(n=>n.id===id)?.images?.some(m=>mediaKindForItem(m)==='image'));
                 if(!repair)await analyzeImages(visualRequest&&!scopedImages?null:scope,model,r,valid);
                 if(visualRequest){

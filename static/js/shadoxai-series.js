@@ -296,7 +296,7 @@ const CanvasSeries=(()=>{
             e.frame=ShadoxAICanvasFrames.create(members.map(n=>n.id),{label:e.title,skipUndo:true,select:false,deferRender:true});
             if(!e.frame)throw Error('无法保存分集分镜框');
             e.memberIds=members.map(n=>n.id);e.frame.agentFrame=e.frame.id;members.forEach(n=>n.agentOwner=e.frame.id);
-            ShadoxAICanvasFrames.fitStoryboard(e.frame);e.phase='已拆镜';render();scheduleSave();
+            ShadoxAICanvasFrames.fitStoryboard(e.frame);e.phase='已拆镜';render();AgentCanvasMotion.built(members,canvas.connections.filter(edge=>e.memberIds.includes(edge.to)));scheduleSave();
         }
         async function finishEpisode(e,items){
             const clips=items.filter(n=>n.generationKind==='video').sort((a,b)=>a.agentRow-b.agentRow);
@@ -371,7 +371,7 @@ const CanvasSeries=(()=>{
         }
         async function stop(){
             if(!working||halted)return;
-            halted=true;for(const e of chosen())if(e!==current)e.phase='已停止 · 未派发';display();
+            clearAllAgentCanvasAnimations();halted=true;for(const e of chosen())if(e!==current)e.phase='已停止 · 未派发';display();
             if(current){
                 current.phase='已停止';current.finished=true;
                 if(current.frame&&valid()){
