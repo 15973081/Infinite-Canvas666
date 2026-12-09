@@ -51,7 +51,7 @@
         "base_url": "https://api.apimart.ai",
         "protocol": "apimart",
         "image_models": [],
-        "video_models": [],
+        "video_models": ["happywan", "happywan-prime"],
         "chat_models": []
       }
     },

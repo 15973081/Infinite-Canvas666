@@ -20,6 +20,8 @@ class GatewayVideoModel:
 
 # Sourced from the supplied APIMart generation docs, not MiniMax documentation.
 APIMART_VIDEO_MODELS = {
+    **{name: GatewayVideoModel(name, 2, ("1080P", "720P", "480P"), "1080P", 45)
+       for name in ("happywan", "happywan-prime")},
     "minimax-h3": GatewayVideoModel("MiniMax-H3", 4, ("2K", "768P"), "2K"),
     "minimax-h3-max": GatewayVideoModel("MiniMax-H3-Max", 5, ("768P", "480P", "1080P"), "768P", omit_watermark_at=("1080P",)),
 }
@@ -41,7 +43,61 @@ def build_apimart_video_request(provider, payload):
     rule = apimart_video_model(provider, payload.model)
     if rule is None:
         return None
+    if rule.model_id.startswith("happywan"):
+        return _build_happywan_request(payload, rule)
     return _build_h3_request(payload, rule)
+
+
+def _build_happywan_request(payload, rule):
+    def reject(message):
+        raise HTTPException(400, f"APIMart {rule.model_id}：{message}")
+
+    roles = [apimart_image_role(ref.role) for ref in payload.images]
+    if not (payload.prompt.strip() or roles or payload.videos or payload.audios):
+        reject("请提供提示词或参考素材。")
+    if any(not url.strip() for url in [*(ref.url for ref in payload.images), *payload.videos, *payload.audios]):
+        reject("素材地址不能为空。")
+    if len(roles) > 50 or len(payload.videos) > 10 or len(payload.audios) > 10:
+        reject("最多支持 50 张参考图、10 段视频和 10 段音频。")
+    if any(role not in {"first_frame", "last_frame", "reference_image"} for role in roles):
+        reject("图片角色无效。")
+    mode = payload.task_mode or "auto"
+    prompt = payload.prompt
+    if mode in {"extend_forward", "extend_backward"}:
+        prompt = ("向前延长：" if mode == "extend_forward" else "向后延长：") + prompt
+        mode = "extend"
+    if mode not in {"auto", "reference", "edit", "extend"}:
+        reject("视频任务类型无效。")
+    frames = "first_frame" in roles or "last_frame" in roles
+    if frames and (mode != "auto" or "reference_image" in roles or payload.videos or payload.audios
+                   or roles.count("first_frame") > 1 or roles.count("last_frame") > 1):
+        reject("首尾帧各限一张，且不能与参考素材或其他任务模式混用。")
+    if mode in {"edit", "extend"} and not payload.videos:
+        reject("编辑和延长需要原视频。")
+    if mode == "extend" and payload.audios:
+        reject("视频延长不支持参考音频。")
+    if mode == "reference" and not (roles or payload.videos or payload.audios):
+        reject("参考模式需要至少一份素材。")
+    if mode == "auto" and not frames and (roles or payload.audios) and not payload.videos:
+        mode = "reference"
+    resolution = (payload.resolution or rule.default_resolution).upper()
+    if resolution not in rule.resolutions:
+        reject("分辨率仅支持 480P、720P 或 1080P。")
+    duration = -1 if mode == "edit" else payload.duration
+    if duration != -1 and not rule.duration_min <= duration <= rule.duration_max:
+        reject("时长须为 2～45 秒或自动。")
+    aspect = payload.aspect_ratio or "adaptive"
+    if mode in {"edit", "extend"} or aspect == "keep_ratio" or "aspect_ratio" not in payload.model_fields_set:
+        aspect = "adaptive"
+    if aspect not in {"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}:
+        reject("不支持当前宽高比。")
+    body = {"model": rule.model_id, "prompt": prompt[:20000], "resolution": resolution,
+            "duration": duration, "aspect_ratio": aspect, "omni_reference_task_type": mode,
+            "watermark": payload.watermark, "return_last_frame": payload.return_last_frame,
+            "nsfw_check": payload.nsfw_check}
+    if "generate_audio" in payload.model_fields_set:
+        body["audio"] = payload.generate_audio
+    return body
 
 
 def _build_h3_request(payload, rule):

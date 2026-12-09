@@ -100,7 +100,7 @@ class CanvasVideoRequest(BaseModel):
     canvas_target: Optional[CanvasTaskTarget] = None
     canvas_id: str = Field(default="", max_length=96)
     client_task_id: str = Field(default="", max_length=96)
-    prompt: str = Field(min_length=1, max_length=VIDEO_PROMPT_MAX_LENGTH)
+    prompt: str = Field(default="", max_length=VIDEO_PROMPT_MAX_LENGTH)
     provider_id: str = "comfly"
     model: str = "veo3-fast"
     duration: int = 5
@@ -120,6 +120,15 @@ class CanvasVideoRequest(BaseModel):
     output_format: Optional[Literal['mp4', 'mov']] = None
     multimodal: bool = False
     trusted_asset: bool = False
+    nsfw_check: bool = False
+
+    @model_validator(mode="after")
+    def require_video_prompt(self):
+        if not self.prompt and not (self.model.strip().lower() in {"happywan", "happywan-prime"}
+                                    and (self.images or self.videos or self.audios)):
+            raise ValueError("请提供视频提示词")
+        return self
+
     task_mode: str = "auto"
     draft: bool = False
     draft_source_task_id: str = Field(default="", max_length=96)

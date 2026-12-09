@@ -469,12 +469,14 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                 invalid_images = []  # 每项为 (原始 URL, 失败原因)
                 video_payload = []
                 invalid_videos = []
-                for ref_url in payload.videos[:3]:
+                happywan = bool(apimart_model_body and "omni_reference_task_type" in apimart_model_body)
+                media_limit = 10 if happywan else 3
+                for ref_url in payload.videos[:media_limit]:
                     ref_url = str(ref_url or "").strip()
                     if not ref_url:
                         continue
                     normalized_video_url = await upload_video_for_apimart(client, provider, ref_url)
-                    if valid_apimart_video_image_input(normalized_video_url):
+                    if (normalized_video_url.startswith(("https://", "http://")) if happywan else valid_apimart_video_image_input(normalized_video_url)):
                         video_payload.append(normalized_video_url)
                     else:
                         reason = normalized_video_url[4:] if isinstance(normalized_video_url, str) and normalized_video_url.startswith("ERR:") else apimart_video_reference_error(ref_url)
@@ -490,13 +492,16 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                 if apimart_model == "veo3.1-lite" and payload.images:
                     raise HTTPException(status_code=400, detail="veo3.1-lite 不支持图片输入，请改用 veo3.1-fast 或 veo3.1-quality。")
                 image_limit = 0 if apimart_model == "veo3.1-lite" else (3 if is_veo31 else 9)
+                if happywan:
+                    image_limit = 50
                 for ref in payload.images[:image_limit]:
                     if not ref.url:
                         continue
                     role = apimart_image_role(ref.role) if apimart_model_body else str(ref.role or "").strip()
                     if not is_veo31 and role in {"first_frame", "last_frame", "reference_image"}:
-                        up_url = await upload_image_for_apimart(client, provider, ref.url)
-                        if valid_apimart_video_image_input(up_url):
+                        up_url = (ref.url if happywan and ref.url.startswith("data:image/") else
+                                  await upload_image_for_apimart(client, provider, ref.url))
+                        if (up_url.startswith(("http://", "https://", "data:image/")) if happywan else valid_apimart_video_image_input(up_url)):
                             image_with_roles.append({"url": up_url, "role": role})
                         else:
                             reason = up_url[4:] if isinstance(up_url, str) and up_url.startswith("ERR:") else "未知错误"
@@ -506,8 +511,9 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                     for ref in payload.images[:image_limit]:
                         if not ref.url:
                             continue
-                        up_url = await upload_image_for_apimart(client, provider, ref.url)
-                        if valid_apimart_video_image_input(up_url):
+                        up_url = (ref.url if happywan and ref.url.startswith("data:image/") else
+                                  await upload_image_for_apimart(client, provider, ref.url))
+                        if (up_url.startswith(("http://", "https://", "data:image/")) if happywan else valid_apimart_video_image_input(up_url)):
                             image_payload.append(up_url)
                         else:
                             reason = up_url[4:] if isinstance(up_url, str) and up_url.startswith("ERR:") else "未知错误"
@@ -556,12 +562,12 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                         body["video_urls"] = video_payload
                     audio_payload = []
                     invalid_audios = []
-                    for ref_url in (payload.audios or [])[:3]:
+                    for ref_url in (payload.audios or [])[:media_limit]:
                         ref_url = str(ref_url or "").strip()
                         if not ref_url:
                             continue
                         normalized_audio_url = await upload_audio_for_apimart(client, provider, ref_url)
-                        if valid_apimart_video_image_input(normalized_audio_url):
+                        if (normalized_audio_url.startswith(("https://", "http://")) if happywan else valid_apimart_video_image_input(normalized_audio_url)):
                             audio_payload.append(normalized_audio_url)
                         else:
                             reason = normalized_audio_url[4:] if isinstance(normalized_audio_url, str) and normalized_audio_url.startswith("ERR:") else "未知错误"

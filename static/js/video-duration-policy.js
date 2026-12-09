@@ -13,7 +13,7 @@
             const max=Math.min(configured?rule.duration_max:defaults.max,capability?.max??Infinity);
             return {min,max,allowed:rule.allowed_durations,configured:true,auto:false};
         }
-        if(capability)return {min:Math.max(capability.min,configured?rule.duration_min:capability.min),max:Math.min(capability.max,configured?rule.duration_max:capability.max),auto:false,configured};
+        if(capability)return {min:Math.max(capability.min,configured?rule.duration_min:capability.min),max:Math.min(capability.max,configured?rule.duration_max:capability.max),auto:!!capability.auto,configured};
         return configured ? {min:rule.duration_min,max:rule.duration_max,auto:false,configured:true} : {...defaults,configured:false};
     }
     function clamp(value,range){

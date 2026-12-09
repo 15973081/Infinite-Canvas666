@@ -1116,7 +1116,7 @@ function renderVideoAdvancedControl(includeFrameRoles=false){
     const capability=window.ApimartVideoPolicy?.capabilities((apiProviders || []).find(p=>p.id===settings.videoProvider),settings.videoModel);
     if(capability){
         const noWatermark=capability.omitWatermarkAt.includes(String(settings.videoResolution || '').toLowerCase());
-        options=options.filter(([key])=>key==='videoWatermark' && !noWatermark);
+        options=options.filter(([key])=>(key==='videoWatermark' && !noWatermark)||(key==='videoGenerateAudio' && capability.happywan));
     }
     const enabled=options.filter(([key])=>settings[key]).length + Number(!!settings.videoTrustedAsset);
     return `<details class="smart-control composer-advanced">

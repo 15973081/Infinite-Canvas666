@@ -48,11 +48,11 @@
             const range=smartVideoDurationRange(config),values=VideoDurationPolicy.choices(range,[-1,3,4,5,6,8,10,12,15,20,30,60]);
             add('aspectRatio',[['adaptive','Auto'],...['16:9','9:16','1:1','4:3','3:4','21:9',...(!capability&&!isSeedance25VideoModel(config.videoModel)?['9:21','keep_ratio']:[])].map(value=>[value,value==='keep_ratio'?'原图比例':value])]);
             fields.push({name:'duration',type:'stops',min:range.min,max:range.max,step:1,options:values.map(value=>({value:String(value),name:value===-1?'Auto':String(value)}))});
-            if(!capability)add('includeAudio',[['true','Audio On'],['false','Audio Off']]);
+            if(!capability||capability.happywan)add('includeAudio',[['true','Audio On'],['false','Audio Off']]);
             if(isSeedance25VideoModel(config.videoModel))add('outputFormat',[['mp4','MP4'],['mov','MOV']]);
             if(config.videoDraft&&draftSupported(config))disabledFieldNames.push('resolution');
             if(window.ShadoxAIVideoModes?.lockedAspect(config))disabledFieldNames.push('aspectRatio');
-            if(window.ShadoxAIVideoModes?.supported(config)&&isSeedance25VideoModel(config.videoModel)&&window.ShadoxAIVideoModes.selected(config)==='videoEdit')disabledFieldNames.push('duration');
+            if(window.ShadoxAIVideoModes?.supported(config)&&(capability?.happywan||isSeedance25VideoModel(config.videoModel))&&window.ShadoxAIVideoModes.selected(config)==='videoEdit')disabledFieldNames.push('duration');
             return {fields,disabledFieldNames,value:{resolution:config.videoDraft&&draftSupported(config)?'480p':config.videoResolution||'',aspectRatio:disabledFieldNames.includes('aspectRatio')?'adaptive':config.videoAspect||'16:9',duration:disabledFieldNames.includes('duration')?'-1':String(config.videoDuration??5),includeAudio:String(!!config.videoGenerateAudio),outputFormat:config.videoOutputFormat||'mp4'}};
         }
         add('aspectRatio',imageAspectOptions());
@@ -64,7 +64,7 @@
     }
     function apply(config,value){
         if(config.apiKind==='video'){
-            const next={...config,videoResolution:value.resolution,videoAspect:value.aspectRatio,videoDuration:Number(value.duration),videoGenerateAudio:!gateway(config)&&value.includeAudio==='true'};
+            const next={...config,videoResolution:value.resolution,videoAspect:value.aspectRatio,videoDuration:Number(value.duration),videoGenerateAudio:value.includeAudio==='true' && (!gateway(config)||!!gateway(config).happywan)};
             if(isSeedance25VideoModel(config.videoModel))next.videoOutputFormat=value.outputFormat;return next;
         }
         const next={...config,resolution:value.resolution,ratio:value.aspectRatio,quality:value.quality};
@@ -94,7 +94,7 @@
             const specs=resolutions(next),sizeKey=config.apiKind==='video'?'videoResolution':'resolution';if(!specs.includes(next[sizeKey]||''))next[sizeKey]=specs.includes(config.apiKind==='video'?'720p':'1k')?(config.apiKind==='video'?'720p':'1k'):specs[0];
             if(config.apiKind==='video')next.videoDuration=VideoDurationPolicy.clamp(next.videoDuration,smartVideoDurationRange(next));
             const capability=gateway(next);
-            const temp={...node,runSettings:next},parameters=data(temp,definitionsValue),fields=[{name:'prompt',type:'text',default:'',max:capability?7000:10000},...parameters.fields];
+            const temp={...node,runSettings:next},parameters=data(temp,definitionsValue),fields=[{name:'prompt',type:'text',default:'',max:capability?.happywan?20000:capability?7000:10000},...parameters.fields];
             if(config.apiKind==='image')fields.push(select('count',[1,2,3,4,5,6,7,8].map(value=>[value,value+'张'])));
             else if(ShadoxAIVideoModes.supported(next))fields.push({name:'referModel',type:'radio',default:'auto',options:ShadoxAIVideoModes.options(node,next,definitionsValue).map(option=>({name:option.label,label:option.label,value:option.value,disabled:option.disabled}))});
             if(config.apiKind==='video')for(const [name,key] of [['watermark','videoWatermark'],['enhancePrompt','videoEnhancePrompt'],['enableUpsample','videoEnableUpsample'],['cameraFixed','videoCameraFixed']]){
@@ -123,7 +123,8 @@
             for(const [name,key]of [['watermark','videoWatermark'],['enhancePrompt','videoEnhancePrompt'],['enableUpsample','videoEnableUpsample'],['cameraFixed','videoCameraFixed']])config[key]=value[name]==='true';
             const capability=gateway(config);
             if(capability){
-                config.videoGenerateAudio=config.videoEnhancePrompt=config.videoEnableUpsample=config.videoCameraFixed=false;
+                if(!capability.happywan)config.videoGenerateAudio=false;
+                config.videoEnhancePrompt=config.videoEnableUpsample=config.videoCameraFixed=false;
                 if(capability.omitWatermarkAt.includes(String(config.videoResolution||'').toLowerCase()))config.videoWatermark=false;
                 if(!['adaptive','16:9','9:16','1:1','4:3','3:4','21:9'].includes(config.videoAspect))config.videoAspect='16:9';
             }

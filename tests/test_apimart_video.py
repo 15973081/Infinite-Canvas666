@@ -176,3 +176,33 @@ def test_other_providers_never_inherit_apimart_rules(monkeypatch, transport, pro
 def test_apimart_protocol_and_real_hostname_select_gateway_rules(provider):
     assert apimart_video_model(provider, 'minimax-h3-max').duration_min == 5
     assert build_apimart_video_request(provider, CanvasVideoRequest(model='unregistered-video', prompt='test')) is None
+
+
+
+@pytest.mark.parametrize("model", ["happywan", "happywan-prime"])
+def test_happywan_reference_payload(transport, model):
+    post, _ = transport
+    with pytest.raises(Captured):
+        submit(model=model, duration=45, images=[{"url": "data:image/png;base64,AA=="}] * 50,
+               videos=["https://example.invalid/v.mp4"] * 10, audios=["https://example.invalid/a.mp3"] * 10,
+               task_mode="reference", generate_audio=False, return_last_frame=True)
+    body = post.call_args.kwargs["json"]
+    assert (len(body["image_with_roles"]), len(body["video_urls"]), len(body["audio_urls"])) == (50, 10, 10)
+    assert body["model"] == model and body["resolution"] == "1080P" and body["duration"] == 45
+    assert body["omni_reference_task_type"] == "reference" and body["audio"] is False and body["return_last_frame"]
+
+
+@pytest.mark.parametrize("mode,expected,duration", [("edit", "edit", -1), ("extend_backward", "extend", 5)])
+def test_happywan_source_video(transport, mode, expected, duration):
+    post, _ = transport
+    with pytest.raises(Captured):
+        submit(model="happywan", task_mode=mode, videos=["https://example.invalid/v.mp4"])
+    body = post.call_args.kwargs["json"]
+    assert (body["omni_reference_task_type"], body["aspect_ratio"], body["duration"]) == (expected, "adaptive", duration)
+
+
+
+def test_happywan_result_with_last_frame():
+    video = "https://example.invalid/output.mp4"
+    result = {"videos": [{"url": [video]}], "last_frame_url": "https://example.invalid/frame.jpg"}
+    assert video_output_urls({"data": {"status": "completed", "result": result}}) == [video]

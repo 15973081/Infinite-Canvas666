@@ -2556,7 +2556,7 @@ VIDEO_URL_KEYS = (
     "url", "video_url", "videoUrl", "mp4_url", "mp4Url",
     "output", "output_url", "outputUrl", "download_url", "downloadUrl",
     "video", "src", "uri", "preview_url", "previewUrl", "path",
-    "last_frame_url", "lastFrameUrl", "remixed_from_video_id",
+    "remixed_from_video_id",
 )
 VIDEO_CONTAINER_KEYS = (
     "videos", "video", "outputs", "output", "data", "result", "results",

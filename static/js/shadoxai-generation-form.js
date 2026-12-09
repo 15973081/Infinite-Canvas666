@@ -33,7 +33,7 @@
         function repairModelSelection(){
             if(reshoot||!allowed())return;
             const saved=smartSettingsForNode(node);
-            if(saved.apiKind==='video'&&(saved.videoReferenceMode==='firstAndLastFrame'||saved.videoUseFrameRoles)){
+            if(saved.apiKind==='video'&&!window.ApimartVideoPolicy?.capabilities(apiProviders.find(p=>p.id===saved.videoProvider),saved.videoModel)?.happywan&&(saved.videoReferenceMode==='firstAndLastFrame'||saved.videoUseFrameRoles)){
                 const config={...saved,videoReferenceMode:'auto',videoTaskMode:'auto',videoUseFrameRoles:false};
                 pushUndo();node.runSettings=settingsForStorage(config);settings={...settings,...config};
                 persistActiveSmartSettings();scheduleSave();
@@ -44,7 +44,8 @@
                 const config={...gatewayConfig};normalizeSmartVideoResolution(config);
                 config.videoDuration=VideoDurationPolicy.clamp(config.videoDuration,smartVideoDurationRange(config));
                 if(!['adaptive','16:9','9:16','1:1','4:3','3:4','21:9'].includes(config.videoAspect))config.videoAspect='16:9';
-                config.videoGenerateAudio=config.videoEnhancePrompt=config.videoEnableUpsample=config.videoCameraFixed=false;
+                if(!capability.happywan)config.videoGenerateAudio=false;
+                config.videoEnhancePrompt=config.videoEnableUpsample=config.videoCameraFixed=false;
                 if(capability.omitWatermarkAt.includes(config.videoResolution))config.videoWatermark=false;
                 if(JSON.stringify(config)!==JSON.stringify(gatewayConfig)){
                     pushUndo();node.runSettings=settingsForStorage(config);settings={...settings,...config};
