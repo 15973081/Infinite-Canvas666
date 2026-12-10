@@ -588,6 +588,13 @@ function appendImagesToSmartNode(uploaded, targetId='', opts={}){
     let node = nodes.find(n => n.id === targetId) || selectedNode();
     if(node && !isSmartImageNode(node)) node = null;
     if(opts.forceNew) node = null;
+    if(!node && opts.placeDrop){
+        const center=opts.point||viewportCenter();
+        for(const image of images){
+            createImageNodeAt(center,[image],{skipUndo:true,placeNew:true,deferRender:true});
+        }
+        render();scheduleSave();return;
+    }
     const targetKind = smartGenerationKind(node);
     if(targetId && targetKind && images.some(file => mediaKindForItem(file) !== targetKind)){
         throw new Error(`${targetKind === 'video' ? '视频' : '图片'}节点仅接收${targetKind === 'video' ? '视频' : '图片'}，请使用对应节点。`);
@@ -655,6 +662,7 @@ async function importSmartLocalImages(paths){
 }
 
 async function handleSmartImageDropPayload(payload, targetId='', opts={}){
+    opts={...opts,placeDrop:!targetId&&opts.forceNew};
     try {
         if(payload.type === 'files') await handleFiles(payload.files, targetId, opts);
         else if(payload.type === 'localPaths') {

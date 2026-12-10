@@ -1153,13 +1153,14 @@ function nextOutputPositionForSource(sourceNode, pendingBox, options={}){
         .map(n => nodeRect(n))
         .filter(rect => Math.abs((rect.x || 0) - x) < Math.max(320, (pendingBox?.w || 260) + 120))
         .sort((a, b) => (a.y || 0) - (b.y || 0));
-    if(!outputs.length) return {x, y:sourceRect.y || 0};
+
     let y = sourceRect.y || 0;
     for(const rect of outputs){
         const bottom = (rect.y || 0) + (rect.height || 0) + gap;
         if(y < bottom) y = bottom;
     }
-    return {x, y};
+    const placed=ShadoxAICanvasFrames.place({x,y,width:pendingBox.w,height:pendingBox.h},nodes);
+    return {x:placed.x,y:placed.y};
 }
 
 function createPendingOutputFromSource(sourceNode, expectedCount, meta, options={}){

@@ -131,3 +131,15 @@ for(const change of ['lease','workspace','document'])test('a membership drag can
     const {page,errors}=await setup(t);await group(page);await dragNode(page,'b',500,0,{release:false});await page.evaluate(change=>{if(change==='lease')MemberCanvasEdit.setEditable(false);if(change==='workspace')CanvasSession.context.workspace.id='other';if(change==='document'){canvas={...canvas,id:'new-document'};nodes=[{id:'b',type:'smart-image',x:950,y:600,images:[]}];}},change);await page.mouse.up();
     if(change==='document')assert.deepEqual(await page.evaluate(()=>[nodes[0].x,nodes[0].y,nodes[0].frameId]),[950,600,undefined]);else assert.deepEqual(await page.evaluate(()=>[nodes[1].x,nodes[1].y,!!nodes[1].frameId]),[580,250,true]);assert.deepEqual(errors,[]);
 });
+test('frame toolbar lays out only its members and supports undo',async t=>{
+    const {page,errors}=await setup(t);await group(page);
+    await page.evaluate(()=>{nodes.push({id:'outside',type:'smart-prompt',x:180,y:970,w:250,h:170,images:[]});render();});
+    const before=await page.evaluate(()=>nodes.map(({id,x,y})=>({id,x,y})));
+    await page.locator('[data-frame-arrange]').click();
+    const after=await page.evaluate(()=>nodes.map(({id,x,y})=>({id,x,y})));
+    assert.deepEqual(before.find(n=>n.id==='outside'),after.find(n=>n.id==='outside'));
+    assert.ok(after.find(n=>n.id==='b').x>before.find(n=>n.id==='b').x);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await page.evaluate(()=>nodes.map(({id,x,y})=>({id,x,y}))),before);
+    assert.deepEqual(errors,[]);
+});

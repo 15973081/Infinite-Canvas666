@@ -149,6 +149,7 @@ function createSmartStudioNode(kind, point, options={}){
     const [w,h]=window.ShadoxAICanvasAssets.sizes[kind];
     const node = {id:uid(kind),type,x:point.x-w/2,y:point.y-h/2,w,h,images:[],created_at:Date.now()};
     if(kind === 'storyboard') node.shots = [];
+    if(options.placeNew)ShadoxAICanvasFrames.placeNew(node);
     nodes.push(node);
     if(options.select!==false)smartSelection.createdNode(node.id);
     if(!options.deferRender){render(); scheduleSave();}
@@ -292,13 +293,11 @@ function setShadoxAICanvasTool(tool){
 }
 function tidyShadoxAICanvas(){
     if(isSmartCanvasLocked())return;
-    const roots=nodes.filter(node=>!node.parentId&&!isHistoryGroupNode(node));if(!roots.length)return;
-    const sizes=roots.map(node=>({id:node.id,...nodeRect(node)}));
-    const edges=(canvas.connections||[]).map(edge=>({source:edge.from,target:edge.to}));
-    const positions=window.ShadoxAICanvasLayout.flow(sizes,edges,{direction:'LR'});
-    const dx=Math.min(...roots.map(n=>n.x))-Math.min(...[...positions.values()].map(p=>p.x));
-    const dy=Math.min(...roots.map(n=>n.y))-Math.min(...[...positions.values()].map(p=>p.y));
-    pushUndo();roots.forEach(node=>{const p=positions.get(node.id);node.x=p.x+dx;node.y=p.y+dy;});render();scheduleSave();
+    const eligible=nodes.filter(n=>!n.parentId&&!isHistoryGroupNode(n));
+    const selected=new Set(selectedNodeIds()),scope=eligible.filter(n=>selected.has(n.id));
+    const targets=selected.size>=2?scope:eligible;
+    if(!targets.length)return;
+    pushUndo();ShadoxAICanvasFrames.arrange(targets.map(n=>n.id));render();scheduleSave();
 }
 async function copyShadoxAICanvasLink(){
     try{await navigator.clipboard.writeText(location.href);toast('已复制画布链接','success');}catch{toast('浏览器未允许复制，请复制地址栏中的画布链接');}

@@ -6,7 +6,7 @@
         const build=()=>{const byId=new Map(nodes.map(node=>[node.id,node])),children=new Map();for(const node of nodes){if(!node.frameId||!isFrame(byId.get(node.frameId)))continue;if(!children.has(node.frameId))children.set(node.frameId,[]);children.get(node.frameId).push(node);}return {byId,children};};
         return smartWorkspaceView.frameIndex(build);
     }
-    function expand(ids){const result=new Set(),graph=index(),visit=id=>{if(result.has(id)||!graph.byId.has(id))return;result.add(id);if(isFrame(graph.byId.get(id)))for(const node of graph.children.get(id)||[])visit(node.id);};ids.forEach(visit);return [...result];}
+    function expand(ids,graph=index()){const result=new Set(),visit=id=>{if(result.has(id)||!graph.byId.has(id))return;result.add(id);if(isFrame(graph.byId.get(id)))for(const node of graph.children.get(id)||[])visit(node.id);};ids.forEach(visit);return [...result];}
     function rect(node,seen=new Set(),graph=null,unfrozen=false){
         const saved=!unfrozen&&typeof dragState!=='undefined'&&dragState?.frameRects?.get(node.id);
         if(saved){const moved=dragState.group?.find(item=>item.id===node.id);return moved?{...saved,x:saved.x+(node.x||0)-moved.ox,y:saved.y+(node.y||0)-moved.oy}:{...saved};}
@@ -21,6 +21,46 @@
             if(box.x<other.x+other.width+40&&box.x+box.width+40>other.x&&box.y<other.y+other.height+40&&box.y+box.height+40>other.y)box.y=other.y+other.height+48;
         }
         return box;
+    }
+    function placeNew(node){
+        const box=place({...nodeRect(node)},nodes);
+        node.x=box.x;node.y=box.y;
+    }
+    function arrange(ids){
+        const graph=index(),included=new Set(expand(ids,graph)),owner=new Map();
+        const roots=[...included].map(id=>graph.byId.get(id)).filter(n=>!included.has(n.frameId));
+        const edges=canvas.connections||[];
+        function layout(items){
+            if(!items.length)return;
+            const boxes=items.map(n=>({id:n.id,...nodeRect(n)}));
+            const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y));
+            for(const n of items){
+                const children=graph.children.get(n.id);
+                if(children?.length)layout(children);
+            }
+            owner.clear();
+            for(const n of items)for(const id of expand([n.id],graph))owner.set(id,n.id);
+            const links=[];
+            for(const {from,to} of edges){
+                const source=owner.get(from),target=owner.get(to);
+                if(source&&target&&(source!==target||from===to&&from===source))links.push({source,target});
+            }
+            const sizes=items.map((n,i)=>{
+                const {width,height}=nodeRect(n);
+                return {...boxes[i],width,height};
+            });
+            const result=window.ShadoxAICanvasLayout.flow(sizes,links);
+            for(const n of items){
+                const box=nodeRect(n),p=result.get(n.id);
+                const dx=x+p.x-box.x,dy=y+p.y-box.y;
+                for(const id of expand([n.id],graph)){
+                    const member=graph.byId.get(id);
+                    member.x=(member.x||0)+dx;member.y=(member.y||0)+dy;
+                }
+                if(isFrame(n))Object.assign(n,{x:x+p.x,y:y+p.y,w:box.width,h:box.height});
+            }
+        }
+        layout(roots);
     }
     function versions(source){return nodes.filter(n=>n.segmentReshoot?.source?.nodeId===source.id||n.agentVersionOf===source.id);}
     function arrangeVersions(source,expanded=false,active=null){
@@ -69,9 +109,10 @@
         return [...result];
     }
     function remapReferences(node,map){if(node.frameId){const id=map.get(node.frameId);if(id)node.frameId=id;else delete node.frameId;}}
-    function renderFrame(node){const box=rect(node),canRun=nodes.some(member=>member.frameId===node.id&&window.ShadoxAIBatchExecution?.kind(member));return `<div class="image-node shadoxai-frame-node ${isNodeSelected(node.id)?'selected':''}" data-id="${escapeAttr(node.id)}" style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px"><header class="shadoxai-frame-header"><span data-frame-title role="button" tabindex="0" aria-label="分组 ${escapeAttr(node.label||'分组')}">${escapeHtml(node.label||'分组')}</span></header><div class="shadoxai-frame-toolbar"><button type="button" data-frame-run ${!canRun||isSmartCanvasLocked()?'disabled':''}>批量执行</button><button type="button" data-frame-ungroup ${isSmartCanvasLocked()?'disabled':''}>取消分组</button></div></div>`;}
+    function renderFrame(node){const box=rect(node),canRun=nodes.some(member=>member.frameId===node.id&&window.ShadoxAIBatchExecution?.kind(member));return `<div class="image-node shadoxai-frame-node ${isNodeSelected(node.id)?'selected':''}" data-id="${escapeAttr(node.id)}" style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px"><header class="shadoxai-frame-header"><span data-frame-title role="button" tabindex="0" aria-label="分组 ${escapeAttr(node.label||'分组')}">${escapeHtml(node.label||'分组')}</span></header><div class="shadoxai-frame-toolbar"><button type="button" data-frame-run ${!canRun||isSmartCanvasLocked()?'disabled':''}>批量执行</button><button type="button" data-frame-arrange ${isSmartCanvasLocked()?'disabled':''}>整理组内</button><button type="button" data-frame-ungroup ${isSmartCanvasLocked()?'disabled':''}>取消分组</button></div></div>`;}
     function bind(element,node){
         const title=element.querySelector('[data-frame-title]');
+        element.querySelector('[data-frame-arrange]').onclick=event=>{event.stopPropagation();if(isSmartCanvasLocked())return;pushUndo();arrange([node.id]);render();scheduleSave();};
         element.querySelector('[data-frame-run]').onclick=event=>{event.stopPropagation();window.ShadoxAIBatchExecution?.open(node);};
         element.querySelector('[data-frame-ungroup]').onclick=event=>{event.stopPropagation();ungroup([node.id]);};
         element.onclick=event=>{event.stopPropagation();if(Date.now()>=suppressNodeClickUntil)smartSelection.clickNode(node.id,element);};
@@ -136,5 +177,5 @@
         discardPendingUndo();clearDropHighlight();document.body.classList.remove('smart-node-drag');if(canvas===previous.originCanvas)render();
     }
     window.addEventListener('mousemove',()=>cancelFrameGesture(),true);window.addEventListener('mouseup',()=>cancelFrameGesture(),true);window.addEventListener('pagehide',()=>cancelFrameGesture(true));
-    window.ShadoxAICanvasFrames=Object.freeze({isFrame,rect,place,fitStoryboard,arrangeVersions,expand,create,ungroup,deletionIds,remapReferences,render:renderFrame,bind,ancestors,updateElements,layoutAndGroup,prepareDrag,previewDrag,reconcileDrag});
+    window.ShadoxAICanvasFrames=Object.freeze({isFrame,rect,place,placeNew,arrange,fitStoryboard,arrangeVersions,expand,create,ungroup,deletionIds,remapReferences,render:renderFrame,bind,ancestors,updateElements,layoutAndGroup,prepareDrag,previewDrag,reconcileDrag});
 })();

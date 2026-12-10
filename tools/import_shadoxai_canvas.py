@@ -63,9 +63,4 @@ manifest = {'source':'Pixmax index-DKTODaUF.js','icons':icons,'connectionRules':
 (root/'static/vendor/shadoxai/canvas-reference.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
 caret=bundle[bundle.index('function JY('):bundle.index('var Cit=')]
 (root/'static/js/shadoxai-canvas-assets.js').write_text('/* Verbatim SVG paths and sizes extracted by tools/import_shadoxai_canvas.py. */\nwindow.ShadoxAICanvasAssets='+json.dumps(manifest,ensure_ascii=False)+';\nwindow.ShadoxAITextCaret=(()=>{'+caret+'return JY;})();\n',encoding='utf-8')
-# Preserve the original layout algorithm; canvas adapters supply their rendered sizes.
-start=bundle.index('static grid(t,n={})')
-end=bundle.index('static cascade(',start)
-layout='class e{static getLayoutNodeSize(n){return {w:n.width,h:n.height};}'+bundle[start:end]+'}'
-(root/'static/js/shadoxai-canvas-layout.js').write_text('/* Original Pixmax grid and flow algorithms. */\nwindow.ShadoxAICanvasLayout='+layout+';\n',encoding='utf-8')
 print('Extracted original canvas icons and node dimensions')

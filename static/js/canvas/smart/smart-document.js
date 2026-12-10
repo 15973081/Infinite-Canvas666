@@ -688,6 +688,7 @@ function createNode(x, y, images=[], options={}){
     node.scale = nodeImages.length > 1 ? MEDIA_GROUP_DEFAULT_SCALE : mediaNodeDefaultScale(node);
     if(options.generationKind && !options.id)window.CanvasPreferences?.applyNode(node);
     inheritNodeMetaFromImage(node);
+    if(options.placeNew)ShadoxAICanvasFrames.placeNew(node);
     nodes.push(node);
     if(options.select !== false) smartSelection.createdNode(node.id);
     if(!options.deferRender){render();scheduleSave();}
@@ -714,6 +715,7 @@ function createPromptNode(x, y, options={}){
         text:'',
         created_at:Date.now()
     };
+    if(options.placeNew)ShadoxAICanvasFrames.placeNew(node);
     nodes.push(node);
     if(options.select !== false) smartSelection.createdNode(node.id);
     render();

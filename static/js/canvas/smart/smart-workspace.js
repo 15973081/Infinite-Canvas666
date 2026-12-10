@@ -3591,7 +3591,7 @@ function createNodeFromMenu(type){
         const owner=nodes.find(node=>node.id===connection.fromId);
         if(!owner||!shadoxaiConnectionMenuTypes(owner,connection.fromPort).has(type))return;
         pushUndo();
-        const options={select:false,skipUndo:true};
+        const options={select:false,skipUndo:true,placeNew:true};
         const node = type==='prompt' ? createPromptNode(origin.x,origin.y,options)
             : ['director','editor','storyboard','audio','model'].includes(type) ? createSmartStudioNode(type,p,options)
             : createGenerationNodeAt(p,type==='generate-video'?'video':'image',options);
@@ -3604,11 +3604,11 @@ function createNodeFromMenu(type){
         if(node.type==='smart-image')promptInput.focus({preventScroll:true});
         return node;
     }
-    if(type === 'prompt') return createPromptNode(origin.x, origin.y);
-    if(type === 'generate-image') return createGenerationNodeAt(p, 'image');
-    if(type === 'generate-video') return createGenerationNodeAt(p, 'video');
-    if(['director','editor','storyboard','audio','model'].includes(type)) return createSmartStudioNode(type,p);
-    return createImageNodeAt(p);
+    if(type === 'prompt') return createPromptNode(origin.x, origin.y,{placeNew:true});
+    if(type === 'generate-image') return createGenerationNodeAt(p, 'image',{placeNew:true});
+    if(type === 'generate-video') return createGenerationNodeAt(p, 'video',{placeNew:true});
+    if(['director','editor','storyboard','audio','model'].includes(type)) return createSmartStudioNode(type,p,{placeNew:true});
+    return createImageNodeAt(p,[],{placeNew:true});
 }
 
 // Permission changes must cancel mouse sessions too: the mouseup may arrive
