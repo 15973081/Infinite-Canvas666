@@ -4,14 +4,16 @@ from app.services import chat_credits, credit_catalog, credit_policy, image_cred
 
 
 def providers():
-    result = []
+    catalog = {}
+    def config(pid):
+        return catalog.setdefault(pid, {'id': pid, 'config': {'name': pid, 'enabled': True}})['config']
     for pid, models in image_credits.bindings().items():
-        result.append({'id': pid, 'config': {'name': '图片供应商', 'enabled': True, 'image_models': list(models)}})
+        config(pid)['image_models'] = list(models)
     for pid, models in media_credits.bindings().items():
-        result.append({'id': pid, 'config': {'name': pid, 'enabled': True, 'protocol': pid,
-            'video_models': [m for m in models if m != 'video-understand-router'],
-            'chat_models': [m for m in models if m == 'video-understand-router']}})
-    return result
+        config(pid).update(protocol=pid, video_models=[m for m in models if m != 'video-understand-router'],
+                           chat_models=[m for m in models if m == 'video-understand-router'])
+    return list(catalog.values())
+
 
 
 def test_eighteen_real_models_have_nineteen_branches_and_seventeen_rules():

@@ -23,7 +23,8 @@
     }
     function activate(element, close, reopen) {
         const parent = visible(active) && active.element !== element ? active : null;
-        if (parent) {
+        const nested = parent?.element.contains(element);
+        if (parent && !nested) {
             active.close();
             if (visible(active)) return false;
         }
@@ -32,7 +33,11 @@
         window.closeAllSmartPopovers?.();
         window.closeCreateMenu?.();
         active = {element, close, reopen};
-        if (parent?.reopen && element instanceof HTMLDialogElement) {
+        if (nested && element instanceof HTMLDialogElement) {
+            element.addEventListener('close', () => {
+                if (active?.element === element) active = visible(parent) ? parent : null;
+            }, {once:true});
+        } else if (parent?.reopen && element instanceof HTMLDialogElement) {
             element.addEventListener('close', () => {
                 if (active?.element === element && parent.element.isConnected) parent.reopen();
             }, {once:true});

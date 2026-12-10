@@ -17,25 +17,27 @@ def run(args):
     return subprocess.run([str(x) for x in args], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def install_postgres():
+def install_postgres(*, missing_only=False):
     import requests
     root = RUNTIME.parent.parent
     root.mkdir(parents=True, exist_ok=True)
     archive = root / "postgresql-16.15-3-windows-x64-binaries.zip"
     url = "https://get.enterprisedb.com/postgresql/" + archive.name
-    print("Downloading official PostgreSQL 16 Windows binaries", flush=True)
-    with requests.get(url, stream=True, timeout=(30, 120)) as response:
-        response.raise_for_status()
-        with archive.open("wb") as stream:
-            for chunk in response.iter_content(1024 * 1024):
-                stream.write(chunk)
+    if not zipfile.is_zipfile(archive):
+        print("Downloading official PostgreSQL 16 Windows binaries", flush=True)
+        with requests.get(url, stream=True, timeout=(30, 120)) as response:
+            response.raise_for_status()
+            with archive.open("wb") as stream:
+                for chunk in response.iter_content(1024 * 1024):
+                    stream.write(chunk)
     with zipfile.ZipFile(archive) as package:
         for item in package.infolist():
             if item.filename.startswith(("pgsql/bin/", "pgsql/lib/", "pgsql/share/")):
                 target = (root / item.filename).resolve()
                 if root.resolve() not in target.parents:
                     raise ValueError("Archive path escaped runtime directory")
-                package.extract(item, root)
+                if not missing_only or not target.exists():
+                    package.extract(item, root)
 
 
 def main():
@@ -46,8 +48,8 @@ def main():
     data = LOCAL / "pgdata"
     config = LOCAL / "storage.env"
     if args.action == "init":
-        if not (RUNTIME / "initdb.exe").exists():
-            install_postgres()
+        if any(not (RUNTIME / tool).is_file() for tool in ("initdb.exe", "pg_ctl.exe", "postgres.exe", "pg_dump.exe", "pg_restore.exe", "psql.exe")):
+            install_postgres(missing_only=True)
         if not config.exists():
             password = secrets.token_urlsafe(32)
             config.write_text("\n".join([

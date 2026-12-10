@@ -179,9 +179,12 @@ def restore_objects(path, destination, *, deletion_records=None, deletion_ledger
         # mkdir reserves it on all platforms; never replace a populated store.
         destination.mkdir()
         try:
-            for child in restored.root.iterdir():
-                child.rename(destination / child.name)
+            for source in restored.root.rglob('*'):
+                if source.is_file():
+                    output = media.filesystem_path(destination / source.relative_to(restored.root))
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    source.rename(output)
         except BaseException:
-            # A partial new directory remains explicit; existing data is untouched.
+            shutil.rmtree(media.filesystem_path(destination))
             raise
     return {"object_root": str(destination), "objects": count, "object_bytes": total,"deletions_skipped":skipped}

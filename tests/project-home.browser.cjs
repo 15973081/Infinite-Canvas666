@@ -75,7 +75,7 @@ test('smart creation, search and trash use the existing catalog without original
 
 test('member homepage rail, wallet and catalog remain usable across desktop sizes',async t=>{
  const {page,errors}=await fixture(t,'classic',false,{home:true,startPath:'/static/index.html',record:{title:'智能画布',kind:'smart',cover_media:{kind:'image',url:'/test-image.svg'}},extraRecords:[{id:'b',title:'ShadoxAI 原版交互验收',kind:'smart'},{id:'c',title:'深度视频',kind:'smart'},{id:'d',title:'经典画布',kind:'classic'}]});
- await page.route('**/static/index.html',route=>route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'static/index.html'),'utf8').replace('<head>','<head><link rel="stylesheet" href="/static/css/member-session.css"><script src="/static/js/member-session.js"></script>')}));
+ await page.route(url=>url.pathname==='/static/index.html',route=>route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'static/index.html'),'utf8').replace('<head>','<head><link rel="stylesheet" href="/static/css/member-session.css"><script src="/static/js/member-session.js"></script>')}));
  await page.route('**/api/**',route=>{
   const url=new URL(route.request().url());
   if(url.pathname==='/api/auth/status')return route.fulfill({json:{authenticated:true,mode:'members',member:{id:'member-1',display_name:'创作成员'}}});

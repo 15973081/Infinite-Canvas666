@@ -23,6 +23,15 @@
             window.LocalDepthVideo?.allowPageExit?.();
             window.ShadoxAIMediaTools?.allowPageExit?.();
             window.ShadoxAIVideoAnnotation?.allowPageExit?.();
+            const home=homeUrl(), current=new URL(window.top.location.href);
+            const key='canvas-directory-return:'+home;
+            if(current.pathname===home && target.pathname.startsWith(home+'/canvases/')){
+                const directory=new URLSearchParams();
+                for(const param of ['space','group'])if(current.searchParams.has(param))directory.set(param,current.searchParams.get(param));
+                sessionStorage.setItem(key,directory.toString());
+            } else if(current.pathname.startsWith(home+'/canvases/') && target.pathname===home && !target.search){
+                target.search=sessionStorage.getItem(key)||'';
+            }
             window.top.location.assign(target.href);
             return true;
         } catch(error) {

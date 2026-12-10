@@ -1,4 +1,9 @@
-"""Run integration tests in a disposable schema and private object directory."""
+"""Run integration tests in a disposable schema and private object directory.
+
+Install the browser fixtures with npm ci --prefix tests and use local Chrome.
+Restore tests require pg_dump, pg_restore and psql on PATH or in the local
+PostgreSQL runtime installed by tools/cloud_local.py.
+"""
 import os
 from pathlib import Path
 import sys

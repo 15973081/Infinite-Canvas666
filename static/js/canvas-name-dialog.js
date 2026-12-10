@@ -72,7 +72,7 @@
                     error.textContent = e?.message || '保存失败，请重试'; error.hidden = false; input.focus();
                 }
             };
-            document.body.appendChild(dialog); current = dialog;
+            (options.owner || document.body).appendChild(dialog); current = dialog;
             observer?.observe(document.body,{attributes:true,childList:true,subtree:true});
             dialog.showModal(); input.focus(); input.select();
         }

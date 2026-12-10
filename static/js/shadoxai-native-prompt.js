@@ -48,7 +48,16 @@
             session.observer=new MutationObserver(()=>{if(readable(session)&&!composer.querySelector('.shadoxai-native-generation-form'))dispose();});session.observer.observe(composer,{childList:true});
         }catch(error){if(readable(session)){dispose();toast(error.message||'原生生成表单加载失败');}}
     }
-    function flush(node){if(active?.node===node&&editable(active))active.form?.flush();}
+    function flush(node){
+        if(active?.node!==node||!editable(active))return;
+        const saved=node.segmentReshoot?.prompt??node.nativePrompt?.prompt;
+        if(saved!==undefined&&saved!==active.value){
+            active.value=saved;
+            active.form?.refresh();
+            return;
+        }
+        active.form?.flush();
+    }
     function remap(node,idMap){if(node.nativePrompt?.schemaVersion===1)ShadoxAIReshootReferences.remap(node,idMap);}
     window.ShadoxAINativePrompt=Object.freeze({sync,dispose,flush,remap,updateViewport:()=>active?.form?.updateViewport()});
     window.addEventListener('pagehide',dispose);

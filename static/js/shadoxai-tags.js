@@ -63,7 +63,7 @@
     }
     function rename(tag){
         if(isSmartCanvasLocked())return;const origin=canvas,valid=writable(origin);
-        window.CanvasNameDialog.open({title:'修改pin名称',label:'pin名称',value:tag.name,allowEmpty:true,onSubmit:async name=>{
+        window.CanvasNameDialog.open({owner:pins.root,title:'修改pin名称',label:'pin名称',value:tag.name,allowEmpty:true,onSubmit:async name=>{
             if(!valid())throw new Error('画布或编辑资格已变化，请重新打开');
             const current=definitions().find(item=>item.id===tag.id);if(!current||current.name!==tag.name||current.color!==tag.color)throw new Error('标签已变化，请重新打开');
             pushUndo();canvas.node_tags=definitions().map(item=>item.id===tag.id?{...item,name}:item);render();scheduleSave();notifyChanged();
