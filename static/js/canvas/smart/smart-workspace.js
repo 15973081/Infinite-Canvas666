@@ -2238,7 +2238,6 @@ function runSmartNodeToolbarAction(nodeId, action){
     if(!item?.url) return;
     const kind = mediaKindForItem(item);
     if(action==='tags')return window.ShadoxAITags.openPicker([nodeId],world.querySelector(`[data-node-id="${CSS.escape(nodeId)}"][data-smart-node-action="tags"]`));
-    if(SHADOXAI_VIDEO_DEFERRED.has(action))return;
     if(action==='seedance-final'&&kind==='video')return window.ShadoxAISeedanceDrafts?.open(node,index);
     if(['understand','erase','upscale'].includes(action)&&kind==='video')return window.ShadoxAIMediaKit?.open(nodeId,index,action);
     if(action==='video-history'||action==='image-history')return window.ShadoxAIGenerationHistory?.openNode(node,world.querySelector(`[data-node-id="${CSS.escape(nodeId)}"][data-smart-node-action="${action}"]`));

@@ -20,6 +20,26 @@ bundle = (source / 'index-DKTODaUF.js').read_text(encoding='utf-8')
 marker = 'async function $$t(){'
 assert bundle.count(marker) == 1, 'Reference bootstrap changed; inspect before importing'
 runtime = bundle[:bundle.index(marker)]
+# The host owns the video toolbar. Retain only the native editors still in use.
+for start, end in (
+    ('var lve=new Set', 'var fve=new Set'),
+    ('var Ent={text:new Set', 'function Jnt('),
+    ('resolveSmartContinuationNodeLabel(e,t){', 'resolveSegmentReshootNodeLabel('),
+    ('async createVideoGenNodeFromContinuationState(', 'async createSegmentReshootNode('),
+    ('function TMt(e,t){', 'function qMt(e,t){'),
+):
+    first = runtime.index(start)
+    runtime = runtime[:first] + runtime[runtime.index(end, first):]
+runtime = re.sub(r'"smartContinuation":(\{.*?\}),"videoMode":',
+                 lambda m: '"referencePickerEmpty":'+json.dumps(json.loads(m[1])['noCanvasReferences'],ensure_ascii=False)+',"videoMode":', runtime)
+runtime = runtime.replace('nodes.smartContinuation.noCanvasReferences', 'nodes.referencePickerEmpty')
+for symbol in ('TPt', '_Pt'):
+    pattern = r'(\b'+symbol+r'=q\(`[^`]*?</button>) <!>( <!>)'
+    runtime, count = re.subn(pattern, r'\1\2', runtime, count=1)
+    assert count == 1, 'Reference toolbar layout changed'
+runtime = re.sub(r'var b=U\(_,2\);KMt\(b,\{get sourceNodeId\(\)\{return t.id\}(?:,onOpenChange:e=>B\(d,e,!0\))?\}\);var ([Sx])=U\(b,2\);', r'var \1=U(_,2);', runtime)
+runtime = runtime.replace('o=bp(t,cPt),s=z(null),c=z(null),l=z(!1),u=z(!1),d=z(!1),','o=bp(t,cPt),s=z(null),c=z(null),l=z(!1),u=z(!1),')
+runtime = runtime.replace('pd(()=>{(!t.selected||G(v)!==1)&&B(d,!1)});','').replace('t.selected&&G(v)===1&&!G(d)?','t.selected&&G(v)===1?')
 assert 'function Bv(e,t)' in runtime, 'Native audio player boundary changed'
 audio_label='G(i).paused?`Play audio`:`Pause audio`'
 assert runtime.count(audio_label)==1, 'Native audio accessibility boundary changed'

@@ -23,9 +23,11 @@ test('video toolbar is selected-only, uses native actions, remains readable on z
  assert.equal(await toolbar.getByRole('button',{name:'标记',exact:true}).isEnabled(),true);
  assert.equal(await toolbar.getByRole('button',{name:'合规检测',exact:true}).count(),0);
  assert.equal(await toolbar.getByRole('button',{name:'素材认证 · 未认证',exact:true}).isEnabled(),true);
- for(const name of ['智能续写']){
-  const button=toolbar.getByRole('button',{name,exact:true});assert.equal(await button.isDisabled(),true);assert.match(await button.getAttribute('title'),/后续接入/);
- }
+ assert.equal(await toolbar.locator('[data-smart-node-action="continuation"]').count(),0);
+ const annotation=toolbar.getByRole('button',{name:'标记',exact:true});
+ assert.equal(await annotation.evaluate(el=>el.nextElementSibling?.dataset.smartNodeAction),'reshoot');
+ const adjacent=await toolbar.getByRole('button',{name:'片段重拍',exact:true}).boundingBox();
+ const marked=await annotation.boundingBox();assert.equal(adjacent.y,marked.y);assert.equal(adjacent.height,marked.height);
  for(const name of ['字幕擦除','超分','视频理解']){const button=toolbar.getByRole('button',{name,exact:true});assert.equal(await button.isDisabled(),true);assert.match(await button.getAttribute('title'),/成员画布/);}
  assert.equal(await toolbar.getByRole('button',{name:'片段重拍',exact:true}).isDisabled(),true);assert.match(await toolbar.getByRole('button',{name:'片段重拍',exact:true}).getAttribute('title'),/Seedance 2.5/);
  assert.equal(await toolbar.getByRole('button',{name:'生成历史',exact:true}).isDisabled(),true);assert.match(await toolbar.getByRole('button',{name:'生成历史',exact:true}).getAttribute('title'),/成员画布/);
@@ -87,14 +89,14 @@ test('depth action confirms existing settings before starting, and stale dialogs
  assert.equal(await action.isDisabled(),true);assert.deepEqual(errors,[]);
 });
 
-test('viewer can preview and download but cannot trim, authenticate, save assets or invoke pending features',async t=>{
+test('viewer can preview and download but cannot authenticate, save assets or reshoot',async t=>{
  const {page,errors}=await setup(t,true);
  await page.evaluate(()=>MemberCanvasEdit.setEditable(false));
  await page.locator('.image-node .node-body').click();
  const toolbar=page.getByRole('toolbar',{name:'视频节点工具'});
  assert.equal(await toolbar.getByRole('button',{name:'剪辑',exact:true}).count(),0);
- for(const name of ['深度视频','素材认证','保存到资产库','标记'])assert.equal(await toolbar.getByRole('button',{name,exact:true}).isDisabled(),true);
- await page.evaluate(()=>{window.downloaded=0;window.authenticated=0;downloadPreviewFile=()=>downloaded++;quickFaceAuthSmartImage=()=>authenticated++;});
+ for(const name of ['深度视频','素材认证 · 未认证','保存到素材库','标记'])assert.equal(await toolbar.getByRole('button',{name,exact:true}).isDisabled(),true);
+ await page.evaluate(()=>{window.downloaded=0;window.authenticated=0;downloadPreviewFile=()=>downloaded++;smartReferenceCertification=async()=>authenticated++;});
  await toolbar.getByRole('button',{name:'下载',exact:true}).click();assert.equal(await page.evaluate(()=>downloaded),1);
  await toolbar.getByRole('button',{name:'放大预览',exact:true}).click();await page.getByRole('button',{name:'关闭视频预览',exact:true}).waitFor();
  await page.getByRole('button',{name:'关闭视频预览',exact:true}).click();await page.evaluate(()=>{runSmartNodeToolbarAction(toolbarSourceId,'auth');runSmartNodeToolbarAction(toolbarSourceId,'reshoot');});

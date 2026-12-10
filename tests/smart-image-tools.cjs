@@ -16,10 +16,10 @@ function fixture({enabled=true,wait=false}={}){
   fetch:async()=>{calls.push({fetch:true});await gate;return {ok:true,json:async()=>({revision:4,tools:{panorama:config,depth:config}})};},
   toast:message=>notes.push(message),nowMs:()=>1,pushUndo(){},createPendingOutputFromSource:(source,n,meta,opts)=>{calls.push({source,n,meta,opts});return {id:'output',images:[]};},
   smartTaskInputBinding:()=>binding,openImageEditor(){throw new Error('must not open editor');},openImagePreview(){throw new Error('must not open preview');},render(){},scheduleSave(){},sizeForRun:s=>s.customSize,imageRefsOnly:r=>r,
-  escapeAttr:s=>s,escapeHtml:s=>s,shadoxaiSvg:()=>'',shadoxaiChatProviders:()=>[],
+  CanvasAssetAuth:require('../static/js/asset-auth.js'),smartFaceAuthState:()=>({status:''}),smartMediaRegistrationProvider:()=>null,escapeAttr:s=>s,escapeHtml:s=>s,shadoxaiSvg:()=>'',shadoxaiChatProviders:()=>[],
   queueAndResumeSmartApiTasks:async(output,result,opts)=>calls.push({output,result,opts}),smartPendingTasks:()=>[],pauseSmartTaskInput(){},
  };
- installSmartSelection(ctx);vm.runInContext(native.match(/const SHADOXAI_VIDEO_DEFERRED=[^\n]+/)[0]+'\n'+['shadoxaiVideoToolbarActions','shadoxaiVideoToolbarHtml'].map(name=>functionSource(native,name)).join('\n')+'\nlet smartImageToolBusy=false;'+['smartNodeGenerationToolEnabled','smartNodeToolbarImageIndex','smartNodeToolbarHtml','runSmartNodeToolbarAction','runManagedImageTool','runApiGeneration'].map(fn).join('\n'),ctx);
+ installSmartSelection(ctx);vm.runInContext(native.match(/const smartSaveAssetIcon[^\n]+\nconst smartExpandIcon[^\n]+/)[0]+'\n'+['shadoxaiVideoToolbarActions','shadoxaiVideoToolbarHtml'].map(name=>functionSource(native,name)).join('\n')+'\nlet smartImageToolBusy=false;'+['smartNodeGenerationToolEnabled','smartNodeToolbarImageIndex','smartNodeToolbarHtml','runSmartNodeToolbarAction','runManagedImageTool','runApiGeneration'].map(fn).join('\n'),ctx);
  return {ctx,calls,notes,node,release};
 }
 test('selected image transforms use administrator settings and existing task bindings without changing the source',async()=>{

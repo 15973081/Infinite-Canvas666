@@ -82,7 +82,7 @@
       "verified": ["真实 H.264/AAC 输入，经浏览器原生处理后由 ffprobe 确认输出轨道", "分离音轨可在现有音频播放器加载", "两个结果一并保存且可一步撤销", "来源、编辑资格、工作空间变化和关闭窗口拒绝迟到结果", "保存复制媒体元数据不会误判来源变化", "保存失败保留文件，重试不重复上传或插入", "普通画布保存亦可确认结果并释放本地文件", "只读访问和未保存本地结果的离开保护"],
       "browserCases": 11,
       "relatedRegression": "32 项音频分离、视频工具、导航和原生工作台测试通过；新增普通保存确认用例亦通过",
-      "remainingVideoTools": [ "合规检测", "智能续写", "片段重拍的最终原生对照见 segmentReshootEvidence", "解析的完整原生模式", "字幕擦除", "超分"],
+      "remainingVideoTools": [ "合规检测", "片段重拍的最终原生对照见 segmentReshootEvidence", "解析的完整原生模式", "字幕擦除", "超分"],
       "generationScope": "本功能为视频处理，不代表音频生成或 3D 生成功能已完成；未调用收费模型服务"
     },
     "pinTagEvidence": {"source": "static/js/shadoxai-tags.js", "nativeContract": "节点 data.tags 成员列表与画布 nodeTags schemaVersion 1；接收应用保存为 node_tags", "browserCases": 10, "verified": ["多重归属、批量添加和清空后替换", "按颜色分组、搜索、改名、去除单组且保留节点和其他组", "只读浏览和 ZIP 下载；失效编辑资格拒绝写入", "工作空间变更关闭旧面板并丢弃未提交批量选择", "导入及剪贴板的定义冲突映射、撤销恢复", "草稿恢复名称颜色；无效定义在修改画布前拒绝", "仅有 tags 的已存节点正确显示 pin 状态", "创作助手从彩色标签读取上下文"], "databaseCases": 3, "databaseVerification": ["节点与定义一同保存；旧客户端遗漏字段保留定义", "重复 ID 与无效颜色拒绝；工作流 ZIP 往返保留定义和成员", "只读成员可下载包含 UTF-8 文本的 pin ZIP"], "preview": ".local/shadoxai-pin-groups.png", "remaining": ["与参考全部 pin 菜单及大规模素材逐项对照", "批量混合媒体 ZIP 的完整验收"]},
@@ -129,7 +129,7 @@
         "现有播放器和表单运行时从另一个 Pixmax 镜像构建 index-DKTODaUF.js 提取；本次按指定 index-Bcq66HVs.js 核对模式行为，没有宣称两份构建或所有界面细节完全相同"
       ],
       "remaining": [
-        "视频工具条中的合规检测、智能续写、字幕擦除、超分仍为未接通入口；截图存在按钮不代表已具备服务端功能",
+        "视频工具条中的合规检测、字幕擦除、超分仍为未接通入口；截图存在按钮不代表已具备服务端功能",
         "显式原生模式按已配置供应商能力提供，其他模型的 imageRefer、lastFrameToVideo、videoExtend 等模式还需对应传输适配；未知原生模式保留并提示",
         "浏览器任务服务和供应商完成响应使用测试替身，未调用收费模型；不能据此宣称线上生成服务已验收"
       ]

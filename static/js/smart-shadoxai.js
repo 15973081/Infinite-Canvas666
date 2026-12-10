@@ -53,19 +53,17 @@ function shadoxaiConnectionMenuTypes(node,port){
 }
 function shadoxaiCanConnect(from,to){return !!window.ShadoxAICanvasAssets.connectionRules[shadoxaiNativeNodeType(from)]?.source.includes(shadoxaiNativeNodeType(to));}
 
-const SHADOXAI_VIDEO_DEFERRED=new Set(['continuation']);
 const smartSaveAssetIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>';
 const smartExpandIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
 function shadoxaiVideoToolbarActions(node){
     const editing=!isSmartCanvasLocked();
-    const later=(key,label,icon)=>({key,label,icon,enabled:false,hint:label+' · 后续接入',deferred:true});
     const image=node?.images?.[smartNodeToolbarImageIndex(node)];
     const auth=CanvasAssetAuth.presentation(smartFaceAuthState(image||{},smartMediaRegistrationProvider(image)).status);
     const mediaKit=(key,label,icon)=>({key,label,icon,enabled:editing&&!!window.CanvasSession?.enabled,hint:!editing?'请先开始编辑画布':!window.CanvasSession?.enabled?'请在成员画布中使用':window.ShadoxAIMediaKit?.available(key)?'使用火山 MediaKit '+label:'需配置火山 MediaKit API Key'});
     return [
         ...(window.ShadoxAISeedanceDrafts?.action(node)||[]),
         {key:'annotation',label:'标记',icon:'pencil',enabled:editing,hint:editing?'标记视频画面':'请先开始编辑画布'},
-        later('continuation','智能续写','history'),{key:'reshoot',label:'片段重拍',icon:'camera',enabled:editing&&!!window.ShadoxAISegmentReshoot?.available(),hint:!editing?'请先开始编辑画布':window.ShadoxAISegmentReshoot?.available()?'选择片段并使用 Seedance 2.5 视频编辑':'请在成员画布中配置 Seedance 2.5 视频编辑模型'},
+        {key:'reshoot',label:'片段重拍',icon:'camera',enabled:editing&&!!window.ShadoxAISegmentReshoot?.available(),hint:!editing?'请先开始编辑画布':window.ShadoxAISegmentReshoot?.available()?'选择片段并使用 Seedance 2.5 视频编辑':'请在成员画布中配置 Seedance 2.5 视频编辑模型'},
         {key:'parse',label:'解析',icon:'layout-grid',enabled:editing&&!!window.CanvasSession?.enabled&&shadoxaiChatProviders().length>0,hint:editing&&window.CanvasSession?.enabled?'将视频解析为分镜脚本':'请在成员画布中开始编辑并配置可用文本模型'},mediaKit('understand','视频理解','brain'),mediaKit('erase','字幕擦除','captions'),mediaKit('upscale','超分','scan'),
         {key:'depth-video',label:'深度视频',icon:'layers',enabled:editing,hint:editing?'深度视频 · 本地提取':'请先开始编辑画布'},
         {key:'audio-separate',label:'音频分离',icon:'audio-lines',enabled:editing,hint:editing?'音频分离 · 提取静音视频和音轨':'请先开始编辑画布'},
@@ -78,7 +76,7 @@ function shadoxaiVideoToolbarActions(node){
 }
 function shadoxaiVideoToolbarHtml(node){
     const actions=shadoxaiVideoToolbarActions(node);
-    return `<div class="smart-node-floating-menu shadoxai-video-toolbar" data-smart-node-menu="1" role="toolbar" aria-label="视频节点工具"><div class="shadoxai-video-toolbar-scroll">${actions.map(action=>`${action.key==='tags'?'<span class="shadoxai-video-toolbar-divider" aria-hidden="true"></span>':''}<button type="button" data-smart-node-action="${action.key}" data-node-id="${escapeAttr(node.id)}" ${action.enabled?'':'disabled'} ${action.deferred?'data-deferred="true"':''} aria-label="${escapeAttr(action.label)}" title="${escapeAttr(action.hint||action.label)}">${action.key==='asset'?smartSaveAssetIcon:action.key==='preview'?smartExpandIcon:shadoxaiSvg('video-tool-'+action.key)||`<i data-lucide="${action.icon}"></i>`}${action.compact?'':`<span>${action.label}</span>`}</button>`).join('')}</div></div>`;
+    return `<div class="smart-node-floating-menu shadoxai-video-toolbar" data-smart-node-menu="1" role="toolbar" aria-label="视频节点工具"><div class="shadoxai-video-toolbar-scroll">${actions.map(action=>`${action.key==='tags'?'<span class="shadoxai-video-toolbar-divider" aria-hidden="true"></span>':''}<button type="button" data-smart-node-action="${action.key}" data-node-id="${escapeAttr(node.id)}" ${action.enabled?'':'disabled'} aria-label="${escapeAttr(action.label)}" title="${escapeAttr(action.hint||action.label)}">${action.key==='asset'?smartSaveAssetIcon:action.key==='preview'?smartExpandIcon:shadoxaiSvg('video-tool-'+action.key)||`<i data-lucide="${action.icon}"></i>`}${action.compact?'':`<span>${action.label}</span>`}</button>`).join('')}</div></div>`;
 }
 function positionShadoxAIVideoToolbars(){
     if(!shell||!world)return;
