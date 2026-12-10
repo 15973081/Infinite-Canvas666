@@ -2474,9 +2474,6 @@ async function resumeSmartPendingNode(node){
                     scheduleSave();
                     return;
                 }
-                if(task.kind === 'video' && e.videoResult?.cost?.billing_source === 'volcengine_usage'){
-                    const pendingRun = smartPendingTaskRun(node, task, 'video');
-                    addSmartGenerationLog({run:{...pendingRun, canvasTaskId:task.taskId, kind:'video', ...window.VolcengineVideoBilling.metadata(e.videoResult)},
                 if(task.authRetry&&e.canvasTaskRecord?.media_failure?.error_code==='FACE_AUTH_REQUIRED'){
                     const {payload,refs}=task.authRetry;
                     const source=nodes.find(n=>n.id===(payload.canvas_target?.source_node_id||node.id));
@@ -2491,6 +2488,9 @@ async function resumeSmartPendingNode(node){
                         await queueAndResumeSmartApiTasks(node,submitted,{kind:'video',run:task.run,archiveExisting:false});
                     },current);
                 }
+                if(task.kind === 'video' && e.videoResult?.cost?.billing_source === 'volcengine_usage'){
+                    const pendingRun = smartPendingTaskRun(node, task, 'video');
+                    addSmartGenerationLog({run:{...pendingRun, canvasTaskId:task.taskId, kind:'video', ...window.VolcengineVideoBilling.metadata(e.videoResult)},
                         outputs:[], runMs:nowMs() - Number(task.startedAt || nowMs()), error:e.message});
                 }
                 node.pendingTasks = smartPendingTasks(node).filter(item => item.taskId !== task.taskId);

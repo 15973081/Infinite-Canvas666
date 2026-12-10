@@ -54,7 +54,7 @@ body:is(.studio-skin,.studio-login,.studio-media-editor) ::selection {
     background: var(--studio-accent);
     color: var(--studio-accent-text);
 }
-body:is(.studio-skin,.studio-login,.studio-media-editor) :is(button,a,input,textarea,select,summary):focus-visible {
+body:is(.studio-skin,.studio-login,.studio-media-editor) :is(button,a,input,textarea,select,summary):where(:not(.asset-dialog *)):focus-visible {
     outline: 2px solid var(--studio-focus);
     outline-offset: 3px;
 }

@@ -4232,14 +4232,14 @@ function smartNodeToolbarHtml(node){
         ] : []),
         ...(canEditImage ? [{key:'depth-local', icon:'layers', label:'深度图（本地）', enabled:true}] : []),
         ...(kind === 'video' ? [{key:'depth-video', icon:'layers', label:'生成深度视频', enabled:smartNodeGenerationToolEnabled('depth-video')}] : []),
-        {key:'asset', icon:'library-big', label:'素材库', enabled:kind === 'image' || kind === 'video'},
+        {key:'asset', icon:'folder-plus', label:'保存到素材库', enabled:kind === 'image' || kind === 'video'},
         {key:'auth', icon:'shield-check', label:'认证', enabled:kind === 'image' || kind === 'video'},
         ...(canEditImage && node.generationKind==='image' ? [{key:'image-history', icon:'history', label:'生成历史', enabled:!!window.CanvasSession?.enabled}] : []),
         {key:'download', icon:'download', label:'下载', enabled:true}
     ];
     return `<div class="smart-node-floating-menu" data-smart-node-menu="1">${actions.map(action => `
         <button type="button" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'} title="${escapeAttr(action.label)}">
-            <i data-lucide="${escapeAttr(action.icon)}"></i><span>${escapeHtml(action.label)}</span>
+            ${action.key==='asset'?smartSaveAssetIcon:`<i data-lucide="${escapeAttr(action.icon)}"></i>`}<span>${escapeHtml(action.label)}</span>
         </button>`).join('')}</div>`;
 }
 

@@ -297,17 +297,6 @@
             <div id="assetGrid" class="asset-grid"></div>
             <div id="workflowEmpty" class="workflow-empty" style="display:none">工作流资产先预留在这里，后续接入。</div>
         </aside>
-        <div id="assetDialogBackdrop" class="studio-modal-backdrop asset-dialog-backdrop" hidden>
-            <div class="asset-dialog">
-                <div class="asset-dialog-title"><i data-lucide="folder-pen"></i><span id="assetDialogTitle">命名</span></div>
-                <textarea id="assetDialogInput" class="asset-dialog-input" rows="1" autocomplete="off"></textarea>
-                <select id="assetDialogTarget" class="asset-dialog-input" hidden></select>
-                <div class="asset-dialog-actions">
-                    <button id="assetDialogCancel" class="asset-dialog-btn secondary" type="button">取消</button>
-                    <button id="assetDialogOk" class="asset-dialog-btn primary" type="button">确定</button>
-                </div>
-            </div>
-        </div>
         <div id="assetHoverPreview" class="asset-hover-preview" hidden>
             <img alt="asset preview">
             <div class="asset-hover-name"></div>
@@ -495,6 +484,25 @@
             </div>
         </div>
         <div id="mentionPreview" class="mention-preview"><img alt="preview"></div>
+    </div>
+    <div id="assetDialogBackdrop" class="studio-modal-backdrop" hidden>
+        <section class="asset-dialog" role="dialog" aria-modal="true" aria-labelledby="assetDialogTitle">
+            <header class="asset-dialog-header">
+                <span class="asset-dialog-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span><h2 id="assetDialogTitle">命名</h2>
+                <button type="button" class="asset-dialog-close" aria-label="关闭" onclick="assetDialogCancel.click()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            </header>
+            <div class="asset-dialog-body">
+                <textarea id="assetDialogInput" class="asset-dialog-input" rows="1" autocomplete="off"></textarea>
+                <div id="assetDestinationField" hidden>
+                    <label for="assetDialogTarget">目标素材库与分组</label>
+                    <select id="assetDialogTarget" data-studio-select data-select-path data-select-label="目标素材库与分组" hidden></select>
+                </div>
+            </div>
+            <footer class="asset-dialog-actions">
+                <button id="assetDialogCancel" class="asset-dialog-btn secondary" type="button">取消</button>
+                <button id="assetDialogOk" class="asset-dialog-btn primary" type="button">确定</button>
+            </footer>
+        </section>
     </div>
     <script src="/static/js/volcengine-video-billing.js"></script>
     <script src="/static/js/canvas-ledger.js"></script>

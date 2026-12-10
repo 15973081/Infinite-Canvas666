@@ -176,9 +176,9 @@ body.studio-smart-canvas :is(.member-media-preview,.member-canvas-results) [hidd
 .world.smart-multi-selected .smart-node-floating-menu { display: none; }
 .smart-node-floating-menu:not(.shadoxai-video-toolbar) { overflow-x:auto; }
 .shadoxai-video-toolbar-scroll { display:flex; align-items:center; max-width:100%; overflow-x:auto; scrollbar-width:thin; }
-.shell .smart-node-floating-menu button { display:inline-flex; align-items:center; justify-content:center; height:30px; padding:0 8px; gap:4px; border:0; border-radius:8px; background:transparent; font-size:14px; line-height:1; font-weight:400; flex-shrink:0; color:#aeb6c5; cursor:pointer; transition:none; }
+.shell .smart-node-floating-menu button { display:inline-flex; align-items:center; justify-content:center; height:30px; padding:0 8px; gap:4px; border:0; border-radius:8px; background:transparent; font-size:14px; line-height:1; font-weight:400; flex-shrink:0; color:#d4d4d8; cursor:pointer; transition:background-color .15s,color .15s; }
 .shell .smart-node-floating-menu button svg { width:16px; height:16px; }
-.shell .smart-node-floating-menu button:hover { background:#252529; color:#fafafa; transform:none; }
+.shell .smart-node-floating-menu button:hover { background:rgb(255 255 255 / .08); color:#f4f4f5; transform:none; }
 .shell .smart-node-floating-menu button:disabled { opacity:1; color:#59606b; cursor:not-allowed; background:transparent; }
 .shadoxai-video-toolbar-divider { height:20px; width:1px; margin:0 4px; background:#313136; flex-shrink:0; }
 .shadoxai-video-depth-menu { position:fixed; z-index:100105; width:300px; padding:16px; background:#141416; border:1px solid #313136; border-radius:12px; color:#aeb6c5; font:14px/1.5 Inter,system-ui,sans-serif; }

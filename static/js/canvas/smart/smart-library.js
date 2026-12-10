@@ -559,22 +559,50 @@ async function chooseSmartAssetTarget(){
     await loadAssetLibrary();
     const targets = assetLibraries().flatMap(library => library.readonly ? [] : (library.categories || [])
         .filter(category => ['image','media'].includes(String(category.type || 'image').toLowerCase()) && !category.readonly)
-        .map(category => ({libraryId:library.id, categoryId:category.id, label:`${library.name || '素材库'} / ${category.name || '分组'}`})));
-    if(!targets.length){ toast('请先创建可编辑的素材库和图片分组'); return null; }
+        .map(category => ({libraryId:library.id, categoryId:category.id, libraryName:library.name || '素材库', groupName:category.name || '分组', label:`${library.name || '素材库'} / ${category.name || '分组'}`})));
+    if(!targets.length) toast('请先创建可编辑的素材库和图片分组');
+    const field = document.getElementById('assetDestinationField');
+    const opener = document.activeElement;
     return new Promise(resolve => {
-        assetDialogTitle.textContent = '选择素材库 / 分组';
+        assetDialogTitle.textContent = '保存到素材库';
+        field.hidden=false;
+        assetDialogOk.disabled=!targets.length;
         assetDialogInput.hidden = true;
         assetDialogTarget.hidden = false;
-        assetDialogTarget.innerHTML = targets.map((target, index) => `<option value="${index}" ${target.libraryId === smartAssetPanel.state.libraryId && target.categoryId === smartAssetPanel.state.categoryId ? 'selected' : ''}>${escapeHtml(target.label)}</option>`).join('');
+        assetDialogTarget.innerHTML = targets.map((target, index) => `<option value="${index}" data-library="${escapeAttr(target.libraryName)}" data-group="${escapeAttr(target.groupName)}" ${target.libraryId === smartAssetPanel.state.libraryId && target.categoryId === smartAssetPanel.state.categoryId ? 'selected' : ''}>${escapeHtml(target.label)}</option>`).join('');
         assetDialogBackdrop.hidden = false;
         assetDialogBackdrop.classList.add('open');
-        assetDialogTarget.focus();
+        window.StudioSelect?.refresh();
+        const trigger=field.querySelector('[role=combobox]') || assetDialogTarget;
+        (targets.length ? trigger : assetDialogCancel).focus();
+        const closeButton = assetDialogBackdrop.querySelector('.asset-dialog-close');
+        const onKey = event => {
+            if(event.key === 'Escape'){
+                event.preventDefault();
+                event.stopPropagation();
+                assetDialogCancel.click();
+            } else if(event.key === 'Tab'){
+                const last = assetDialogOk.disabled ? assetDialogCancel : assetDialogOk;
+                if(event.shiftKey && document.activeElement === closeButton){
+                    event.preventDefault();
+                    last.focus();
+                } else if(!event.shiftKey && document.activeElement === last){
+                    event.preventDefault();
+                    closeButton.focus();
+                }
+            }
+        };
+        assetDialogBackdrop.addEventListener('keydown',onKey);
         const cleanup = result => {
             assetDialogBackdrop.classList.remove('open');
             assetDialogBackdrop.hidden = true;
+            field.hidden=true;
+            assetDialogOk.disabled=false;
+            assetDialogBackdrop.removeEventListener('keydown',onKey);
             assetDialogTarget.hidden = true;
             assetDialogInput.hidden = false;
             assetDialogOk.onclick = assetDialogCancel.onclick = assetDialogBackdrop.onmousedown = null;
+            opener?.focus({preventScroll:true});
             resolve(result);
         };
         assetDialogOk.onclick = () => cleanup(targets[Number(assetDialogTarget.value || 0)] || targets[0]);
@@ -701,8 +729,6 @@ function pollSmartImageFaceAuth(nodeId, index, itemId, libraryId, provider, atte
     }, 6000);
 }
 
-async function quickFaceAuthSmartImage(nodeId, index){
-    const node = nodes.find(entry => entry.id === nodeId);
 function smartMediaRegistrationProvider(image){
     const item=window.CanvasAssetAuth.findItem(assetLibraries(),image||{});
     const id=item?.registrations?.volcengine?.provider_id||image?.asset_uris?.volcengine_provider_id;
@@ -743,6 +769,8 @@ async function smartReferenceCertification(ref,provider,{valid=()=>!isSmartCanva
         }});
 }
 
+async function quickFaceAuthSmartImage(nodeId, index){
+    const node = nodes.find(entry => entry.id === nodeId);
     const image = node?.images?.[index];
     if(!image?.url) return;
     const sourceUrl = image.url;

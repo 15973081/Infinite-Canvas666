@@ -54,6 +54,8 @@ function shadoxaiConnectionMenuTypes(node,port){
 function shadoxaiCanConnect(from,to){return !!window.ShadoxAICanvasAssets.connectionRules[shadoxaiNativeNodeType(from)]?.source.includes(shadoxaiNativeNodeType(to));}
 
 const SHADOXAI_VIDEO_DEFERRED=new Set(['continuation']);
+const smartSaveAssetIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>';
+const smartExpandIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
 function shadoxaiVideoToolbarActions(node){
     const editing=!isSmartCanvasLocked();
     const later=(key,label,icon)=>({key,label,icon,enabled:false,hint:label+' · 后续接入',deferred:true});
@@ -70,13 +72,13 @@ function shadoxaiVideoToolbarActions(node){
         {key:'tags',label:'标签',icon:'tag',enabled:true,compact:true}, {key:'video-history',label:'生成历史',icon:'history',enabled:!!window.CanvasSession?.enabled,compact:true,hint:window.CanvasSession?.enabled?'查看生成素材历史':'请在成员画布中查看生成历史'},
         {key:'download',label:'下载',icon:'download',enabled:true,compact:true},
         {key:'preview',label:'放大预览',icon:'maximize-2',enabled:true,compact:true},
-        {key:'asset',label:'保存到资产库',icon:'library-big',enabled:editing,compact:true},
+        {key:'asset',label:'保存到素材库',icon:'folder-plus',enabled:editing,compact:true},
         {key:'auth',label:'素材认证 · '+auth.label,icon:'shield-check',enabled:editing&&auth.kind!=='active',hint:auth.kind==='pending'?'刷新认证状态':'素材认证 · '+auth.label}
     ];
 }
 function shadoxaiVideoToolbarHtml(node){
     const actions=shadoxaiVideoToolbarActions(node);
-    return `<div class="smart-node-floating-menu shadoxai-video-toolbar" data-smart-node-menu="1" role="toolbar" aria-label="视频节点工具"><div class="shadoxai-video-toolbar-scroll">${actions.map(action=>`${action.key==='tags'?'<span class="shadoxai-video-toolbar-divider" aria-hidden="true"></span>':''}<button type="button" data-smart-node-action="${action.key}" data-node-id="${escapeAttr(node.id)}" ${action.enabled?'':'disabled'} ${action.deferred?'data-deferred="true"':''} aria-label="${escapeAttr(action.label)}" title="${escapeAttr(action.hint||action.label)}">${shadoxaiSvg('video-tool-'+action.key)||`<i data-lucide="${action.icon}"></i>`}${action.compact?'':`<span>${action.label}</span>`}</button>`).join('')}</div></div>`;
+    return `<div class="smart-node-floating-menu shadoxai-video-toolbar" data-smart-node-menu="1" role="toolbar" aria-label="视频节点工具"><div class="shadoxai-video-toolbar-scroll">${actions.map(action=>`${action.key==='tags'?'<span class="shadoxai-video-toolbar-divider" aria-hidden="true"></span>':''}<button type="button" data-smart-node-action="${action.key}" data-node-id="${escapeAttr(node.id)}" ${action.enabled?'':'disabled'} ${action.deferred?'data-deferred="true"':''} aria-label="${escapeAttr(action.label)}" title="${escapeAttr(action.hint||action.label)}">${action.key==='asset'?smartSaveAssetIcon:action.key==='preview'?smartExpandIcon:shadoxaiSvg('video-tool-'+action.key)||`<i data-lucide="${action.icon}"></i>`}${action.compact?'':`<span>${action.label}</span>`}</button>`).join('')}</div></div>`;
 }
 function positionShadoxAIVideoToolbars(){
     if(!shell||!world)return;

@@ -60,6 +60,14 @@
             }
             else list.removeAttribute('aria-activedescendant');
         }
+        function captionFor(element,option){
+            element.textContent=option?.text || '暂无可选项';
+            if(!option?.hasAttribute('data-library'))return;
+            const library=node('span','studio-select-library'),slash=node('span','studio-select-slash'),group=node('span','studio-select-group');
+            library.textContent=option.dataset.library;slash.textContent='/';group.textContent=option.dataset.group;
+            element.replaceChildren(library,slash,group);
+            if(element===text)element.prepend(icon('folder'));
+        }
         function render() {
             const query = (search?.value || '').trim().toLocaleLowerCase();
             options = [...select.options].filter(op => !op.hidden && !op.parentElement.hidden && op.text.toLocaleLowerCase().includes(query));
@@ -67,7 +75,7 @@
             for (const op of options) {
                 const item = node('button', 'studio-select-option'); item.type = 'button'; item.tabIndex = -1;
                 item.id = list.id + '-' + op.index;
-                const caption=node('span','studio-select-option-label');caption.textContent=op.text;item.append(caption,icon('check'));
+                const caption=node('span','studio-select-option-label');captionFor(caption,op);item.append(caption,icon('check'));
                 item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(op.selected));
                 item.disabled = op.disabled || (op.parentElement.tagName === 'OPTGROUP' && op.parentElement.disabled);
                 item.setAttribute('aria-disabled', String(item.disabled));
@@ -82,14 +90,14 @@
             const r=trigger.getBoundingClientRect(),bottom=innerHeight-r.bottom-14,top=r.top-14;
             const above=bottom<180&&top>bottom;
             menu.style.width=Math.min(Math.max(r.width,160),innerWidth-16)+'px';
-            menu.style.maxHeight=Math.min(320,Math.max(40,above?top:bottom))+'px';
+            menu.style.maxHeight=Math.min(select.hasAttribute('data-select-path')?220:320,Math.max(40,above?top:bottom))+'px';
             menu.style.left=Math.max(8,Math.min(r.left,innerWidth-menu.getBoundingClientRect().width-8))+'px';
             menu.style.top=(above?Math.max(8,r.top-menu.getBoundingClientRect().height-6):r.bottom+6)+'px';
         }
         function sync() {
             for(const [op,restore]of optionHooks)if(!select.contains(op)){restore();optionHooks.delete(op);}
             for(const op of select.options)if(!optionHooks.has(op))optionHooks.set(op,watchProperty(op,HTMLOptionElement.prototype,'selected'));
-            text.textContent = select.selectedOptions[0]?.text || '暂无可选项';
+            captionFor(text,select.selectedOptions[0]);
             trigger.title = text.textContent; trigger.disabled = select.matches(':disabled') || !select.options.length;
             trigger.setAttribute('aria-disabled', String(trigger.disabled));
             trigger.setAttribute('aria-required',String(select.required));trigger.removeAttribute('aria-invalid');wrap.hidden=select.hidden;
@@ -158,7 +166,7 @@
     function icon(name){
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
         for(const [key,value]of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.75','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true','data-select-icon':name}))svg.setAttribute(key,value);
-        const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',name==='check'?'M20 6 9 17l-5-5':'m6 9 6 6 6-6');svg.append(path);return svg;
+        const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',name==='folder'?'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z':name==='check'?'M20 6 9 17l-5-5':'m6 9 6 6 6-6');svg.append(path);return svg;
     }
     document.addEventListener('pointerdown', event => { if (opened && !opened.wrap.contains(event.target)) opened.close(); });
     document.addEventListener('focusin', event => { if (opened && !opened.wrap.contains(event.target)) opened.close(); });
