@@ -3,7 +3,7 @@
 Extracted from main.py — Phase 1 physical split, no behavior changes.
 """
 from typing import Literal, List, Dict, Any, Optional, Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from fastapi import UploadFile
 
@@ -96,7 +96,12 @@ class ImageTaskQueryRequest(BaseModel):
 
 # ── Canvas Video ──
 
+class VideoImageReference(AIReference):
+    asset_item_id: str = ""
+
+
 class CanvasVideoRequest(BaseModel):
+    _unverified_image_indices: Optional[List[int]] = PrivateAttr(default=None)
     canvas_target: Optional[CanvasTaskTarget] = None
     canvas_id: str = Field(default="", max_length=96)
     client_task_id: str = Field(default="", max_length=96)
@@ -107,7 +112,7 @@ class CanvasVideoRequest(BaseModel):
     aspect_ratio: str = "16:9"
     resolution: str = ""
     size: str = ""
-    images: List[AIReference] = []
+    images: List[VideoImageReference] = []
     videos: List[str] = []
     audios: List[str] = []
     enhance_prompt: bool = False

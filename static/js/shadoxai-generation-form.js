@@ -11,6 +11,14 @@
         const plan=()=>ShadoxAIReshootReferences.plan(node);
         function graphData(currentPlan,values){
             const refs=currentPlan.incomingNodes.map(source=>({...source,data:{...source.data,url:source.data.url?displayMediaUrl(source.data.url):undefined}}));
+            const provider=apiProviders.find(item=>item.id===smartSettingsForNode(node).videoProvider);
+            for(const source of refs){
+                const entry=currentPlan.byId.get(source.id);
+                if(entry?.kind==='image'&&smartSettingsForNode(node).apiKind==='video'){
+                    const state=smartFaceAuthState(smartCurrentFaceAuthRef(entry.media),CanvasAssetAuth.registrationPlatform(provider)?provider:smartMediaRegistrationProvider(entry.media));
+                    source.data.certification=CanvasAssetAuth.presentation(state.status);
+                }
+            }
             return {nodes:[{id:node.id,type:smartSettingsForNode(node).apiKind==='video'?'video-gen':'image-gen',position:{x:node.x,y:node.y},data:{params:values}},...refs],edges:refs.map(source=>({id:source.id+'->'+node.id,source:source.id,target:node.id}))};
         }
         function data(){
@@ -111,6 +119,14 @@
         try{
             repairModelSelection();
             handle=await api.mountGenerationForm(target,{data:data(),nodeId:node.id,formVariant:smartSettingsForNode(node).apiKind==='video'?'video-gen':'default',showCameraParamsEntry:smartSettingsForNode(node).apiKind==='image',showCamerawork:false,showSubjects:false,viewport,disabled:!editable(),textareaPlaceholder:reshoot?'在此输入重拍提示词…':smartSettingsForNode(node).apiKind==='video'?'在此输入视频提示词…':undefined,fieldLabelOverrides:{includeAudio:'生成声音',outputFormat:'输出格式',watermark:'水印',enhancePrompt:'提示词增强',enableUpsample:'超分辨率',cameraFixed:'固定镜头',quality:'画质',duration:'时长',customWidth:'宽度',customHeight:'高度',customRatioWidth:'比例宽',customRatioHeight:'比例高'},canPreview:source=>!String(source.data.url||'').startsWith('asset://'),subjectApi:ShadoxAISubjects.adapter(node,current),subjectMediaUrl:url=>displayMediaUrl({url}),atMentionPicker:{getModel:mentionModel,connect:id=>allowed()&&ShadoxAIReshootReferences.connect(node,id)},enabledProtocols:['at-mention','hash-rich','subject-reference'],graphActions,onProviderChange:selectProvider,onStageChange:stage=>changed({...data().value,draft:String(stage==='draft')}),onChange:changed,onSubmit:async()=>{if(allowed())await runGeneration();},onNotice:toast,onOpenAssets:assets,
+                onReferenceCertification(id){
+                    if(!allowed())return;
+                    const entry=plan().byId.get(id);
+                    if(!entry)return;
+                    const selected=apiProviders.find(item=>item.id===smartSettingsForNode(node).videoProvider);
+                    const provider=CanvasAssetAuth.registrationPlatform(selected)?selected:smartMediaRegistrationProvider(entry.media);
+                    smartReferenceCertification(entry.media,provider,{valid:allowed,refreshPending:true}).catch(e=>toast(e.message)).finally(refresh);
+                },
                 readCameraPreferences:()=>{try{const value=JSON.parse(localStorage.getItem(key)||'null'),indices=value?.indices;if(!indices||Object.entries(ShadoxAIPromptCatalog).some(([name,items])=>!Number.isInteger(indices[name])||indices[name]<0||indices[name]>=items.length))return null;return {indices};}catch{return null;}},writeCameraPreferences:indices=>{if(allowed())localStorage.setItem(key,JSON.stringify({indices}));},
                 onFormRoot:(root,fullscreen)=>{root.dataset.generationKind=smartSettingsForNode(node).apiKind;surface=root;queueMicrotask(()=>{if(!current()||!root.isConnected)return;if(fullscreen){root.parentElement.classList.add('shadoxai-native-generation-fullscreen');onRoot(root.parentElement,true);}positionComposerForNode(node);})}});
             if(!current()){destroy();return;}composer.classList.add('shadoxai-native-form-active');refresh();positionComposerForNode(node);return {refresh,destroy,flush:()=>{if(allowed()){const value=handle.instance.getSerializedPrompt();if(typeof value==='string'&&value!==raw())project(value);}},updateViewport:()=>{if(current())handle.setViewport(viewport);},surface:()=>surface};

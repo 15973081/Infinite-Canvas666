@@ -1996,7 +1996,7 @@ async function runGeneration(){
         if(e?.resultPending || !writeGuard.valid()){writeGuard.pause();return;}
         restoreUi();
         pendingNode.pending = 0;
-        if(branchNode){
+        if(branchNode&&!e.canvasTaskRecord?.media_failure?.unverified_image_indices?.length){
             nodes = nodes.filter(n => n.id !== branchNode.id);
             canvas.connections = (canvas.connections || []).filter(c => c.from !== branchNode.id && c.to !== branchNode.id);
             if(ownsUi())smartSelection.taskFailed(node.id);
@@ -2073,6 +2073,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,inputBin
         const useFrameRoles = targetPlatform !== 'volcengine' && runSettings.videoUseFrameRoles;
         const refImages = imageRefsOnly(uploadedRefs).map((ref, i) => {
             const item = {url:effUrl(ref), name:ref.name || `图${i + 1}`};
+            if(targetProvider&&ref.asset_item_id)item.asset_item_id=ref.asset_item_id;
             if(nativeRoles)item.role=nativeRoles[i];
             if(useFrameRoles&&!nativeRoles){
                 if(i === 0) item.role = 'first_frame';
@@ -2106,29 +2107,37 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,inputBin
             ...(runSettings.videoDraft?{draft:true,resolution:'480p'}:{})
         };
         if(runSettings.videoDraft&&!SeedanceDrafts.supported((apiProviders||[]).find(p=>p.id===runSettings.videoProvider),runSettings.videoModel))throw Error('当前模型或厂商不支持样片模式，请关闭样片模式或重新选择模型');
-        if(targetPlatform==='volcengine'&&isSeedance25VideoModel(runSettings.videoModel)&&runSettings.videoOutputFormat&&!options.draftSource)payload.output_format=runSettings.videoOutputFormat;
+        if(targetPlatform==='volcengine'&&runSettings.videoOutputFormat&&isSeedance25VideoModel(runSettings.videoModel)&&!options.draftSource)payload.output_format=runSettings.videoOutputFormat;
         if(options.preview)return payload;
-        if(inputBinding){payload.canvas_target=await inputBinding.prepare();inputBinding.beginSubmission();}
-        const taskId = options.taskId || uid('canvas_vid');
-        const submission = (window.CanvasApi?.createCanvasVideoTaskRequest
-            ? window.CanvasApi.createCanvasVideoTaskRequest({...payload,client_task_id:taskId,canvas_id:canvasId})
-            : fetch('/api/canvas-video-tasks', {
-            method:'POST',
-            headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({...payload, client_task_id:taskId, canvas_id:canvasId})
-        })).then(async r => {
-            if(!r.ok){const error=new Error(await smartResponseErrorMessage(r, '生成失败'));error.status=r.status;throw error;}
-            const task = await r.json();
-            if(task?.task_id !== taskId) throw new Error('生成失败');
-            inputBinding?.remember(task);return task;
-        });
-        // The request is already in flight, while the client-generated ID can be
-        // persisted synchronously before the user has a chance to leave the canvas.
-        submission.catch(() => {});
-        return {taskIds:[taskId], count:1, providerId:payload.provider_id, model:payload.model, submission,inputBinding};
+        const authRetry=targetProvider&&!options.draftSource&&refImages.some(image=>!image.url.startsWith('asset://'))?
+            {payload,refs:imageRefsOnly(currentRefs)}:null;
+        const task=await submitSmartVideoTask(payload,inputBinding,options.taskId);
+        if(authRetry)task.authRetry=authRetry;
+        return task;
     } finally {
         if(!options.preview)transientSmartCloudLinks = [];
     }
+}
+
+async function submitSmartVideoTask(payload,inputBinding,taskId){
+    if(inputBinding){payload.canvas_target=await inputBinding.prepare();inputBinding.beginSubmission();}
+    taskId ||= uid('canvas_vid');
+    const submission = (window.CanvasApi?.createCanvasVideoTaskRequest
+        ? window.CanvasApi.createCanvasVideoTaskRequest({...payload,client_task_id:taskId,canvas_id:canvasId})
+        : fetch('/api/canvas-video-tasks', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...payload, client_task_id:taskId, canvas_id:canvasId})
+    })).then(async r => {
+        if(!r.ok){const error=new Error(await smartResponseErrorMessage(r, '生成失败'));error.status=r.status;throw error;}
+        const task = await r.json();
+        if(task?.task_id !== taskId) throw new Error('生成失败');
+        inputBinding?.remember(task);return task;
+    });
+    // The request is already in flight, while the client-generated ID can be
+    // persisted synchronously before the user has a chance to leave the canvas.
+    submission.catch(() => {});
+    return {taskIds:[taskId],count:1,providerId:payload.provider_id,model:payload.model,submission,inputBinding};
 }
 
 async function runModelscopeGeneration(prompt, refs, runSettings=settings){
@@ -2204,6 +2213,7 @@ async function queueAndResumeSmartApiTasks(node, taskResult, options={}){
     node.pendingTasks = taskIds.map(taskId => attachSmartTaskBinding({
         taskId,
         kind,
+        ...(taskResult.authRetry?{authRetry:taskResult.authRetry}:{}),
         providerId:taskResult.providerId,
         model:taskResult.model,
         startedAt:Number(options.startedAt || nowMs()),
@@ -2467,6 +2477,20 @@ async function resumeSmartPendingNode(node){
                 if(task.kind === 'video' && e.videoResult?.cost?.billing_source === 'volcengine_usage'){
                     const pendingRun = smartPendingTaskRun(node, task, 'video');
                     addSmartGenerationLog({run:{...pendingRun, canvasTaskId:task.taskId, kind:'video', ...window.VolcengineVideoBilling.metadata(e.videoResult)},
+                if(task.authRetry&&e.canvasTaskRecord?.media_failure?.error_code==='FACE_AUTH_REQUIRED'){
+                    const {payload,refs}=task.authRetry;
+                    const source=nodes.find(n=>n.id===(payload.canvas_target?.source_node_id||node.id));
+                    const current=()=>canvas===originCanvas&&writeGuard.valid()&&nodes.includes(source)&&nodes.includes(node)&&!node.running&&!smartPendingTasks(node).length;
+                    CanvasAssetAuth.offerRetry(e.canvasTaskRecord.media_failure,async(indices,valid)=>{
+                        const retry=structuredClone(payload),provider=apiProviders.find(p=>p.id===payload.provider_id);
+                        for(const i of indices)retry.images[i].url=await smartReferenceCertification(refs[i],provider,{valid});
+                        if(!valid())throw Error('原任务的画布已更改');
+                        retry.trusted_asset=true;
+                        const binding=smartTaskInputBinding(source,node,canvasTaskWriteGuard(source,node));
+                        const submitted=await submitSmartVideoTask(retry,binding);
+                        await queueAndResumeSmartApiTasks(node,submitted,{kind:'video',run:task.run,archiveExisting:false});
+                    },current);
+                }
                         outputs:[], runMs:nowMs() - Number(task.startedAt || nowMs()), error:e.message});
                 }
                 node.pendingTasks = smartPendingTasks(node).filter(item => item.taskId !== task.taskId);

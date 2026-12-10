@@ -2690,11 +2690,23 @@ VIDEO_TASK_FAILURE_STATUSES = {
     "CANCELED", "CANCELLED", "TIMEOUT", "TIMEDOUT", "REJECTED", "EXPIRED",
 }
 
-def humanize_video_task_failure(reason) -> str:
+def video_face_auth_rejection(reason):
+    text = str(reason or "").lower()
+    if "outputvideosensitivecontentdetected" in text or "inputtextsensitivecontentdetected" in text:
+        return False
+    return any(marker in text for marker in (
+        "inputimagesensitivecontentdetected.privacyinformation", "may contain real person",
+        "contains a real person", "real person verification", "face_auth_required",
+    ))
+
+
+def humanize_video_task_failure(reason, provider=None) -> str:
     """把上游视频任务的失败原因转成对用户友好的中文提示。
     目前主要处理 veo（Google）的内容安全过滤码。"""
     text = str(reason or "").strip()
     upper = text.upper()
+    if provider and is_volcengine_provider(provider) and video_face_auth_rejection(text):
+        return "参考图片需要完成真人素材认证后再生成。"
     # veo 知名人物/真人面孔过滤
     if "PROMINENT_PEOPLE_FILTER" in upper or "PROMINENT_PEOPLE" in upper:
         return (
@@ -2765,7 +2777,7 @@ async def wait_for_video_task(client, provider, task_id, submit_url="", on_progr
         if status in VIDEO_TASK_FAILURE_STATUSES:
             error = task_data.get("error") if isinstance(task_data.get("error"), dict) else {}
             reason = task_data.get("fail_reason") or task_data.get("message") or error.get("message") or raw.get("error") or raw.get("message") or str(raw)
-            raise polling_error(raw, task_id, humanize_video_task_failure(reason), response.headers)
+            raise polling_error(raw, task_id, humanize_video_task_failure(reason, provider), response.headers)
         delay = min(delay * 1.6, 12)
     raise HTTPException(status_code=504, detail=f"视频生成任务超时：{last_payload or task_id}")
 

@@ -823,6 +823,8 @@ async def check_asset_library_avatar(item_id: str, payload: AssetAvatarRegisterR
     validate_avatar_registration_scope(reg,provider,platform,provider.get("volcengine_project_name") if platform == "volcengine" else payload.project_name)
     task_id = str(reg.get("task_id") or "").strip()
     if not task_id:
+        if reg.get("status") in {"Queued", "Uploading", "Failed", "Cancelled"}:
+            return {"library": lib, "item": target_item}
         raise HTTPException(status_code=400, detail="该素材还没有提交到这个平台的认证审核。")
     if platform == "apimart":
         result = await check_apimart_avatar_task(provider, task_id)

@@ -60,3 +60,39 @@ for(const kind of ['classic','smart']) for(const media of ['image','audio']) tes
     assert.ok(!writes.some(row=>/avatar|generate|video-task/.test(row.path)),'inspection makes no certification or generation request');
     assert.deepEqual(errors,[]);
 });
+
+test('classic video retries its original request after reference certification',async t=>{
+    const {page,errors}=await fixture(t,'classic',false);
+    const item={id:'ref',url:'/test-image.svg',kind:'image',registrations:{}};
+    const library={libraries:[{id:'lib',name:'素材库',categories:[{id:'cat',name:'参考图',type:'image',items:[item]}]}]};
+    const calls=[],actions=[];
+    await page.route('**/api/asset-library**',route=>{
+        if(route.request().method()==='POST'){
+            actions.push(new URL(route.request().url()).pathname.split('/').pop());
+            item.registrations.volcengine={status:'Active',asset_uri:'asset://cached',provider_id:'volcengine',project_name:'default'};
+        }
+        return route.fulfill({json:{library,item}});
+    });
+    await page.route('**/api/canvas-video-tasks**',route=>{
+        if(route.request().method()==='POST'){
+            calls.push(route.request().postDataJSON());return route.fulfill({json:{task_id:'task-'+calls.length}});
+        }
+        return route.fulfill({json:calls.length===1?{status:'failed',error:'参考图需认证',
+            media_failure:{error_code:'FACE_AUTH_REQUIRED',unverified_image_indices:[0],unverified_asset_ids:['ref']}}:
+            {status:'succeeded',result:{videos:['/output/result.mp4']}}});
+    });
+    await page.evaluate(async()=>{
+        apiProviders=[{id:'volcengine',protocol:'volcengine',enabled:true,has_key:true,video_models:['doubao-seedance-2-5-pro']}];
+        nodes.push({id:'image',type:'image',url:'/test-image.svg',asset_item_id:'ref',asset_library_id:'lib',x:0,y:0},
+            {id:'prompt',type:'prompt',text:'镜头向前',x:0,y:180},
+            {id:'video',type:'video',apiProvider:'volcengine',model:'doubao-seedance-2-5-pro',resolution:'720p',x:400,y:0});
+        connections.push({from:'image',to:'video'},{from:'prompt',to:'video'});render();
+        await runVideoNode('video');
+    });
+    assert.equal(calls.length,1);assert.deepEqual(actions,[]);
+    await page.getByRole('button',{name:'一键认证并重试'}).click();
+    await page.waitForFunction(()=>nodes.find(n=>n.id==='video')?.runStatus==='done');
+    assert.deepEqual(actions,['register-avatar']);assert.equal(calls.length,2);
+    assert.equal(calls[1].images[0].url,'asset://cached');assert.equal(calls[1].prompt,calls[0].prompt);
+    assert.deepEqual(errors,[]);
+});

@@ -166,3 +166,27 @@ def test_rpc_failure_retains_stage_code_and_request_id(monkeypatch):
         asyncio.run(media.volcengine_ark_asset_call(client,"CreateAsset",{}))
     assert exc.value.detail["request_id"]=="req-456" and exc.value.detail["action"]=="CreateAsset"
     assert exc.value.detail["code"]=="InvalidParameter.DownloadFailed"
+
+
+@pytest.mark.parametrize("upstream_id", ["", "remote-task"])
+def test_video_face_auth_receipt_identifies_only_unregistered_images(monkeypatch, upstream_id):
+    from app.models import CanvasVideoRequest
+    from app.routers import canvas
+    from app.services.media_failure import polling_error
+    provider = {"id": "volcengine", "protocol": "volcengine", "volcengine_project_name": "project-a"}
+    monkeypatch.setattr(canvas, "get_api_provider", lambda _: provider)
+    known = registered()
+    payload = CanvasVideoRequest(prompt="继续", provider_id="volcengine", images=[
+        {"url": "asset://verified"}, {"url": known["url"]},
+        {"url": "/output/portrait.png", "asset_item_id": "portrait"}, {"url": "/output/local.png"}])
+    payload._unverified_image_indices = [2, 3]
+    raw = {"error": {"code": "InputImageSensitiveContentDetected.PrivacyInformation", "message": "Image rejected"}}
+    exc = polling_error(raw, upstream_id, "参考图需要认证") if upstream_id else HTTPException(400, detail=raw)
+    receipt = canvas.video_failure_receipt(exc, payload, upstream_id)
+    assert receipt["error_code"] == "FACE_AUTH_REQUIRED"
+    assert receipt["unverified_image_indices"] == [2, 3]
+    assert receipt["unverified_asset_ids"] == ["portrait"]
+    assert not receipt["retryable"]
+    raw["error"]["code"] = "InputImageSensitiveContentDetected.PolicyViolation"
+    generic = canvas.video_failure_receipt(HTTPException(400, detail=raw), payload, "")
+    assert "unverified_image_indices" not in generic

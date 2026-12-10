@@ -132,7 +132,7 @@ function smart() {
         }}},
     });
     load('smart-canvas.js',context,['smartAssetItemLocation','smartAuthenticatedUris',
-        'smartCurrentFaceAuthRef','smartVolcengineAssetUrisForRef','runApiVideoGeneration']);
+        'smartCurrentFaceAuthRef','smartVolcengineAssetUrisForRef','submitSmartVideoTask','runApiVideoGeneration']);
     return {context,owner,image,payload:()=>payload,run:async(refs,settings)=>{
         const task=await context.runApiVideoGeneration('test',refs,settings); await task.submission;
     }};

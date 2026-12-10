@@ -61,7 +61,53 @@
         if(status === 'Failed' || status === 'Cancelled') return '素材认证已失败或取消，请重新认证后再生成。';
         return '素材认证绑定已失效，请重新认证后再生成。';
     }
-    const api = {findItem,resolve,error,registrationPlatform,registrationReady,registrationProvider};
+    function presentation(status){
+        if(status === 'Active') return {label:'已生效',kind:'active'};
+        if(['Queued','Uploading','Processing'].includes(status)) return {label:'审核中',kind:'pending'};
+        if(status) return {label:'失败',kind:'failed'};
+        return {label:'未认证',kind:'missing'};
+    }
+    async function certify({item,libraryId,provider,request,apply,current,refreshOnly=false}){
+        const path='/api/asset-library/items/'+encodeURIComponent(item.id)+'/';
+        let state=resolve({},item,provider);
+        if(state.status==='ScopeMismatch') throw Error(error(state.status));
+        if(!current())throw Error('素材或画布已更改');
+        if(state.ready){apply(item);return state.uris.volcengine;}
+        let action=presentation(state.status).kind==='pending'||refreshOnly?'avatar-status':'register-avatar';
+        for(let attempt=0;attempt<101;attempt++){
+            if(!current())throw Error('素材或画布已更改');
+            const data=await request(path+action,libraryId,provider.id);
+            if(!current())throw Error('素材或画布已更改');
+            apply(data.item,data);
+            state=resolve({},data.item,provider);
+            if(state.ready)return state.uris.volcengine;
+            if(presentation(state.status).kind!=='pending')throw Error(data.item?.registrations?.volcengine?.detail||error(state.status));
+            if(refreshOnly)return '';
+            action='avatar-status';
+            await new Promise(resolve=>setTimeout(resolve,3000));
+        }
+        throw Error('素材仍在审核，请稍后刷新状态');
+    }
+    function offerRetry(receipt,run,current){
+        if(receipt?.error_code!=='FACE_AUTH_REQUIRED'||!receipt.unverified_image_indices?.length)return;
+        const panel=document.createElement('aside');
+        panel.className='canvas-auth-recovery';
+        const message=document.createElement('span'),button=document.createElement('button'),close=document.createElement('button');
+        message.setAttribute('role','status');
+        message.textContent='待认证参考图：'+receipt.unverified_image_indices.map(index=>'图片 '+(index+1)).join('、');
+        button.textContent='一键认证并重试';close.textContent='关闭';
+        close.onclick=()=>panel.remove();
+        button.onclick=async()=>{
+            button.disabled=true;message.textContent='正在认证参考图…';
+            try{
+                if(!current())throw Error('原任务的画布已更改');
+                await run(receipt.unverified_image_indices,()=>panel.isConnected&&current());
+                panel.remove();
+            }catch(e){message.textContent=e.message;}
+        };
+        panel.append(message,button,close);document.body.append(panel);
+    }
+    const api = {presentation,certify,offerRetry,findItem,resolve,error,registrationPlatform,registrationReady,registrationProvider};
     root.CanvasAssetAuth = api;
     if(typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

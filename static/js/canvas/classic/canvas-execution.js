@@ -1109,16 +1109,16 @@ async function runVideoNode(nodeId, opts={}){
     const node = nodes.find(n => n.id === nodeId);
     if(!node || (node.running && !opts.cascade)) return;
     if(window.CanvasSession?.enabled && !window.MemberCanvasEdit?.canEdit)return;
-    if(!allowedVideoResolutions(node).includes(node.resolution || '')){
+    if(!opts.retryPayload&&!allowedVideoResolutions(node).includes(node.resolution || '')){
         const error = new Error('视频规格已变化，请重新选择模型和分辨率后生成。');
         if(opts.cascade) throw error;
         showErrorModal(error.message); return;
     }
     const cascadeTargetId = cascadeTargetIdFromOptions(opts);
     const sources = orderedSources(node, generatorSources(node, opts.loopContext));
-    const prompt = sources.map(s => s.prompt).filter(Boolean).join('\n\n');
+    const prompt = opts.retryPayload?.prompt || sources.map(s => s.prompt).filter(Boolean).join('\n\n');
     const allRefs = sources.flatMap(s => s.refs || []);
-    const providerId = resolveVideoProviderId(node.apiProvider || 'comfly');
+    const providerId = opts.retryPayload?.provider_id || resolveVideoProviderId(node.apiProvider || 'comfly');
     const isVolcengineVideo = canvasAvatarPlatform(apiProviders.find(provider => provider.id === providerId)) === 'volcengine';
     const mediaRefs = applyUploadedUrlToRefs(allRefs, node).map(ref => {
         if(!isVolcengineVideo) return ref;
@@ -1126,7 +1126,7 @@ async function runVideoNode(nodeId, opts={}){
         return {...ref, asset_uris:auth.uris, face_auth_status:auth.status,
             url:auth.uris.volcengine || ref.url, originalLocalUrl:ref.originalLocalUrl || ref.url};
     });
-    const unreadyVolcengineAsset = isVolcengineVideo && mediaRefs.find(ref => ref.face_auth_status && ref.face_auth_status !== 'Active');
+    const unreadyVolcengineAsset = !opts.retryPayload && isVolcengineVideo && mediaRefs.find(ref => ref.face_auth_status && ref.face_auth_status !== 'Active');
     if(unreadyVolcengineAsset){
         showErrorModal(window.CanvasAssetAuth.error(unreadyVolcengineAsset.face_auth_status), '素材认证');
         return;
@@ -1148,7 +1148,7 @@ async function runVideoNode(nodeId, opts={}){
     try {inputBinding=classicTaskInputBinding(node,out||node,writeGuard);}
     catch(error){showErrorModal(error.message);if(opts.cascade)throw error;return;}
     const run = runSnapshot(node, prompt, refs);
-    const payload = {
+    const payload = opts.retryPayload || {
         prompt,
         provider_id:providerId,
         model:node.model || 'veo3-fast',
@@ -1180,6 +1180,7 @@ async function runVideoNode(nodeId, opts={}){
         const task = await createCanvasVideoTask(payload, {cascadeTargetId});
         inputBinding?.remember(task);
         writeGuard.check();inputBinding?.check();
+        const authRetry=isVolcengineVideo&&!opts.retryPayload&&refs.some(ref=>!ref.url.startsWith('asset://'))?payload:null;
         if(!out){
             const record = await waitCanvasVideoTaskResult(task.task_id, {cascadeTargetId,inputBinding,returnRecord:Boolean(inputBinding)});
             const result=inputBinding ? record.result||{} : record;
@@ -1203,6 +1204,7 @@ async function runVideoNode(nodeId, opts={}){
         out._pending = [...(out._pending || []), attachClassicTaskBinding(makePendingForRun(pendingId, run, node, {refs, cascadeTargetId}, {
             canvasTaskId:task.task_id,
             canvasTaskType:'video',
+            ...(authRetry?{authRetry}:{}),
             providerId,
             model:payload.model,
             appendGenerated:Boolean(opts.cascade)
@@ -1223,6 +1225,7 @@ async function runVideoNode(nodeId, opts={}){
         if(inputBinding){try {inputBinding.check();}catch(changed){err=changed;}}
         pauseClassicTaskInput(node,out,writeGuard,err,runToken,inputBinding);
         if(err?.resultPending || !writeGuard.valid()){const paused=writeGuard.pause();if(opts.cascade)throw paused;return;}
+        if(!opts.retryPayload&&err.canvasTaskRecord?.media_failure)offerClassicVideoAuth(node,payload,err.canvasTaskRecord);
         const currentNode = nodes.find(n => n.id === nodeId) || node;
         const currentOut = out?.id ? nodes.find(n => n.id === out.id) || out : out;
         const pendingForRun = (currentOut?._pending || []).find(p => p.id === pendingId);
@@ -1240,7 +1243,7 @@ async function runVideoNode(nodeId, opts={}){
         refreshRunNodes(currentNode, currentOut);
         scheduleSave();
         if(opts.cascade) throw err;
-        alert(err.message || '视频生成失败');
+        if(!err.canvasTaskRecord?.media_failure?.unverified_image_indices?.length)alert(err.message || '视频生成失败');
     } finally {
         if(writeGuard.valid() && node._taskRunToken===runToken){
             node.running = false;
@@ -2433,6 +2436,42 @@ function completeCanvasVideoTask(taskId, result, record=null){
     scheduleSave();
 }
 
+function offerClassicVideoAuth(node,payload,record){
+    const origin=canvas,provider=apiProviders.find(p=>p.id===payload.provider_id);
+    const current=()=>canvas===origin&&nodes.includes(node)&&!node.running&&(!window.CanvasSession?.enabled||window.MemberCanvasEdit?.canEdit);
+    CanvasAssetAuth.offerRetry(record.media_failure,async(indices,valid)=>{
+        if(!CanvasAssetAuth.registrationReady(provider))throw Error('请配置火山素材认证 AK/SK');
+        const retry=structuredClone(payload);
+        for(const i of indices){
+            const ref=retry.images[i],url=ref.originalLocalUrl||ref.url;
+            await loadCanvasAssetLibrary({renderPanel:false});
+            if(!valid())throw Error('画布已更改');
+            const source=nodes.find(n=>n.type==='image'&&n.url===url);
+            let location=canvasAssetItemLocation(ref.asset_item_id||CanvasAssetAuth.findItem(canvasAssetLibraries(),{url})?.id);
+            if(!location){
+                const lib=canvasAssetLibraries().find(l=>!l.readonly&&l.categories?.some(c=>!c.readonly&&['image','media'].includes(c.type||'image')));
+                const cat=lib?.categories.find(c=>!c.readonly&&['image','media'].includes(c.type||'image'));
+                if(!cat)throw Error('请先创建可编辑的素材分组');
+                if(source)location=await ensureImageNodeAsset(source,{libraryId:lib.id,categoryId:cat.id});
+                else {
+                    const data=await classicAssetPanel.mutate(()=>CanvasApi.createAssetItem({library_id:lib.id,category_id:cat.id,url,name:ref.name}));
+                    if(!valid())throw Error('画布已更改');
+                    setCanvasAssetLibraryFromResponse(data);
+                    location={item:data.item,libraryId:lib.id};
+                }
+            }
+            ref.url=await CanvasAssetAuth.certify({...location,provider,request:canvasAvatarRequest,current:valid,apply(item,data){
+                if(data)setCanvasAssetLibraryFromResponse(data);
+                if(source&&source.url===url){Object.assign(source,{asset_item_id:item.id,asset_library_id:location.libraryId,
+                    asset_uris:canvasAssetRegisteredUris(item),face_auth_status:item.registrations?.volcengine?.status});render();scheduleSave();}
+            }});
+        }
+        if(!valid())throw Error('画布已更改');
+        retry.trusted_asset=true;
+        await runVideoNode(node.id,{retryPayload:retry});
+    },current);
+}
+
 function failCanvasVideoTask(taskId, message, taskData={}){
     if(window.CanvasSession?.enabled && !window.MemberCanvasEdit?.canEdit) return;
     const found = findPendingTask(taskId);
@@ -2446,6 +2485,7 @@ function failCanvasVideoTask(taskId, message, taskData={}){
     const gen = nodes.find(n => n.id === run?.node?.id);
     out._pending = (out._pending || []).filter(p => p.id !== pending.id);
     if(gen){
+        if(pending.authRetry&&taskData.media_failure)offerClassicVideoAuth(gen,pending.authRetry,taskData);
         gen.runStatus = 'failed';
         gen.runError = message || '视频生成失败';
         if(pending?.cascadeTargetId) gen._cascadeFailed = true;
@@ -2583,6 +2623,7 @@ async function waitCanvasVideoTaskResult(taskId, options={}){
         if(data.status === 'succeeded') return options.returnRecord ? data : data.result || {};
         if((data.status === 'failed' || data.status === 'needs_review' || data.status === 'cancelled')){
             const error = new Error(data.error || '视频生成失败');
+            error.canvasTaskRecord=data;
             error.videoResult = data.result;
             throw error;
         }

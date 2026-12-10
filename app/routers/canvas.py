@@ -74,6 +74,9 @@ def canvas_generation_history_detail(asset_id: str, canvas_id: str = '', node_id
 
 def _canvas_video_payload_dict(payload: CanvasVideoRequest) -> dict:
     data = payload.model_dump(mode="json") if hasattr(payload, "model_dump") else payload.dict()
+    for image in data.get('images', []):
+        if not image.get('asset_item_id'):
+            image.pop('asset_item_id', None)
     if data.get('output_format') is None:
         data.pop('output_format', None)
     for key in ("draft", "draft_source_task_id"):
@@ -278,6 +281,26 @@ def get_canvas_video_task(task_id: str, events: bool = False):
         return task_progress_events(task_id, task, get_canvas_video_task)
     return task
 
+def video_failure_receipt(exc, payload, upstream_task_id):
+    stage = "async_failed" if upstream_task_id else "submit_rejected"
+    receipt = getattr(exc, "media_failure", None) or failure_receipt(exc, stage, upstream_task_id)
+    reason = f"{receipt['error_code']} {receipt['error_message']}"
+    if not (getattr(exc, 'face_auth_required', False) or video_face_auth_rejection(reason)):
+        return receipt
+    provider = get_api_provider(payload.provider_id)
+    if not is_volcengine_provider(provider):
+        return receipt
+    from app.storage.media import id_from_ref
+    indices = payload._unverified_image_indices
+    if indices is None:
+        indices = [i for i, image in enumerate(payload.images) if image.url and not image.url.startswith("asset://")]
+    if indices:
+        ids = [payload.images[i].asset_item_id or id_from_ref(payload.images[i].url) for i in indices]
+        receipt.update(provider_error_code=receipt["error_code"], error_code="FACE_AUTH_REQUIRED", retryable=False,
+                       unverified_image_indices=indices, unverified_asset_ids=list(dict.fromkeys(filter(None, ids))))
+    return receipt
+
+
 async def run_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
     payload.client_task_id = task_id
     _update_video_task_record(task_id, status="submitting", error="")
@@ -289,6 +312,7 @@ async def run_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
             upstream_task_id=str(upstream_task_id or ""),
             upstream_submit_url=str(submit_url or ""),
             upstream_poll_mode=str(poll_mode or "video"),
+            unverified_image_indices=payload._unverified_image_indices,
             submission_unknown=False,
         )
 
@@ -324,7 +348,7 @@ async def run_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
             task_id,
             status="failed",
             error=str(detail),
-            media_failure=getattr(exc,"media_failure",None) or failure_receipt(exc,"async_failed" if upstream_task_id else "submit_rejected",upstream_task_id),
+            media_failure=video_failure_receipt(exc, payload, upstream_task_id),
             status_code=status_code,
             upstream_task_id=upstream_task_id,
         )
@@ -332,7 +356,13 @@ async def run_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
 @router.post("/api/canvas-video")
 async def canvas_video(payload: CanvasVideoRequest):
     _canvas_task_gate_error()
-    return await canvas_video_impl(payload)
+    try:
+        return await canvas_video_impl(payload)
+    except HTTPException as exc:
+        receipt = video_failure_receipt(exc, payload, getattr(exc, "upstream_task_id", ""))
+        if receipt["error_code"] == "FACE_AUTH_REQUIRED":
+            raise HTTPException(exc.status_code, detail={"message": str(exc.detail), **receipt}) from exc
+        raise
 
 def _validate_video_output_format(payload: CanvasVideoRequest, provider: dict):
     if payload.output_format is not None and not (is_volcengine_provider(provider) and is_volcengine_seedance25_model(payload.model)):
@@ -645,6 +675,7 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                     project_name = str(provider.get("volcengine_project_name") or VOLCENGINE_DEFAULT_PROJECT_NAME).strip() or VOLCENGINE_DEFAULT_PROJECT_NAME
                     asset_library = await run_in_threadpool(load_asset_library)
                     image_like_urls = set()
+                    payload._unverified_image_indices = []
                     for index, ref in enumerate(payload.images[:image_limit], start=1):
                         slot = f"@图片{index}" + (f"（{ref.name}）" if ref.name else "")
                         try:
@@ -664,6 +695,8 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                             "role": str(ref.role or 'reference_image').strip().lower() or 'reference_image',
                         })
                         image_like_urls.add(url)
+                        if not is_private_asset_url(url):
+                            payload._unverified_image_indices.append(index - 1)
                     for url in (payload.videos or [])[:video_limit]:
                         text_url = str(url or "").strip()
                         if not text_url:
@@ -893,6 +926,10 @@ async def canvas_video_impl(payload: CanvasVideoRequest, on_submitted=None):
                 f"请把视频时长切回该模型支持的值，或改用支持更长时长的视频模型。"
             )
             raise HTTPException(status_code=exc.response.status_code, detail=hint) from exc
+        if is_volcengine_provider(provider) and video_face_auth_rejection(text):
+            error = HTTPException(status_code=exc.response.status_code, detail=humanize_video_task_failure(text, provider))
+            error.face_auth_required = True
+            raise error from exc
         if "inputimagesensitivecontentdetected" in text.lower() or "privacyinformation" in text.lower() or "may contain real person" in text.lower():
             hint = (
                 f"上游「{provider_name}」拦截了输入参考图，原因是图片里可能包含真人身份/隐私信息。\n\n"
@@ -959,6 +996,7 @@ async def resume_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
         return
     provider = get_api_provider(payload.provider_id)
     payload.client_task_id = task_id
+    payload._unverified_image_indices = task.get("unverified_image_indices")
     context = _volcengine_video_pricing(payload, provider) if is_volcengine_provider(provider) else None
     submit_url = str(task.get("upstream_submit_url") or "")
     poll_mode = str(task.get("upstream_poll_mode") or "video")
@@ -998,7 +1036,7 @@ async def resume_canvas_video_task(task_id: str, payload: CanvasVideoRequest):
             task_id,
             status="failed",
             error=str(detail),
-            media_failure=getattr(exc,"media_failure",None) or failure_receipt(exc,"async_failed" if upstream_task_id else "submit_rejected",upstream_task_id),
+            media_failure=video_failure_receipt(exc, payload, upstream_task_id),
             status_code=getattr(exc, "status_code", 500),
             upstream_task_id=upstream_task_id,
         )

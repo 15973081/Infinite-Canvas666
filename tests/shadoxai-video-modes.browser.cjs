@@ -34,10 +34,10 @@ for(const legacy of ['firstAndLastFrame','frameFlag'])test('opening legacy '+leg
     assert.equal(calls[0].images.length,2);assert.match(calls[0].images[0].url,/frame=0/);assert.match(calls[0].images[1].url,/frame=1/);
     assert.deepEqual(errors,[]);
 });
-async function tasks(page){
+async function tasks(page,{rejectFirst=false}={}){
     const calls=[],records=new Map();await page.addScriptTag({url:'/static/js/canvas-task-bindings.js'});await page.route('**/output/mode-result.mp4',route=>route.fulfill({contentType:'video/mp4',body:fs.readFileSync(path.join(__dirname,'fixtures/shadoxai-audio-source.mp4'))}));
     await page.route('**/api/canvas-video-tasks**',route=>{
-        if(route.request().method()==='POST'){const body=route.request().postDataJSON(),target=body.canvas_target;calls.push(body);const binding={version:3,canvas_id:body.canvas_id,canvas_kind:'smart',source_node_id:target.source_node_id,target_node_id:target.target_node_id,submitted_revision:target.base_revision,graph_sha256:target.input_sha256,request_sha256:'c'.repeat(64)},id=body.client_task_id;records.set(id,{id,status:'succeeded',canvas_edit_generation:1,canvas_binding:binding,result:{videos:['/output/mode-result.mp4']}});return route.fulfill({json:{task_id:id,status:'queued',canvas_binding:binding}});}
+        if(route.request().method()==='POST'){const body=route.request().postDataJSON(),target=body.canvas_target;calls.push(body);const binding={version:3,canvas_id:body.canvas_id,canvas_kind:'smart',source_node_id:target.source_node_id,target_node_id:target.target_node_id,submitted_revision:target.base_revision,graph_sha256:target.input_sha256,request_sha256:'c'.repeat(64)},id=body.client_task_id;records.set(id,{id,status:'succeeded',canvas_edit_generation:1,canvas_binding:binding,result:{videos:['/output/mode-result.mp4']}});if(rejectFirst&&calls.length===1)Object.assign(records.get(id),{status:'failed',error:'参考图需认证',result:{},media_failure:{error_code:'FACE_AUTH_REQUIRED',unverified_image_indices:[0],unverified_asset_ids:['ref']}});return route.fulfill({json:{task_id:id,status:'queued',canvas_binding:binding}});}
         return route.fulfill({json:records.get(new URL(route.request().url()).pathname.split('/').pop())});
     });return calls;
 }
@@ -140,4 +140,38 @@ test('native Flash validates automatic and explicit references against its own l
     });
     assert.deepEqual(errors[0],['','']);
     for(const modes of errors.slice(1))for(const message of modes)assert.match(message,/参考素材数量超出/);
+});
+
+for(const finalStatus of ['Active','Failed'])test('face rejection certification ends at '+finalStatus,async t=>{
+    const {page,errors}=await setup(t,['image']);
+    const calls=await tasks(page,{rejectFirst:true}),actions=[];
+    const item={id:'ref',url:'/test-image.svg?frame=0',name:'参考图',kind:'image',registrations:{}};
+    const library={libraries:[{id:'lib',categories:[{id:'cat',type:'image',items:[item]}]}]};
+    await page.route('**/api/asset-library**',route=>{
+        const action=new URL(route.request().url()).pathname.split('/').pop();
+        if(action==='asset-library')return route.fulfill({json:{library}});
+        actions.push(action);
+        const status=action==='register-avatar'?'Processing':finalStatus;
+        item.registrations.volcengine={status,task_id:'remote',asset_uri:status==='Active'?'asset://remote':'',
+            detail:status==='Failed'?'素材审核拒绝':'',provider_id:'p',project_name:'default'};
+        return route.fulfill({json:{library,item}});
+    });
+    await page.evaluate(()=>{Object.assign(modeSources[0].images[0],{asset_item_id:'ref',asset_library_id:'lib'});render();});
+    await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('海边的摄影师');
+    await choose(page,'参考生视频');
+    await page.evaluate(()=>runGeneration());
+    assert.equal(calls.length,1);assert.deepEqual(actions,[]);
+    await page.getByRole('button',{name:'一键认证并重试'}).click();
+    if(finalStatus==='Active'){
+        await page.waitForFunction(()=>modeNode.images.some(image=>image.url==='/output/mode-result.mp4')||
+            [...document.querySelectorAll('.canvas-auth-recovery [role=status]')].some(el=>!el.textContent.includes('正在认证')));
+        assert.equal(await page.evaluate(()=>modeNode.images.some(image=>image.url==='/output/mode-result.mp4')),true,
+            JSON.stringify({calls:calls.length,actions,errors,message:await page.locator('.canvas-auth-recovery').allTextContents()}));
+        assert.equal(calls.length,2);assert.equal(calls[1].images[0].url,'asset://remote');
+        assert.equal(calls[1].prompt,calls[0].prompt);assert.equal(calls[1].images[0].role,calls[0].images[0].role);
+    }else{
+        await page.locator('.canvas-auth-recovery').getByText('素材审核拒绝').waitFor();
+        assert.equal(calls.length,1);
+    }
+    assert.deepEqual(actions,['register-avatar','avatar-status']);assert.deepEqual(errors,[]);
 });

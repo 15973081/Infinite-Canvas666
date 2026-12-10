@@ -21,7 +21,9 @@ test('video toolbar is selected-only, uses native actions, remains readable on z
  assert.equal(await toolbar.getByRole('button',{name:'音频分离',exact:true}).isEnabled(),true);
  assert.equal(await toolbar.getByRole('button',{name:'标签',exact:true}).isEnabled(),true);
  assert.equal(await toolbar.getByRole('button',{name:'标记',exact:true}).isEnabled(),true);
- for(const name of ['合规检测','智能续写']){
+ assert.equal(await toolbar.getByRole('button',{name:'合规检测',exact:true}).count(),0);
+ assert.equal(await toolbar.getByRole('button',{name:'素材认证 · 未认证',exact:true}).isEnabled(),true);
+ for(const name of ['智能续写']){
   const button=toolbar.getByRole('button',{name,exact:true});assert.equal(await button.isDisabled(),true);assert.match(await button.getAttribute('title'),/后续接入/);
  }
  for(const name of ['字幕擦除','超分','视频理解']){const button=toolbar.getByRole('button',{name,exact:true});assert.equal(await button.isDisabled(),true);assert.match(await button.getAttribute('title'),/成员画布/);}
@@ -97,4 +99,29 @@ test('viewer can preview and download but cannot trim, authenticate, save assets
  await toolbar.getByRole('button',{name:'放大预览',exact:true}).click();await page.getByRole('button',{name:'关闭视频预览',exact:true}).waitFor();
  await page.getByRole('button',{name:'关闭视频预览',exact:true}).click();await page.evaluate(()=>{runSmartNodeToolbarAction(toolbarSourceId,'auth');runSmartNodeToolbarAction(toolbarSourceId,'reshoot');});
  assert.equal(await page.evaluate(()=>authenticated),0);assert.equal(await page.evaluate(()=>nodes.length),1);assert.deepEqual(errors,[]);
+});
+
+test('video certification shield refreshes a pending asset without registering it again',async t=>{
+ const {page,errors}=await setup(t),actions=[];
+ const item={id:'clip',url:'/assets/toolbar.webm',kind:'video',registrations:{volcengine:{
+     provider_id:'video-provider',project_name:'default',status:'Processing',task_id:'remote'}}};
+ const library={libraries:[{id:'lib',categories:[{id:'media',type:'media',items:[item]}]}]};
+ await page.route('**/api/asset-library**',route=>{
+     if(route.request().method()==='POST'){
+         actions.push(new URL(route.request().url()).pathname.split('/').pop());
+         Object.assign(item.registrations.volcengine,{status:'Active',asset_uri:'asset://remote'});
+     }
+     return route.fulfill({json:{item,library}});
+ });
+ await page.evaluate(library=>{
+     apiProviders=[{id:'video-provider',enabled:true,protocol:'volcengine'}];
+     const source=nodes.find(n=>n.id===toolbarSourceId);
+     Object.assign(source.images[0],{asset_item_id:'clip',asset_library_id:'lib',face_auth_status:'Processing'});
+     setAssetLibraryFromResponse({library});render();
+ },library);
+ await page.locator('.image-node .node-body').click();
+ const toolbar=page.getByRole('toolbar',{name:'视频节点工具'});
+ await toolbar.getByRole('button',{name:'素材认证 · 审核中'}).click();
+ await toolbar.getByRole('button',{name:'素材认证 · 已生效'}).waitFor();
+ assert.deepEqual(actions,['avatar-status']);assert.deepEqual(errors,[]);
 });

@@ -16,17 +16,20 @@ class CapturedRequest(Exception):
 
 
 class SeedanceReferencePayloadTests(unittest.TestCase):
-    def capture(self, **kwargs):
+    def capture(self, *, rejection=None, registered_urls=None, **kwargs):
         captured = {}
         async def post(url, **options):
             captured.update(options['json'])
+            if rejection:
+                from httpx import Request, Response
+                return Response(400, json={"error": rejection}, request=Request("POST", url))
             raise CapturedRequest()
         async def resolve(value, *args, **kwargs):
-            return value
+            return (registered_urls or {}).get(value, value)
         client = AsyncMock()
         client.__aenter__.return_value = client
         client.post.side_effect = post
-        provider = {'id':'unit', 'name':'Unit', 'volcengine_project_name':'default'}
+        provider = {'id':'unit', 'name':'Unit', 'protocol':'volcengine', 'volcengine_project_name':'default'}
         patches = {
             'get_api_provider':lambda _:provider,
             'video_api_root':lambda _:'https://example.invalid',
@@ -49,7 +52,22 @@ class SeedanceReferencePayloadTests(unittest.TestCase):
                 asyncio.run(canvas.canvas_video_impl(payload))
             except CapturedRequest:
                 pass
+            except HTTPException as exc:
+                if not rejection:
+                    raise
+                return canvas.video_failure_receipt(exc, payload, "")
+
         return captured
+
+    def test_face_rejection_uses_the_references_actually_sent_to_ark(self):
+        receipt = self.capture(images=[{"url": "/assets/original.png"}, {"url": "/assets/new.png", "asset_item_id": "second"}],
+                               registered_urls={"/assets/original.png": "asset://known"},
+                               rejection={"code": "InputImageSensitiveContentDetected.PrivacyInformation",
+                                          "message": "The input image may contain real person"})
+        self.assertEqual(receipt["error_code"], "FACE_AUTH_REQUIRED")
+        self.assertEqual(receipt["failure_stage"], "submit_rejected")
+        self.assertEqual(receipt["unverified_asset_ids"], ["second"])
+        self.assertEqual(receipt["unverified_image_indices"], [1])
 
     def test_seedance20_http_and_asset_videos_remain_videos(self):
         body = self.capture(images=[{'url':'asset://image'}], videos=['https://example.invalid/a.mp4','asset://video'], audios=['asset://audio'])

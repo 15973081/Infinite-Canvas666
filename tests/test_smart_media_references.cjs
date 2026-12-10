@@ -25,7 +25,7 @@ function setup(){
         isSeedance25VideoModel:()=>true, uid:()=> 'canvas_vid_test', transientSmartCloudLinks:[],
         fetch:async (_url,options)=>{ payload=JSON.parse(options.body); return {ok:true,json:async()=>({task_id:'canvas_vid_test'})}; }
     });
-    for(const name of ['isFileMediaItem','isTextMediaItem','isAudioMediaItem','isVideoMediaItem','mediaKindForItem','imageRefsOnly','looksLikeImageMediaUrl','videoRefsOnly','audioRefsOnly','inputRefKey','blockedInputRefKeys','smartTypedVideoInputs','smartMediaRefKey','smartMediaReferencePlan','reorderSmartMediaReference','originalPromptTextFromParts','buildPromptRequest','smartReferencePreviewHtml','mentionTokenHtml','smartCurrentFaceAuthRef','runApiVideoGeneration','uniqueReferenceImages','snapshotRunMeta']){
+    for(const name of ['isFileMediaItem','isTextMediaItem','isAudioMediaItem','isVideoMediaItem','mediaKindForItem','imageRefsOnly','looksLikeImageMediaUrl','videoRefsOnly','audioRefsOnly','inputRefKey','blockedInputRefKeys','smartTypedVideoInputs','smartMediaRefKey','smartMediaReferencePlan','reorderSmartMediaReference','originalPromptTextFromParts','buildPromptRequest','smartReferencePreviewHtml','mentionTokenHtml','smartCurrentFaceAuthRef','submitSmartVideoTask','runApiVideoGeneration','uniqueReferenceImages','snapshotRunMeta']){
         const start=source.search(new RegExp(`^(?:async )?function ${name}\\(`,'m'));
         assert.notEqual(start,-1,name);
         vm.runInContext(source.slice(start,source.indexOf('\n}',start)+2),ctx);

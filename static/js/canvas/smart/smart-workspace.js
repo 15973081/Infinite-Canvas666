@@ -2261,7 +2261,7 @@ function runSmartNodeToolbarAction(nodeId, action){
         return;
     }
     if(action === 'auth'){
-        quickFaceAuthSmartImage(nodeId, index);
+        smartReferenceCertification({nodeId,imageIndex:index,url:node.images[index].url},smartMediaRegistrationProvider(node.images[index]),{refreshPending:true}).catch(e=>toast(e.message));
         return;
     }
     if(action === 'depth-video' && kind === 'video'){

@@ -18,11 +18,11 @@ function fixture(kind='image',{stage='poll',branch=false,count=2,entry='main',st
  const src={id:'src',type:'smart-image',images:branch?[{url:'/assets/cloud/ast_original/original.png',runPrompt:'old metadata'}]:[],promptDraftHtml:'original',promptDraftText:'original',runSettings:clone(config)};
  const target={id:'out',type:'smart-image',images:[]};
  const win={CanvasSession:{enabled:true,context:{member:{id:'m'},workspace:{id:'w'}}},MemberCanvasEdit:{active:{memberId:'m',workspaceId:'w',lease},get canSave(){return lease.canEdit;},get canEdit(){return lease.canEdit;},markDirty(){}}};
- win.VideoDurationPolicy=require('../static/js/video-duration-policy.js');win.CanvasTaskBindings=bindings;win.CanvasTaskResults={guard:(targets,read)=>guards.guard(targets,read,win),capture:()=>guards.capture(win),pending:guards.pending};
+ win.VideoDurationPolicy=require('../static/js/video-duration-policy.js');win.CanvasTaskBindings=bindings;win.CanvasTaskResults={guard:(targets,read)=>guards.guard(targets,read,win),capture:()=>guards.capture(win),pending:guards.pending,boundReview:guards.boundReview};
  const requests=[],records=new Map(),counts={save:0,submit:0},timers=[];
  let reached=false,serverDocument=null;
  const boundary=async where=>{if(stage===where){reached=true;await gate.promise;}};
- const c={window:win,canvasId:'c',canvas:{id:'c',kind:'smart',title:'test',logs:[],connections:entry==='main'?[]:[{from:'src',to:'out'}]},
+ const c={window:win,CanvasTaskResults:win.CanvasTaskResults,canvasId:'c',canvas:{id:'c',kind:'smart',title:'test',logs:[],connections:entry==='main'?[]:[{from:'src',to:'out'}]},
   nodes:entry==='main'?[src]:[src,target],selectedId:'src',selectedImage:{},settings:clone(config),canvasDefaultSmartSettings:clone(config),initialSmartSettings:clone(config),
   composer:{classList:{contains:()=>true,toggle(){},remove(){}}},smartCascadeSilentSelection:false,isSmartImageNode:n=>n?.type==='smart-image',
   loadPromptDraft:n=>{c.promptInput.innerHTML=n.promptDraftHtml||'';},promptInputNodesFor:()=>[],setPromptInputLocked(){},syncCascadeRunButton(){},positionComposerForNode(){},renderInputPromptPreview(){},updateProviderModels(){},
@@ -63,7 +63,7 @@ function fixture(kind='image',{stage='poll',branch=false,count=2,entry='main',st
  };
  installSmartSelection(c);
  install(c,'resultMediaUrls','canvasTaskWriteGuard','smartTaskInputDocument','smartTaskInputBinding','attachSmartTaskBinding','smartTaskUiGuard','pauseSmartTaskInput','canvasForStorage','removeRetiredSmartLoopNodes','settingsForStorage','mediaItemForStorage','stripImageGenerationMeta',
-  'createSmartComposer','smartComposerChanges','savePromptDraftForCurrent','saveCanvas','scheduleSave','runApiGeneration','runApiVideoGeneration','pollSmartCanvasTask','queueAndResumeSmartApiTasks','resumeSmartPendingNode','finalizeSmartPendingTask','runGeneration','generateUrlsForCurrentSettings','runCascadeStepIntoNode');
+  'createSmartComposer','smartComposerChanges','savePromptDraftForCurrent','saveCanvas','scheduleSave','runApiGeneration','submitSmartVideoTask','runApiVideoGeneration','pollSmartCanvasTask','queueAndResumeSmartApiTasks','resumeSmartPendingNode','finalizeSmartPendingTask','runGeneration','generateUrlsForCurrentSettings','runCascadeStepIntoNode');
  c.smartComposer=c.createSmartComposer();c.smartComposer.refresh();
  vm.runInContext(readCanvasSource(path.join(__dirname,'../static/js/canvas-api.js'),'utf8'),c);
  return {c,src,target,lease,requests,records,counts,gate,timers,reached:()=>reached,get out(){return entry!=='main'||branch?target:src;},start:()=>entry==='step'?c.runCascadeStepIntoNode(src,target,[]):c.runGeneration()};

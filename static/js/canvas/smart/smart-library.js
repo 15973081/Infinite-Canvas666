@@ -196,9 +196,20 @@ function setAssetLibraryFromResponse(data, options={}){
     } else smartAssetPanel.invalidateReads();
     const signature = node => JSON.stringify((node.images || []).map(img => smartFaceAuthState(img)));
     const before = new Map(nodes.map(node => [node.id,signature(node)]));
+    const previousLibraries=assetLibraries();
     assetLibrary = data.library || assetLibrary;
+    for(const node of nodes) for(const image of node.images||[]){
+        if(!image.asset_item_id||!image.face_auth_status)continue;
+        const previous=window.CanvasAssetAuth.findItem(previousLibraries,image)?.registrations?.volcengine;
+        const item=window.CanvasAssetAuth.findItem(assetLibraries(),image),reg=item?.registrations?.volcengine;
+        if(reg&&(previous?.status!==reg.status||previous?.task_id!==reg.task_id)){
+            image.face_auth_status=reg.status;
+            image.asset_uris=window.CanvasAssetAuth.resolve({},item).uris;
+        }
+    }
     const changed = nodes.filter(node => before.get(node.id) !== signature(node)).map(node => node.id);
     if(changed.length) refreshSmartNodes(changed);
+    window.ShadoxAINativePrompt?.sync();
     assetLibraryUpdatedAt = Number(assetLibrary.updated_at || assetLibraryUpdatedAt || 0);
     smartAssetPanel.reconcile({render:options.render !== false});
     return true;
@@ -692,6 +703,46 @@ function pollSmartImageFaceAuth(nodeId, index, itemId, libraryId, provider, atte
 
 async function quickFaceAuthSmartImage(nodeId, index){
     const node = nodes.find(entry => entry.id === nodeId);
+function smartMediaRegistrationProvider(image){
+    const item=window.CanvasAssetAuth.findItem(assetLibraries(),image||{});
+    const id=item?.registrations?.volcengine?.provider_id||image?.asset_uris?.volcengine_provider_id;
+    return apiProviders.find(provider=>provider.enabled!==false&&provider.id===id)||quickSmartAvatarProvider();
+}
+
+async function smartReferenceCertification(ref,provider,{valid=()=>!isSmartCanvasLocked(),refreshPending=false}={}){
+    if(!CanvasAssetAuth.registrationReady(provider))throw Error('请配置火山素材认证 AK/SK');
+    const node=nodes.find(entry=>entry.id===ref.nodeId);
+    const urls=[ref.url,ref.originalLocalUrl,ref.sourceUrl].filter(Boolean);
+    const matches=item=>item&&[item.url,item.originalLocalUrl,localDisplayUrlForMediaItem(item)].some(url=>urls.includes(url));
+    const selected=node?.images?.[ref.imageIndex||0];
+    const image=node?(matches(selected)?selected:node.images?.find(matches)):ref;
+    if(!image||(ref.nodeId&&!node))throw Error('引用素材已更改');
+    const index=node?.images.indexOf(image);
+    const sourceUrl=image.url;
+    const current=()=>valid()&&image.url===sourceUrl&&(!node||(nodes.includes(node)&&node.images[index]===image));
+    await loadAssetLibrary();
+    if(!current())throw Error('引用素材已更改');
+    let location=smartAssetItemLocation(image.asset_item_id)||smartAssetItemLocation(CanvasAssetAuth.findItem(assetLibraries(),image)?.id);
+    if(!location){
+        const library=assetLibraries().find(lib=>!lib.readonly&&lib.categories?.some(cat=>!cat.readonly&&['media','image'].includes(cat.type||'image')));
+        const category=library?.categories.find(cat=>!cat.readonly&&['media','image'].includes(cat.type||'image'));
+        if(!category)throw Error('请先创建可编辑的素材分组');
+        if(node)location=await ensureSmartImageAsset(node,index,{libraryId:library.id,categoryId:category.id});
+        else {
+            const data=await smartAssetPanel.mutate(()=>CanvasApi.createAssetItem({library_id:library.id,category_id:category.id,url:sourceUrl,name:image.name||'参考图'}));
+            if(!current())throw Error('引用素材已更改');
+            setAssetLibraryFromResponse(data);location={item:data.item,libraryId:library.id};
+        }
+    }
+    const pending=CanvasAssetAuth.presentation(CanvasAssetAuth.resolve({},location.item,provider).status).kind==='pending';
+    return CanvasAssetAuth.certify({...location,provider,current,request:smartAvatarRequest,refreshOnly:refreshPending&&pending,
+        apply(item,data){
+            if(data)setAssetLibraryFromResponse(data);
+            Object.assign(image,{asset_item_id:item.id,asset_library_id:location.libraryId,face_auth_status:item.registrations?.volcengine?.status,asset_uris:smartAuthenticatedUris(item)});
+            render();scheduleSave();
+        }});
+}
+
     const image = node?.images?.[index];
     if(!image?.url) return;
     const sourceUrl = image.url;

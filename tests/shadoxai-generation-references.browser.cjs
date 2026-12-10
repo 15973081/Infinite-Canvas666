@@ -101,3 +101,26 @@ test('native hover preview follows a canvas pan without rebuilding reference car
 test('native prompt input fingerprints survive reference label refresh and repeated saves',async t=>{
     const {page,errors}=await setup(t,['image']);await page.getByRole('textbox',{name:'生成提示词',exact:true}).fill('画面人物');await area(page).getByRole('button',{name:/引用 图片1/}).click();await page.addScriptTag({url:'/static/js/canvas-task-bindings.js'});const result=await page.evaluate(async()=>{savePromptDraftForCurrent();const read=()=>CanvasTaskBindings.graphCanonical(smartTaskInputDocument(),referenceTarget.id,referenceTarget.id),before=read();renderInputThumbsRow(referenceTarget);const afterLabels=read();await saveCanvas({force:true});return {before,afterLabels,afterSave:read(),prompt:referenceTarget.nativePrompt.prompt};});assert.equal(result.afterLabels,result.before);assert.equal(result.afterSave,result.before);assert.match(result.prompt,/%%@\[/);assert.deepEqual(errors,[]);
 });
+
+test('reference badge refreshes a pending registration and updates the source image',async t=>{
+    const {page,errors}=await setup(t,['image']),actions=[];
+    const item={id:'ref',url:'/test-image.svg?ref=0',kind:'image',registrations:{volcengine:{
+        status:'Processing',task_id:'remote',provider_id:'p',project_name:'default'}}};
+    const library={libraries:[{id:'lib',categories:[{id:'images',type:'image',items:[item]}]}]};
+    await page.route('**/api/asset-library**',route=>{
+        if(route.request().method()==='POST'){
+            actions.push(new URL(route.request().url()).pathname.split('/').pop());
+            Object.assign(item.registrations.volcengine,{status:'Active',asset_uri:'asset://remote'});
+        }
+        return route.fulfill({json:{library,item}});
+    });
+    await page.evaluate(library=>{
+        Object.assign(referenceSources[0].images[0],{asset_item_id:'ref',asset_library_id:'lib',face_auth_status:'Processing'});
+        setAssetLibraryFromResponse({library});render();
+    },library);
+    const badge=area(page).getByRole('button',{name:/审核中/});
+    await badge.click();
+    await area(page).getByRole('button',{name:/已生效/}).waitFor();
+    assert.deepEqual(actions,['avatar-status']);assert.deepEqual(errors,[]);
+    assert.equal(await page.evaluate(()=>smartFaceAuthState(referenceSources[0].images[0]).ready),true);
+});

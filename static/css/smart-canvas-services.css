@@ -941,3 +941,8 @@ body.studio-smart-canvas :where(.shortcut-panel,.asset-panel,.canvas-log-panel) 
 body.studio-smart-canvas :where(.shortcut-panel,.asset-panel,.canvas-log-panel) ::-webkit-scrollbar-track {background:transparent}
 body.studio-smart-canvas :where(.shortcut-panel,.asset-panel,.canvas-log-panel) ::-webkit-scrollbar-thumb {background:rgb(255 255 255 / .12);border-radius:999px}
 body.studio-smart-canvas :where(.shortcut-panel,.asset-panel,.canvas-log-panel) ::-webkit-scrollbar-button {display:none;width:0;height:0}
+
+.canvas-reference-auth { position:absolute; bottom:2px; right:2px; z-index:2; font-size:10px; line-height:15px; border-radius:4px; padding:0 3px; background:#18181c; color:#a1a1aa; }
+.canvas-reference-auth[data-status="active"] { color:#86efac; }
+.canvas-reference-auth[data-status="active"]::before { content:""; display:inline-block; width:4px; height:7px; margin-right:4px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+.canvas-reference-auth[data-status="failed"] { color:#fca5a5; }
