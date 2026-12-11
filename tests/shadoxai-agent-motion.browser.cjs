@@ -11,8 +11,15 @@ test('canvas-only motion follows references, accepted edges, loaded media and ca
         AgentCanvasMotion.plan([{...b,x:800,y:100}]);
     });
     await page.locator('.node-agent-reading').waitFor();assert.equal(await page.locator('.agent-ghost').count(),1);
-    await page.evaluate(()=>{const {a,b}=motionTest;AgentCanvasMotion.built([b],[{from:a.id,to:b.id}]);});
-    await page.locator('.node-agent-enter').waitFor();await page.locator('.edge-agent-drawing').waitFor();
+    const animation=await page.evaluate(async()=>{
+        const {a,b}=motionTest;
+        AgentCanvasMotion.built([b],[{from:a.id,to:b.id}]);
+        await new Promise(requestAnimationFrame);
+        const path=document.querySelector('.smart-connection[data-from="'+a.id+'"][data-to="'+b.id+'"] > path');
+        return {enter:document.querySelector('.image-node[data-id="'+b.id+'"]').classList.contains('node-agent-enter'),
+            drawing:path.classList.contains('edge-agent-drawing'),length:path.getTotalLength()};
+    });
+    assert.ok(animation.enter && animation.drawing && animation.length>0);
     assert.equal(await page.locator('.agent-ghost').count(),0);
     await page.evaluate(()=>AgentCanvasMotion.state(motionTest.b,'running'));await page.locator('.node-agent-generating').waitFor();await page.locator('.edge-agent-flowing').waitFor();
     await page.evaluate(()=>{const {b}=motionTest;b.images=[{kind:'image',url:'/test-image.svg'}];refreshSmartNodes([b.id]);AgentCanvasMotion.state(b,'succeeded');});

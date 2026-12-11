@@ -1,12 +1,12 @@
-/* Run against an authenticated local member service and two disposable editor routes. */
+/* Use supplied member routes, or start the repository's isolated local acceptance service. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require('playwright');
 
-async function verify() {
+async function verify(env) {
     const {STUDIO_TEST_ORIGIN:origin, STUDIO_TEST_USER:username, STUDIO_TEST_PASSWORD:password,
-        CLASSIC_CANVAS_PATH:classic, SMART_CANVAS_PATH:smart} = process.env;
+        CLASSIC_CANVAS_PATH:classic, SMART_CANVAS_PATH:smart} = env;
     assert.ok(origin && username && password && classic && smart, 'Set the local member service, test credentials and both canvas paths');
     const output=path.resolve('.local/modal-geometry');
     await fs.mkdir(output,{recursive:true});
@@ -134,6 +134,35 @@ async function verify() {
         await fs.writeFile(path.join(output,'geometry.json'),JSON.stringify(rows,null,2)+'\n');
     } finally {await browser.close();}
 }
-verify().catch(error=>{console.error(error.message);process.exitCode=1;});
+async function main() {
+    if (['STUDIO_TEST_ORIGIN','STUDIO_TEST_USER','STUDIO_TEST_PASSWORD','CLASSIC_CANVAS_PATH','SMART_CANVAS_PATH'].some(key=>process.env[key])) {
+        return verify(process.env);
+    }
+    const net=require('node:net'), {spawn}=require('node:child_process'), {once}=require('node:events');
+    const listener=net.createServer();
+    listener.listen(0,'127.0.0.1');
+    await once(listener,'listening');
+    const port=listener.address().port;
+    await new Promise(resolve=>listener.close(resolve));
+    const python=path.resolve(process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python');
+    const service=spawn(python,['-u','tools/workbench_preview.py','--port',String(port)],{stdio:['ignore','pipe','inherit']});
+    const stopped=once(service,'close');
+    const lines=require('node:readline').createInterface({input:service.stdout});
+    let preview;
+    try {
+        for await (const line of lines) {
+            if (line.startsWith('{')) { preview=JSON.parse(line); break; }
+        }
+        if (!preview) throw new Error('Local member preview did not start');
+        const workspace=preview.spaces[0], base='/workspaces/'+workspace+'/canvases/';
+        await verify({STUDIO_TEST_ORIGIN:preview.url, STUDIO_TEST_USER:'preview-admin', STUDIO_TEST_PASSWORD:'preview-only-password-12345',
+            CLASSIC_CANVAS_PATH:base+'canvas_'+workspace, SMART_CANVAS_PATH:base+'smart_'+workspace});
+    } finally {
+        if (preview) await fs.writeFile(preview.stop_file,'');
+        const [code]=await stopped;
+        assert.equal(code,0,'Member preview shutdown');
+    }
+}
+main().catch(error=>{console.error(error.message);process.exitCode=1;});
 
 

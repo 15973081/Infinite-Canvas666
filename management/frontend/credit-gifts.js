@@ -232,7 +232,7 @@
         const table=el('table'),head=el('thead'),headRow=el('tr'),tbody=el('tbody');
         const columns = deducting ? ['目标账号','扣减积分','扣减类别','扣减时间','操作人','原因与凭证']
           : ['收款账号','发放积分','积分类别','发放时间','有效期','操作人','来源与凭证'];
-        columns.forEach(name=>headRow.append(el('th',name)));head.append(headRow);table.append(head,tbody);const scroll=el('div',undefined,'table-wrap');scroll.append(table);rows.append(scroll);
+        for(const name of columns){const th=el('th',name);th.scope='col';headRow.append(th);}head.append(headRow);table.append(head,tbody);const scroll=el('div',undefined,'table-wrap');scroll.append(table);rows.append(scroll);
         for (const entry of result.entries) {
           const amount = (deducting?'−':'+')+entry.amount, time = new Date(entry.created_at).toLocaleString();
           const details = el('details'), summary = el('summary', deducting?entry.reason:`${entry.target.username} · ${amount} 积分 · ${time}`);

@@ -58,7 +58,7 @@ test('video preview releases playback on close and the toolbar downloads the sel
 test('native video picture selects and drags the card while playback controls keep their own gestures',async t=>{
  const {page,errors}=await setup(t);
  const video=page.locator('.shadoxai-inline-video');await video.waitFor();
- await page.waitForFunction(()=>document.querySelector('.shadoxai-inline-video').readyState>=2);
+ assert.equal(await video.evaluate(el=>el.preload),'none');
  await video.click();await page.getByRole('toolbar',{name:'视频节点工具'}).waitFor({state:'visible'});
  assert.equal(await page.evaluate(()=>smartSelection.nodeId),await page.evaluate(()=>toolbarSourceId));
  const first=await video.boundingBox(),before=await page.evaluate(()=>({x:nodes[0].x,y:nodes[0].y}));
@@ -66,7 +66,7 @@ test('native video picture selects and drags the card while playback controls ke
  await page.mouse.move(first.x+first.width/2+80,first.y+first.height/2+40,{steps:5});await page.mouse.up();
  assert.deepEqual(await page.evaluate(()=>({x:nodes[0].x,y:nodes[0].y})),{x:before.x+80,y:before.y+40});
  await page.locator('.shadoxai-player-mount .play-toggle').click();
- await page.waitForFunction(()=>!document.querySelector('.shadoxai-inline-video').paused);
+ await page.waitForFunction(()=>{const player=document.querySelector('.shadoxai-inline-video');return !player.paused&&player.readyState>=2;});
  assert.deepEqual(await page.evaluate(()=>({x:nodes[0].x,y:nodes[0].y})),{x:before.x+80,y:before.y+40});
  await page.locator('.shadoxai-player-mount .play-toggle').click();
  await video.dblclick();await page.getByRole('button',{name:'关闭视频预览',exact:true}).waitFor();

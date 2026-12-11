@@ -185,6 +185,10 @@ test('classic: workflow export completes without restoring an obsolete library s
 for(const kind of ['classic','smart']) {
     test(`${kind}: asset panel selection, search, paging, drag payload and listener lifecycle`,async t=>{
         const {page,errors}=await fixture(t,kind,false);
+        if(kind==='smart'){
+            // Finish the initial background library read before counting panel-triggered reads.
+            await page.waitForFunction(()=>performance.getEntriesByType('resource').some(entry=>new URL(entry.name).pathname==='/api/asset-library'));
+        }
         await page.evaluate(kind=>{
             window.panelLoads=0;
             const items=Array.from({length:125},(_,i)=>({id:'asset-'+i,name:i===3?'中文 Needle':'Image '+i,url:'/test-image.svg?'+i}));

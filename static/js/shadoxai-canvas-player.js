@@ -51,8 +51,9 @@ async function reconcile(){
     document.querySelectorAll('.shadoxai-player-mount').forEach(target=>{
         if(players.has(target))return;
         const key=sourceKey(target);if(key)sourceKeys.set(target,key);
+        const posterOnly=Boolean(target.dataset.poster) && !key;
         const props={src:target.dataset.src,poster:target.dataset.poster||'',durationHint:Number(target.dataset.duration)||0,
-            preload:'metadata',eagerMetadataProbe:true,fit:'fill',showCaptureButton:key?!window.isSmartCanvasLocked():true,
+            preload:posterOnly?'none':'metadata',eagerMetadataProbe:!posterOnly,fit:'fill',showCaptureButton:key?!window.isSmartCanvasLocked():true,
             captureText:{title:'截图菜单',current:'截取当前帧',firstAndLast:'截取首尾帧'},
             onCapture:frames=>target.hasAttribute('data-reshoot-source-player')?window.ShadoxAISegmentReshoot?.captureSource(target.closest('.image-node')?.dataset.id,frames):window.captureSmartShadoxAIFrames(target.closest('.image-node')?.dataset.id,frames),
             onCaptureError:error=>window.toast(error.message||'截图失败')};

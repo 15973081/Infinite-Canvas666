@@ -15,6 +15,8 @@ for(const kind of ['classic','smart']){
  });
  test(kind+': node media shows queued/loading/failure/retry without fetching original video',async t=>{
   const {page,errors}=await fixture(t,kind,false);const pending=[],requests=[];let fail=true;
+  const originalVideos=[];
+  page.on('request',request=>{if(new URL(request.url()).pathname==='/output/slow.mp4')originalVideos.push(request.url());});
   await page.route('**/api/media-preview?*',route=>{requests.push(route.request().url());pending.push(route);});
   await page.route('**/node-failure.svg',route=>route.fulfill({status:fail?404:200,contentType:fail?'text/plain':'image/svg+xml',body:fail?'missing':svg}));
   await page.evaluate(kind=>{
@@ -23,7 +25,11 @@ for(const kind of ['classic','smart']){
   },kind);
   await page.locator('.canvas-node-media-state').filter({hasText:'素材加载中'}).first().waitFor();
   await page.locator('.canvas-node-media-state.failed').waitFor();
-  assert.equal(await page.locator('.node video,.image-node video').count(),0);
+  if(kind==='smart'){
+   const player=page.locator('[data-id="video"] .shadoxai-inline-video');
+   await player.waitFor({state:'attached'});
+   assert.equal(await player.evaluate(video=>video.preload),'none');
+  }else assert.equal(await page.locator('.node video').count(),0);
   fail=false;await page.locator('.canvas-node-media-state.failed button').press('Enter');
   await page.waitForFunction(()=>!document.querySelector('.canvas-node-media-state.failed'));
   for(const theme of ['dark']){
@@ -31,7 +37,8 @@ for(const kind of ['classic','smart']){
   }
   for(const route of pending.splice(0))await route.fulfill({contentType:'image/svg+xml',body:svg});
   await page.waitForFunction(()=>[...document.querySelectorAll('.canvas-node-media-state')].every(el=>el.hidden));
-  assert.equal(requests.length,kind==='classic'?2:1);assert.ok(requests.every(url=>url.includes('/api/media-preview?')));assert.deepEqual(errors,[]);
+  assert.deepEqual(requests.map(url=>new URL(url).searchParams.get('url')).sort(),['/assets/slow.png','/output/slow.mp4']);
+  assert.deepEqual(originalVideos,[]);assert.deepEqual(errors,[]);
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await page.locator('.canvas-node-media-state').first().evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
  });

@@ -130,7 +130,10 @@ test('video at picker connects a video and its mention compiles to the submitted
     await page.waitForFunction(()=>promptNode.nativePrompt?.prompt.includes('[video]'));
     const request=await page.evaluate(async()=>{const request=buildPromptRequest(promptNode);return runApiVideoGeneration(request.prompt,request.refs,promptNode.runSettings,null,{preview:true});});
     assert.deepEqual(request.videos,['/output/reference.mp4']);assert.match(request.prompt,/视频1/);
+    const playback=page.locator('.shadoxai-player-mount .play-toggle');
+    await playback.click();
     await page.waitForFunction(()=>document.querySelector('.shadoxai-inline-video')?.readyState>=2);
+    await playback.click();
     await page.waitForFunction(()=>[...document.querySelectorAll('.shadoxai-native-generation-references img')].every(img=>img.complete&&img.naturalWidth>0),null,{timeout:2500}).catch(async error=>{throw Error(error.message+'; '+JSON.stringify(await page.evaluate(()=>({images:[...document.querySelectorAll('.shadoxai-native-generation-references img')].map(img=>({src:img.src,complete:img.complete,w:img.naturalWidth})),sources:ShadoxAIReshootReferences.plan(promptNode).incomingNodes}))));});
     await page.screenshot({path:'.local/shadoxai-video-generation-flow.png'});
     await page.evaluate(()=>{canvas.connections=[];render();});
