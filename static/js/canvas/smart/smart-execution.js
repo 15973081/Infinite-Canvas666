@@ -1871,7 +1871,8 @@ async function runGeneration(){
         if(error){ settings = previousSettings; toast(error); return; }
     }
     const meta = snapshotRunMeta(prompt, node.id, request.displayPrompt, refs);
-    const logKind = isApiLikeEngine(settings.engine) && settings.apiKind === 'video' ? 'video' : 'image';
+    const generationSettings=cloneSmartSettings(settings);
+    const logKind = isApiLikeEngine(generationSettings.engine) && generationSettings.apiKind === 'video' ? 'video' : 'image';
     const runLog = smartRunSnapshot(node, prompt, refs, logKind);
     rememberRecentSmartSettings(settings, node);
     const runLogStart = nowMs();
@@ -1917,7 +1918,6 @@ async function runGeneration(){
         runBtn.disabled = true;
     }
     render();
-    const generationSettings=cloneSmartSettings(settings);
     const ownsUi=smartTaskUiGuard();
     const restoreUi=(clear=false)=>{if(ownsUi()){if(clear)clearPromptInput({preserveDraft:true});settings=previousSettings;}};
     let inputBinding=null;
