@@ -277,7 +277,7 @@ def test_credit_gift_upgrade_only_grants_the_new_permission_to_builtin_superadmi
     from pathlib import Path
     from psycopg import Rollback
     from app.storage.database import connection
-    migration = Path('app/storage/migrations/039_admin_credit_gifts.sql').read_text(encoding='utf-8')
+    migration = Path('app/storage/migrations/040_admin_credit_gifts.sql').read_text(encoding='utf-8')
     permissions = 'INSERT INTO canvas_cloud.permissions' + migration.split('INSERT INTO canvas_cloud.permissions', 1)[1]
     with connection() as conn:
         with conn.transaction():

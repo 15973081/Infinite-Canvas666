@@ -541,7 +541,7 @@
       "remaining": ["试听使用已有语音、文字音色设计或录音克隆 MP3，未取得参考的固定音色试听库；无样例音色禁用试听", "供应商已有克隆/设计音色的登记和管理；本项目录音克隆与音色删除见 audioVoiceCloneEvidence 和 audioVoiceDeletionEvidence", "原生面板全部视觉细节、价格预览/余额适配与生产账号最终验收"]
     },
     "audioVoiceDesignEvidence": {
-      "source": ["static/js/shadoxai-voice-design.js", "static/js/shadoxai-audio-voices.js", "app/services/canvas_audio_tasks.py", "app/services/canvas_audio_voices.py", "app/storage/migrations/036_audio_voice_registrations.sql"],
+      "source": ["static/js/shadoxai-voice-design.js", "static/js/shadoxai-audio-voices.js", "app/services/canvas_audio_tasks.py", "app/services/canvas_audio_voices.py", "app/storage/migrations/037_audio_voice_registrations.sql"],
       "status": "text_design_implemented_local_requires_final_verification",
       "nativeContract": "ict 文本生成以提示词、最长 500 字符试听文本和当前节点上下文提交音色任务；成功后进入音色登记，试听、填写名称、语言、口音、性别、年龄和描述，创建后出现在我的音色；支持返回及编辑音色。录音克隆和删除见对应证据。",
       "upstreamContract": "https://platform.minimax.io/docs/api-reference/voice-design-design",
@@ -571,7 +571,7 @@
       "remaining": ["原生全部视觉细节、费用预览与余额适配", "供应商已有音色登记、迁移与管理", "真实麦克风设备、生产供应商克隆准确性及费用最终验收"]
     },
     "audioVoiceDeletionEvidence": {
-      "source": ["static/js/shadoxai-audio-voices.js", "app/services/canvas_audio_voice_deletions.py", "app/storage/migrations/037_audio_voice_deletions.sql"],
+      "source": ["static/js/shadoxai-audio-voices.js", "app/services/canvas_audio_voice_deletions.py", "app/storage/migrations/038_audio_voice_deletions.sql"],
       "status": "owned_generated_voice_deletion_implemented_local_requires_final_verification",
       "nativeContract": "参考 Re 删除确认调用 /voice/clone/delete，成功后停止试听、移除音色和收藏，并清除当前已选音色；本项目以本人登记的生成音色为删除边界。",
       "upstreamContract": "https://platform.minimax.io/docs/api-reference/voice-management-delete",

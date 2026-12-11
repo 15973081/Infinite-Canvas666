@@ -197,11 +197,11 @@ uncertain 显示回复中断。账单按同一 chat_call_id 关联积分记录�
 
 ## 钱包冻结与结算
 
-`046_credit_consumption.sql` 扩展钱包和批次的冻结余额，新增 `credit_holds` 与
+`047_credit_consumption.sql` 扩展钱包和批次的冻结余额，新增 `credit_holds` 与
 `credit_hold_allocations`。原 `ADD` 入账及管理员赠送凭证保留，消费通过独立的
 `SPEND` 流水关联 hold。冻结不产生流水。
 
-`047_credit_grant_expiry_and_decoupling.sql` 增加 `credit_grants.expires_at`。
+`048_credit_grant_expiry_and_decoupling.sql` 增加 `credit_grants.expires_at`。
 历史批次保持 `PERMANENT`。限期批次使用 `FIXED_EXPIRY`，到期后未冻结的余量以 `EXPIRE` 结转。
 `PLATFORM_GIFT` 可计入赠送或充值积分，财务来源始终保持平台赠送。
 
@@ -280,7 +280,7 @@ with connection() as conn:
 ## 安装与验证
 
 部署需包含 `credit-policy-defaults.json`、`credit-image-models.json`、`credit-media-models.json`、`credit-chat-models.json`
-及截至 `048_admin_credit_deductions.sql` 的迁移。视频时长探测依赖现有媒体探测工具在后端和 worker 中可用。
+及截至 `049_admin_credit_deductions.sql` 的迁移。视频时长探测依赖现有媒体探测工具在后端和 worker 中可用。
 部署后已绑定模型要求足够可用积分，人工赠送仍可用于充值支付开放前的入账。在目标环境按现有部署流程执行：
 
 ```powershell
