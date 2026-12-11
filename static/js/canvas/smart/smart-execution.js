@@ -2350,7 +2350,10 @@ async function pollSmartCanvasTask(taskId, kind='image',options={}){
                         if(canvas===origin && validResult())smartTaskRecovery().mergeDeliveries(deliveries);
                     }
                 }
-                if(CanvasTaskResults.boundReview(target,task))return task;
+                if(CanvasTaskResults.boundReview(target,task)){
+                    for(const media of target.images)if(media.run?.canvasTaskId===task.id)media.run.billing_review=true;
+                    return task;
+                }
             }
             options.inputBinding?.verify(task,taskId);
             if(task.status === 'succeeded') return task;

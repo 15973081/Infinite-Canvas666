@@ -75,6 +75,7 @@
 .shadoxai-assistant-messages .shadoxai-assistant-user {align-self:flex-end;max-width:85%;margin-left:auto;border-radius:16px 4px 16px 16px;background:#1e1e24;padding:10px 14px}
 .shadoxai-assistant-user p:first-child {margin:0}
 .shadoxai-assistant-messages .assistant-delivery {display:flex;align-items:center;justify-content:space-between;gap:8px;background:#141418}
+.assistant-delivery small {display:block;color:#a1a1aa;font-size:11px}
 .assistant-turn {display:flex;flex-direction:column;gap:6px;flex:none;min-width:0}
 .assistant-reads>summary,.assistant-segment-review>summary {list-style:none}
 .assistant-reads>summary::-webkit-details-marker,.assistant-segment-review>summary::-webkit-details-marker {display:none}

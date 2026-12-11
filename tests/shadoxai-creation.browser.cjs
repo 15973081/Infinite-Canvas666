@@ -976,6 +976,16 @@ test('bound review receipts recover video and exclude it from DAG and batch admi
         return [task.status,video.agentState,quote.queue_order,batch.entries.length,batch.skipped[0].reason];
     },{id,url});
     assert.deepEqual(result,['needs_review','succeeded',[],0,'already_delivered']);
+    await page.evaluate(url=>{
+        const [owner,,video]=nodes;
+        owner.assistantMessages=[{role:'delivery',node_id:video.id,url,label:'已交付镜头'}];
+        smartSelection.createdNode(owner.id);openShadoxAIAssistant();
+    },url);
+    const delivery=page.locator('.assistant-delivery');
+    await delivery.getByText('视频已交付',{exact:true}).waitFor();
+    assert.match(await delivery.innerText(),/积分待复核/);
+    await delivery.getByRole('button',{name:'查看结果'}).click();
+    assert.match(await page.locator('[data-agent-overlay]').textContent(),/媒体已交付/);
     assert.equal(submissions.length,0);
 });
 test('sidebar opens only the selected video and assembles five shots without planning or generation',async t=>{

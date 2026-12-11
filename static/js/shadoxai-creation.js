@@ -238,7 +238,13 @@ function openShadoxAIAssistant(){
             if(item.visualBriefId){
                 return '<article class="shadoxai-assistant-assistant"><p>'+escapeHtml(item.content)+'</p><button type="button" data-agent-focus="'+escapeAttr(item.visualBriefId)+'">定位本片视觉设定</button></article>';
             }
-            if(item.role==='delivery')return '<article class="assistant-delivery"><span>媒体已交付 · '+escapeHtml(item.label)+'</span><button type="button" data-delivery="'+escapeAttr(item.node_id)+'" data-media-url="'+escapeAttr(item.url)+'">查看结果</button></article>';
+            if(item.role==='delivery'){
+                const node=nodes.find(n=>n.id===item.node_id);
+                const media=node?.images?.find(m=>m.url===item.url);
+                const video=media&&mediaKindForItem(media)==='video';
+                const review=media?.run?.billing_review??item.billing_review;
+                return '<article class="assistant-delivery"><div><strong>'+(video?'视频已交付':'媒体已交付')+'</strong> · '+escapeHtml(item.label)+(review?'<small>积分待复核 · 产物已保存</small>':'')+'</div><button type="button" data-delivery="'+escapeAttr(item.node_id)+'" data-media-url="'+escapeAttr(item.url)+'">查看结果</button></article>';
+            }
             if(item.timeline){
                 const receipt=item.timeline;
                 return '<article class="assistant-sequence"><strong>'+escapeHtml(item.content)+'</strong><div>'+(receipt.result_node_id?'<button data-delivery="'+escapeAttr(receipt.result_node_id)+'" data-media-url="'+escapeAttr(receipt.url)+'">查看成片</button>':'')+'<button data-open-editor="'+escapeAttr(receipt.editor_id)+'">打开剪辑台</button></div></article>';
@@ -1286,7 +1292,7 @@ function openShadoxAIAssistant(){
                     const taskId=current.frame.agentExecution?.[n.id]?.task_id;
                     for(const media of n.images||[])if(media.url&&((taskId&&media.run?.canvasTaskId===taskId)||!previousOutputs.get(n.id).has(media.url)))
                     {
-                        const receipt={canvas_id:origin.id,conversation_id:owner.id,run_id:runState.binding.run_id,node_id:n.id,url:media.url,label:n.label||n.id};
+                        const receipt={billing_review:Boolean(media.run?.billing_review),canvas_id:origin.id,conversation_id:owner.id,run_id:runState.binding.run_id,node_id:n.id,url:media.url,label:n.label||n.id};
                         if(!snapshots.find(s=>s.id===n.id)?.images?.some(m=>m.url===media.url))continue;
                         draft.media_delivery_status='delivered';(draft.deliveries||=[]).push(receipt);n.agentDeliveredUrl=media.url;
                         owner.assistantMessages.push({role:'delivery',...receipt});refreshSmartNodes([n.id]);

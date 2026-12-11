@@ -40,10 +40,12 @@ const CanvasDagRunner=(()=>{
             if(!response.ok)throw Error('原任务状态暂时无法确认：'+id);
             const record=await response.json();guard.check();if(!CanvasAgentContext.accepts(token,record))throw Error('canvas_mismatch');
             if(record.id!==id||record.canvas_binding?.target_node_id!==node.id)throw Error('原任务回执与分镜不匹配');
-            if(!receipt&&!CanvasTaskResults.boundReview(node,record))continue;
+            const reviewedOutput=(node.images||[]).some(media=>media.run?.canvasTaskId===id&&media.run.billing_review);
+            if(!receipt&&!CanvasTaskResults.boundReview(node,record)&&!(reviewedOutput&&record.status==='succeeded'))continue;
             if(record.status==='succeeded'||CanvasTaskResults.boundReview(node,record)){
                 const outputs=resultMediaUrls(record.result?.[node.generationKind==='video'?'videos':'images']||[]);
                 if(!outputs.length||!outputs.every(url=>node.images?.some(m=>m.url===url)))throw Error('请先从生成结果加入原任务产物：'+id);
+                for(const media of node.images||[])if(media.run?.canvasTaskId===id)media.run.billing_review=record.status==='needs_review';
                 node.agentState='succeeded';delete node.agentError;
             }else if(['failed','cancelled'].includes(record.status)){
                 node.agentState='failed';node.agentError=record.error||'任务已结束';
