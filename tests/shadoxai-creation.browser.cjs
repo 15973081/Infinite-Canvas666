@@ -256,6 +256,7 @@ test('Agent reloads a pending approval and refuses to overwrite manual edits or 
     await page.locator('[data-agent-apply]').waitFor();await page.evaluate(()=>nodes.find(n=>n.agentDraft).text='手动改写');
     await page.locator('[data-agent-apply]').click();
     await page.locator('#shadoxaiAssistantPanel footer [role=status]').filter({hasText:'重新规划'}).waitFor();
+    await page.locator('[data-task-expand]').click();
     await page.locator('[data-agent-cancel]').click();
     assert.deepEqual(await page.evaluate(()=>[nodes.length,nodes.find(n=>n.agentDraft).agentDraft.state]),[1,'CANCELLED']);
 });
@@ -371,6 +372,7 @@ test('tool traces show running, allow retry on error and focus the recovered nod
     await page.locator('.assistant-tool-trace.is-error [data-trace-retry]').click();
     await page.getByText('已找到参考人物',{exact:true}).waitFor();
     const focus=page.locator('.assistant-tool-trace.is-done summary [data-agent-focus]').last();
+    await page.locator('.assistant-reads > summary').last().click();
     await focus.click();assert.equal(await focus.getAttribute('data-agent-focus'),id);
     assert.deepEqual(await page.evaluate(()=>['is-running','is-error','is-done'].map(state=>traceStates.some(name=>name.includes(state)))),[true,true,true]);
     assert.deepEqual(errors,[]);
@@ -726,6 +728,7 @@ test('explicit image scope survives navigation and previews both roles without c
     assert.equal(await page.locator('[data-scope-tags] img').count(),1);
     await page.evaluate(id=>{smartSelection.createdNode(id);fitAllNodesViewport([nodes.find(n=>n.id===id)]);},ids[2]);
     await page.locator('[data-assistant-input]').fill('先做这张图');await page.locator('[data-assistant-send]').click();
+    await page.locator('[data-task-expand]').click();
     await page.locator('[data-view-plan]:visible').waitFor();const envelope=JSON.parse(service.calls[0].message);
     assert.deepEqual(envelope.reference_nodes,[{node_id:ids[0],role:'modify'},{node_id:ids[1],role:'reference',media:{url:'/monster.png',kind:'image',name:'设定'}}]);
     assert.deepEqual(envelope.viewport_nodes,[]);assert.ok(!envelope.context_nodes.some(id=>ids.slice(0,2).includes(id)));
@@ -1003,7 +1006,40 @@ test('sidebar opens only the selected video and assembles five shots without pla
     await page.waitForFunction(()=>nodes.some(n=>n.sequenceResultId&&n.studioDocument?.clips?.length===5));
     assert.deepEqual(incoming,[sources]);assert.equal(submissions.length,0);
 });
-
+test('sidebar keeps a quoted run mutually exclusive with lease recovery and invalidates a changed shot selection',async t=>{
+    const {page}=await setup(t);
+    await page.evaluate(()=>{
+        const editBar=document.createElement('div');editBar.dataset.state='editing';
+        const edit=document.createElement('button');edit.dataset.canvasAction='edit';editBar.append(edit);document.body.append(editBar);
+        const owner=createPromptNode(10,10);owner.label='创作助手';
+        for(let row=0;row<2;row++){
+            const shot=createNode(420,300*row,[],{generationKind:'image',select:false});
+            Object.assign(shot,{agentOwner:owner.id,agentRow:row,label:'镜头 '+(row+1)});
+        }
+        CanvasDagRunner.quote=async(owner,excluded)=>{
+            const items=CanvasDagRunner.graph(owner).items.filter(n=>!excluded.has(n.agentRow));
+            return {prices:new Map(items.map(n=>[n.id,145])),total:items.length*145,queue_order:items.map(n=>n.id)};
+        };
+        smartSelection.createdNode(owner.id);openShadoxAIAssistant();
+    });
+    await page.locator('[data-agent-mode]').click();
+    assert(!await page.locator('.assistant-config').isVisible());
+    await page.locator('[data-model-toggle]').click();assert(await page.locator('.assistant-config').isVisible());
+    await page.locator('[data-model-toggle]').click();await page.locator('[data-estimate]').click();
+    const summary=page.locator('.assistant-task-summary');
+    await summary.getByRole('button',{name:'确认生成 · 290 积分'}).waitFor();
+    await page.locator('[data-task-expand]').click();
+    await page.getByRole('checkbox',{name:'本次生成包含镜头 2'}).uncheck();
+    await summary.locator('[data-estimate]').click();await summary.getByRole('button',{name:'确认生成 · 145 积分'}).waitFor();
+    await page.evaluate(()=>{
+        MemberCanvasEdit.active.lease.epoch++;
+        const bar=document.querySelector('[data-canvas-action="edit"]').closest('[data-state]');bar.setAttribute('data-state',bar.dataset.state);
+    });
+    await summary.getByRole('button',{name:'重新取得编辑权'}).waitFor();
+    assert(!await page.locator('[data-run]').isVisible());
+    assert(!await page.locator('.assistant-task-details').isVisible());
+    await summary.getByRole('button',{name:'取消',exact:true}).click();assert(!await summary.count());
+});
 test('full script pages and unnamed assets become a confirmed visual brief; edits stay scoped',async t=>{
     const {page,errors}=await setup(t),paid=[];
     await page.route(/\/api\/canvas-(video|image)-tasks/,r=>{paid.push(r.request().url());return r.abort();});

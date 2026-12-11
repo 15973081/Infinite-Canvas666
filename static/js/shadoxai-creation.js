@@ -4,10 +4,10 @@ const shadoxaiTextJobs=new WeakMap();
 function shadoxaiChatProviders(){
     return (apiProviders||[]).filter(provider=>provider.enabled!==false&&provider.has_key&&(provider.chat_models||[]).length);
 }
-function shadoxaiTextModelControls(saved={}){
+function shadoxaiTextModelControls(saved={},modelLabel='模型'){
     const providers=shadoxaiChatProviders(),provider=providers.find(item=>item.id===saved.providerId)||providers[0];
     const models=provider?.chat_models||[];
-    return `<label>供应商<select data-creation-provider aria-label="文本供应商">${providers.map(item=>`<option value="${escapeAttr(item.id)}" ${item===provider?'selected':''}>${escapeHtml(item.name||item.id)}</option>`).join('')}</select></label><label>模型<select data-creation-model aria-label="文本模型">${models.map(model=>`<option value="${escapeAttr(model)}" ${model===saved.model?'selected':''}>${escapeHtml(model)}</option>`).join('')}</select></label>${providers.length?'':'<span class="shadoxai-creation-hint">请在 API 设置中配置可用的文本模型</span>'}`;
+    return `<label>供应商<select data-creation-provider aria-label="文本供应商">${providers.map(item=>`<option value="${escapeAttr(item.id)}" ${item===provider?'selected':''}>${escapeHtml(item.name||item.id)}</option>`).join('')}</select></label><label>${escapeHtml(modelLabel)}<select data-creation-model aria-label="文本模型">${models.map(model=>`<option value="${escapeAttr(model)}" ${model===saved.model?'selected':''}>${escapeHtml(model)}</option>`).join('')}</select></label>${providers.length?'':'<span class="shadoxai-creation-hint">请在 API 设置中配置可用的文本模型</span>'}`;
 }
 function bindShadoxAITextModels(root){
     root.querySelector('[data-creation-provider]')?.addEventListener('change',event=>{
@@ -137,19 +137,11 @@ function openShadoxAIAssistant(){
         clearAllAgentCanvasAnimations();
         if(active){CanvasAgentContext.endRun(active.binding);clearInterval(active.timer);active=null;++requestSeq;}
         series?.dispose();pickerListeners.abort();
-        if(panel.dataset.picking)composer.style.visibility=panel.dataset.previousComposerVisibility||'';clearOverlay();leaseObserver?.disconnect();disposeSelects?.();panel.remove();
+        if(panel.dataset.picking)composer.style.visibility=panel.dataset.previousComposerVisibility||'';clearOverlay();leaseObserver?.disconnect();taskObserver.disconnect();disposeSelects?.();panel.remove();
     };
     if(!window.CanvasOverlays.panel(panel,close))return;
-    panel.innerHTML=`<header><strong>创作助手</strong><button type="button" data-assistant-close aria-label="关闭创作助手"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></header>
-        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式"><button type="button" data-chat-mode aria-pressed="true" aria-label="对话模式">对话</button><button type="button" data-agent-mode aria-pressed="false" aria-label="Agent 出片模式">Agent 出片</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label><label data-vision-label hidden><input type="checkbox" data-auto-vision checked> 自动识图</label></div>
-        <section class="assistant-plan" data-agent-card hidden><div data-plan-list></div><output data-plan-cost></output><details class="assistant-segment-review"><summary>分段核对清单</summary><div data-review-rows></div></details><button type="button" data-estimate>预估积分</button><button type="button" data-run disabled>确认执行生成</button><button type="button" data-pause hidden>暂停后续任务</button><button type="button" data-run-cancel>取消后续任务</button><button type="button" data-agent-continue hidden>根据结果继续规划</button></section>
-        <section class="assistant-plan" data-agent-preview hidden><strong data-agent-goal></strong><ol></ol><button type="button" data-agent-apply>应用画布修改</button><button type="button" data-agent-cancel>取消计划</button></section>
-        <div class="assistant-config">${shadoxaiTextModelControls()}</div>
-        <div class="shadoxai-assistant-messages" aria-live="polite"></div>
-        <footer><div class="assistant-composer">
-            <div data-scope-controls hidden><button type="button" data-pick-scope><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>从画布选择</span></button><div data-scope-tags></div></div><textarea aria-label="助手创作要求" data-assistant-input placeholder="你想创作什么？"></textarea>
-            <div class="assistant-actions"><span>Enter 发送 · Shift+Enter 换行</span><button type="button" data-assistant-send disabled>发送</button></div>
-        </div><p role="status"></p></footer>`;
+    panel.append(document.querySelector('#assistant-sidebar-content').content.cloneNode(true));
+    panel.querySelector('.assistant-config').innerHTML=shadoxaiTextModelControls({},'助手模型');
     const provider=panel.querySelector('[data-creation-provider]'),modelSelect=panel.querySelector('[data-creation-model]');
     for(const [select,label] of [[provider,'未配置供应商'],[modelSelect,'未配置模型']]){
         if(!select.options.length){
@@ -159,6 +151,10 @@ function openShadoxAIAssistant(){
     }
     shell.appendChild(panel);
     bindShadoxAITextModels(panel);
+    const modelToggle=panel.querySelector('[data-model-toggle]'),config=panel.querySelector('.assistant-config');
+    function showModel(){modelToggle.title='助手模型 · '+(modelSelect.value||'未配置');modelToggle.querySelector('span').textContent=modelToggle.title;}
+    showModel();config.addEventListener('change',showModel);
+    modelToggle.onclick=()=>{config.hidden=!config.hidden;modelToggle.setAttribute('aria-expanded',String(!config.hidden));};
     disposeSelects=StudioSelect.observe(panel);
     panel.querySelector('[data-assistant-close]').onclick=close;
     const field=panel.querySelector('[data-assistant-input]'),send=panel.querySelector('[data-assistant-send]');
@@ -234,7 +230,8 @@ function openShadoxAIAssistant(){
     const storyboardOwner=()=>nodes.find(n=>n.id===owner?.agentOwner||n.agentFrame===owner?.id);
     const draw=()=>{
         const root=panel.querySelector('.shadoxai-assistant-messages');
-        root.innerHTML=(owner?.assistantMessages||[]).map((item,index)=>{
+        const history=owner?.assistantMessages||[];
+        const messagesHtml=history.map((item,index)=>{
             const trace=item.trace||((item.role==='assistant')&&CanvasAgentTrace.legacy(item.content));
             if(item.role==='status'&&item.reason)return '<details class="assistant-tool-trace is-error"><summary>'+CanvasAgentTrace.icon('error',13)+'<span>'+escapeHtml(item.label)+'</span><time>'+escapeHtml(item.elapsed)+'</time></summary><pre>'+escapeHtml(item.reason)+'</pre></details>';
             if(item.role==='status')return '<div class="assistant-runtime is-'+escapeAttr(item.state)+'">'+CanvasAgentTrace.icon(item.state,14)+'<span>'+escapeHtml(item.label)+'</span><time>'+escapeHtml(item.elapsed)+'</time></div>';
@@ -242,26 +239,84 @@ function openShadoxAIAssistant(){
                 return '<article class="shadoxai-assistant-assistant"><p>'+escapeHtml(item.content)+'</p><button type="button" data-agent-focus="'+escapeAttr(item.visualBriefId)+'">定位本片视觉设定</button></article>';
             }
             if(item.role==='delivery')return '<article class="assistant-delivery"><span>媒体已交付 · '+escapeHtml(item.label)+'</span><button type="button" data-delivery="'+escapeAttr(item.node_id)+'" data-media-url="'+escapeAttr(item.url)+'">查看结果</button></article>';
-            if(trace)return CanvasAgentTrace.render({...item,trace,index});
-            return `<article class="shadoxai-assistant-${item.role}">${item.role==='user'?'':'<strong>创作助手</strong>'}<p>${escapeHtml(item.content)}</p>${item.role==='assistant'&&!item.agentReply&&item.content?.trim()?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`;}).join('')||`<div class="assistant-empty"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h7"/></svg></span><strong>创作助手</strong><p>引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p></div>`;if(active){root.insertAdjacentHTML('beforeend',CanvasAgentTrace.render({trace:active.tools,state:'running'}));root.append(active.el);}visualChoices();root.scrollTo({top:root.scrollHeight,behavior:'smooth'});
+            if(item.timeline){
+                const receipt=item.timeline;
+                return '<article class="assistant-sequence"><strong>'+escapeHtml(item.content)+'</strong><div>'+(receipt.result_node_id?'<button data-delivery="'+escapeAttr(receipt.result_node_id)+'" data-media-url="'+escapeAttr(receipt.url)+'">查看成片</button>':'')+'<button data-open-editor="'+escapeAttr(receipt.editor_id)+'">打开剪辑台</button></div></article>';
+            }
+            if(trace){
+                const rows=CanvasAgentTrace.render({...item,trace,index});
+                return item.state!=='error'&&trace.length&&trace.every(e=>/^(get_|list_|inspect_|read_|search_)/.test(e.tool))?'<details class="assistant-reads"><summary>已完成 '+trace.length+' 项查询</summary>'+rows+'</details>':rows;
+            }
+            return `<article class="shadoxai-assistant-${item.role}">${item.role==='user'?'':'<strong>创作助手</strong>'}<p>${escapeHtml(item.content)}</p>${item.role==='assistant'&&!item.agentReply&&item.content?.trim()?`<button type="button" data-assistant-insert="${index}">插入文本节点</button>`:''}</article>`;});
+        const turns=[];
+        for(const [i,html] of messagesHtml.entries()){
+            if(!turns.length||history[i].role==='user')turns.push([]);
+            turns.at(-1).push(html);
+        }
+        root.innerHTML=turns.map(rows=>'<section class="assistant-turn">'+rows.join('')+'</section>').join('')||`<div class="assistant-empty"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM7 8h10M7 12h7"/></svg></span><strong>创作助手</strong><p>引用当前节点的输入与 pin 素材，帮你构思、改写和生成提示词。</p></div>`;if(active){root.insertAdjacentHTML('beforeend',CanvasAgentTrace.render({trace:active.tools,state:'running'}));root.append(active.el);}visualChoices();root.scrollTo({top:root.scrollHeight,behavior:'smooth'});
     };
     const mode=panel.querySelector('[data-agent-mode]'),card=panel.querySelector('[data-agent-card]');
     const auto=panel.querySelector('[data-auto-run]'),run=card.querySelector('[data-run]'),pause=card.querySelector('[data-pause]'),estimate=card.querySelector('[data-estimate]'),cost=card.querySelector('output');
     let quotation=null,paused=false,agentMode=false,pricing=false;
+    const excludedShots=new Set();
     const liveStatus=new Map();
     const states={ready:'就绪',running:'生成中',failed:'失败',succeeded:'已完成',waiting_upstream:'等待上游',cancelled:'已取消',blocked_by_upstream:'上游失败，已跳过'};
     const preview=panel.querySelector('[data-agent-preview]'),apply=preview.querySelector('[data-agent-apply]');
     const canWrite=()=>panel.isConnected&&canvas===origin&&nodes.includes(owner)&&!isSmartCanvasLocked()&&window.MemberCanvasEdit?.active?.lease?.epoch===epoch;
+    const summary=panel.querySelector('.assistant-task-summary'),details=panel.querySelector('.assistant-task-details');
+    const primary=summary.querySelector('[data-task-primary]'),expand=summary.querySelector('[data-task-expand]'),cancelTask=summary.querySelector('[data-task-cancel]');
+    const actionHomes=new Map([apply,run,estimate,pause].map(button=>{
+        const marker=document.createComment('task action');button.before(marker);return [button,marker];
+    }));
+    let expanded=false;
+    primary.onclick=()=>{close();document.querySelector('[data-canvas-action="edit"]:not([hidden])')?.click();};
+    cancelTask.onclick=close;
+    function syncTaskSummary(){
+        summary.hidden=card.hidden&&preview.hidden;
+        const blocked=!summary.hidden&&!canWrite();
+        const planning=!preview.hidden;
+        const action=planning?apply:!pause.hidden?pause:!run.disabled?run:estimate;
+        const count=card.querySelector('[data-plan-list]').children.length;
+        const state=quotation?'待审批':action===pause?'执行中':cost.textContent||'执行概览';
+        summary.firstElementChild.textContent=blocked?'编辑权已变化':planning?(owner?.agentDraft?.goal||'分镜计划')+' · 待确认':count+' 镜 · '+state;
+        summary.firstElementChild.title=summary.firstElementChild.textContent;
+        for(const [button,marker] of actionHomes){
+            if(button!==action||blocked||summary.hidden){
+                if(button.parentElement===summary)marker.after(button);
+            }else if(button.parentElement!==summary)primary.before(button);
+        }
+        if(action===run&&quotation&&run.textContent!=='确认生成 · '+quotation.total+' 积分')run.textContent='确认生成 · '+quotation.total+' 积分';
+        primary.hidden=!blocked;
+        primary.textContent='重新取得编辑权';
+        cancelTask.hidden=!blocked;
+        expand.hidden=blocked;summary.classList.toggle('is-blocked',blocked);
+        details.hidden=summary.hidden||blocked||!expanded;
+        expand.setAttribute('aria-expanded',String(!details.hidden));
+        expand.setAttribute('aria-label',details.hidden?'展开任务明细':'收起任务明细');
+        details.classList.toggle('is-planning',planning);
+    }
+    expand.onclick=()=>{expanded=!expanded;syncTaskSummary();};
+    const taskObserver=new MutationObserver(syncTaskSummary);
+    for(const button of actionHomes.keys())taskObserver.observe(button,{attributes:true,attributeFilter:['disabled','hidden']});
+    for(const section of [card,preview])taskObserver.observe(section,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','disabled']});
     let missingPlanId=null;
     const heading=panel.querySelector('header strong');
     function shotName(n){return (n?.label||'').replace(/^镜头\s*\d+\s*[·｜|：:]?\s*/,'').replace(/\s*(图像|图片|画面|视频|文本).*$/,'').trim();}
-    function setTarget(n){heading.textContent=n?.agentOwner?'第 '+(n.agentRow+1)+' 镜 · '+shotName(n)+' / '+({image:'图片',video:'视频'}[n.generationKind]||'文本'):'创作助手';}
+    function setTarget(n){heading.title=heading.textContent=n?.agentOwner?'第 '+(n.agentRow+1)+' 镜 · '+shotName(n)+' / '+({image:'图片',video:'视频'}[n.generationKind]||'文本'):'创作助手';}
     let locked=owner?.agentOwner?owner:null;
     setTarget(locked);
 
     const mediaTags=new Map(),tags=new Map(),pick=panel.querySelector('[data-pick-scope]');let picking=false;
     function paintTags(){
         const list=panel.querySelector('[data-scope-tags]');list.replaceChildren();
+        const targets=[...tags].filter(([,role])=>role==='modify');
+        if(!busy){
+            const target=targets.length===1?nodes.find(n=>n.id===targets[0][0]):null;
+            setTarget(target||locked);
+            if(target&&!target.agentOwner)heading.textContent=target.label;
+            if(targets.length>1)heading.textContent='已选 '+targets.length+' 个修改目标';
+            heading.title=heading.textContent;
+        }
         for(const [id,role] of tags){
             const n=nodes.find(n=>n.id===id),pill=document.createElement('span');
             pill.className='assistant-ref';pill.dataset.role=role;
@@ -528,7 +583,7 @@ function openShadoxAIAssistant(){
         }
     }
     const editBar=document.querySelector('[data-canvas-action="edit"]')?.closest('[data-state]');
-    if(editBar){leaseObserver=new MutationObserver(()=>{if(!busy)showPreview();});leaseObserver.observe(editBar,{attributes:true,attributeFilter:['data-state']});}
+    if(editBar){leaseObserver=new MutationObserver(()=>{if(!busy){showPreview();syncTaskSummary();}});leaseObserver.observe(editBar,{attributes:true,attributeFilter:['data-state']});}
     preview.querySelector('[data-agent-cancel]').onclick=()=>{
         clearAllAgentCanvasAnimations();
         if(!canWrite()||!['PLANNING','WAITING_APPROVAL'].includes(owner.agentDraft?.state))return;
@@ -540,8 +595,12 @@ function openShadoxAIAssistant(){
         const receipt=await CanvasAgentTools.runTimeline(call.tool,owner,call.args.node_ids,scope,valid);
         if(!valid())return;
         const trace=CanvasAgentTrace.round([call],[receipt],1);
-        owner.assistantMessages.push({role:'tool',trace},{role:'assistant',agentReply:true,
-            content:receipt.result_node_id?'已按序无损合并 '+receipt.node_ids.length+' 段原片，整集已加入画布。':'已在剪辑台打开 '+receipt.node_ids.length+' 段原片。'});
+        const clips=nodes.find(n=>n.id===receipt.editor_id)?.studioDocument?.clips||[];
+        const seconds=Math.round(clips.reduce((end,c)=>Math.max(end,Number(c.start||0)+Number(c.duration||0)),0));
+        const length=seconds?' · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'';
+        const media=nodes.find(n=>n.id===receipt.result_node_id)?.images?.[0];
+        owner.assistantMessages.push({role:'tool',trace},{role:'assistant',agentReply:true,timeline:{...receipt,url:media?.url||''},
+            content:receipt.result_node_id?'已拼接 '+receipt.node_ids.length+' 段'+length:'已在剪辑台打开 '+receipt.node_ids.length+' 段原片。'});
         scheduleSave();
     }
     async function finishTimeline(draft,valid){
@@ -872,6 +931,7 @@ function openShadoxAIAssistant(){
             pushUndo();
             try{CanvasAgentTools.apply(owner,draft.calls,CanvasAgentContext.references(owner));}
             catch(error){performUndo();owner=nodes.find(n=>n.id===ownerId);draw();drawPlan();throw error;}
+            excludedShots.clear();
             if(draft.log)for(const t of draft.log)t.status=t.tool==='batch_run_subgraph'?'READY':'COMPLETED';
             draft.state=draft.calls.some(c=>c.tool==='batch_run_subgraph')?'READY':'COMPLETED';(draft.events||=[]).push({state:draft.state,at:Date.now()});delete draft.baseline;
             const obs=owner.agentObservations,counters={};
@@ -944,7 +1004,7 @@ function openShadoxAIAssistant(){
     }
     function drawReview(){
         const root=card.querySelector('[data-review-rows]');
-        const items=CanvasDagRunner.graph(owner).items.filter(n=>n.agentState!=='succeeded');
+        const items=CanvasDagRunner.graph(owner).items.filter(n=>n.agentState!=='succeeded'&&!excludedShots.has(n.agentRow));
         const pending=new Set(items.map(n=>n.id));
         root.replaceChildren();root.parentElement.hidden=!items.length;
         for(const n of items){
@@ -999,6 +1059,15 @@ function openShadoxAIAssistant(){
         if(agentMode)field.placeholder='描述分镜、画面与时长；画面分析请在对话模式选用多模态模型';
         else field.placeholder='你想创作什么？';
         if(card.hidden)return;
+        let locate=card.querySelector('[data-view-shots]');
+        if(!locate){
+            locate=document.createElement('button');locate.dataset.viewShots='';locate.textContent='在画布中查看本次改动';card.append(locate);
+            locate.onclick=()=>{
+                const ids=CanvasDagRunner.graph(owner).items.filter(n=>!excludedShots.has(n.agentRow)).map(n=>n.id);
+                const edges=canvas.connections.filter(e=>ids.includes(e.to)).map(e=>({source_id:e.from,target_id:e.to,source_port:e.source_port,target_port:e.target_port}));
+                focusPlan({calls:[],node_update_confirmation:{modify:[],run:ids,reference:edges.map(e=>e.source_id).filter(id=>!ids.includes(id)),edges}});
+            };
+        }
         drawReview();
         card.querySelector('[data-agent-continue]').hidden=!['FAILED','COMPLETED','PAUSED'].includes(owner.agentDraft?.state)||!owner.agentObservations?.results?.length;
         const list=card.querySelector('[data-plan-list]');list.replaceChildren();
@@ -1014,7 +1083,15 @@ function openShadoxAIAssistant(){
             title.textContent='镜头 '+(row+1);bar.className='assistant-shot-status';
             const runningItems=items.filter(n=>n.agentState==='running');
             bar.textContent=runningItems.length?(runningItems.some(n=>['queued','running','polling','finalizing'].includes(liveStatus.get(n.id)?.status))?'生成中':'提交中'):items.every(n=>n.agentState==='succeeded')?'已完成':items.some(n=>n.agentState==='failed')?'失败':items.some(n=>n.agentState==='blocked_by_upstream')?'已跳过':items.some(n=>n.agentState==='cancelled')?'已取消':items.some(n=>n.agentState==='waiting_upstream')?'等待上游':'待执行';
-            group.append(title,bar);
+            const check=document.createElement('input');check.type='checkbox';check.checked=!excludedShots.has(row);
+            check.setAttribute('aria-label','本次生成包含镜头 '+(row+1));
+            check.disabled=items.every(n=>n.agentState==='succeeded');
+            check.onchange=()=>{
+                if(pricing||busy){check.checked=!excludedShots.has(row);return;}
+                if(check.checked)excludedShots.delete(row);else excludedShots.add(row);
+                quotation=null;run.disabled=true;cost.textContent='执行范围已调整，请重新预估积分';drawReview();
+            };
+            group.append(check,title,bar);
             for(const n of items){
                 const line=document.createElement('p'),event=liveStatus.get(n.id);
                 line.textContent=n.label+' · '+(n.agentState==='running'&&phases[event?.status]||states[n.agentState]||'就绪')+(n.agentError?' · '+n.agentError:'');
@@ -1105,7 +1182,7 @@ function openShadoxAIAssistant(){
     mode.onclick=()=>switchSidebar('agent');chatMode.onclick=()=>switchSidebar('chat');
     async function authenticateFaces(target,valid){
         const segments=CanvasDagRunner.graph(target).items.filter(n=>n.agentState!=='succeeded'&&n.runSettings?.videoProvider==='volcengine'&&/seedance|c-dance/i.test(n.runSettings.videoModel||''));
-        for(const segment of segments)for(const ref of CanvasAgentTools.segmentReview(segment).entries){
+        for(const segment of segments.filter(n=>!excludedShots.has(n.agentRow)))for(const ref of CanvasAgentTools.segmentReview(segment).entries){
             if(!ref.visual?.hasHumanFace||ref.ready)continue;
             try{await registerFaceAsset(ref,valid);}
             catch(error){
@@ -1167,7 +1244,7 @@ function openShadoxAIAssistant(){
         pricing=true;estimate.disabled=true;quotation=null;run.disabled=true;cost.textContent='正在预估…';
         try{
             const target=owner;await authenticateFaces(target,()=>owner===target&&canWrite()&&panel.isConnected);
-            quotation=await CanvasDagRunner.quote(owner);
+            quotation=await CanvasDagRunner.quote(owner,excludedShots);
             owner.agentObservations={...owner.agentObservations,batch:{batch_id:quotation.batch_id,queue_order:quotation.queue_order,estimated_credits:quotation.total}};
             scheduleSave();cost.textContent='预计 '+quotation.total+' 积分';run.disabled=!quotation.prices.size;
         }catch(e){cost.textContent=e.message;throw e;}
@@ -1480,6 +1557,8 @@ function openShadoxAIAssistant(){
             else if(item?.goal){field.value=item.goal;syncSend();send.click();}
             return;
         }
+        const editorButton=event.target.closest('[data-open-editor]');
+        if(editorButton){if(nodes.some(n=>n.id===editorButton.dataset.openEditor))openSmartStudio(editorButton.dataset.openEditor);return;}
         const delivered=event.target.closest('[data-delivery]');
         if(delivered){const node=nodes.find(n=>n.id===delivered.dataset.delivery);
             const index=node?.images?.findIndex(m=>m.url===delivered.dataset.mediaUrl)??-1;

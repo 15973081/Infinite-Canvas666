@@ -525,10 +525,37 @@
     <link rel="stylesheet" href="/static/css/canvas-preferences.css">
     <script src="/static/js/canvas-preferences.js"></script>
     <script src="/static/js/smart-shadoxai.js?v=2026.10.13.1"></script>
-    <script src="/static/js/shadoxai-series-plan.js"></script>
-    <script src="/static/js/shadoxai-series.js"></script>
-    <script src="/static/js/shadoxai-visual-story.js"></script>
-    <script src="/static/js/shadoxai-agent-context.js"></script>
+    <template id="assistant-sidebar-content">
+        <header><strong>创作助手</strong>
+            <button type="button" data-model-toggle aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button type="button" data-assistant-close aria-label="关闭创作助手"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button></header>
+        <div class="assistant-config" hidden></div>
+        <div class="assistant-modes"><div class="assistant-segments" role="group" aria-label="助手模式">
+            <button type="button" data-chat-mode aria-pressed="true" aria-label="对话模式">对话</button>
+            <button type="button" data-agent-mode aria-pressed="false" aria-label="Agent 出片模式">Agent 出片</button></div><label data-auto-label hidden><input type="checkbox" data-auto-run> 自动执行</label><label data-vision-label hidden><input type="checkbox" data-auto-vision checked> 自动识图</label></div>
+        <div class="assistant-task"><div class="assistant-task-summary" hidden><span></span>
+            <button data-task-primary></button>
+            <button data-task-cancel hidden>取消</button>
+            <button data-task-expand aria-label="展开任务明细" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div><div class="assistant-task-details" hidden>
+            <section class="assistant-plan" data-agent-card hidden><div data-plan-list></div><output data-plan-cost></output>
+            <details class="assistant-segment-review"><summary>分段核对清单</summary><div data-review-rows></div></details>
+            <button type="button" data-estimate>预估积分</button>
+            <button type="button" data-run disabled>确认执行生成</button>
+            <button type="button" data-pause hidden>暂停后续任务</button>
+            <button type="button" data-run-cancel>取消后续任务</button>
+            <button type="button" data-agent-continue hidden>根据结果继续规划</button></section>
+        <section class="assistant-plan" data-agent-preview hidden><strong data-agent-goal></strong><ol></ol>
+            <button type="button" data-agent-apply>应用画布修改</button>
+            <button type="button" data-agent-cancel>取消计划</button></section>
+        </div></div>
+        <div class="shadoxai-assistant-messages" aria-live="polite"></div>
+        <footer><div class="assistant-composer">
+            <div data-scope-controls hidden>
+            <button type="button" data-pick-scope><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>从画布选择</span></button><div data-scope-tags></div></div><textarea aria-label="助手创作要求" data-assistant-input placeholder="你想创作什么？"></textarea>
+            <div class="assistant-actions"><span>Enter 发送 · Shift+Enter 换行</span>
+            <button type="button" data-assistant-send disabled>发送</button></div>
+        </div><p role="status"></p></footer>
+    </template>
     <template id="assistant-series-content">
         <section class="assistant-series" data-series hidden aria-label="狂暴出片批处理">
             <template data-arrow><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></template>
@@ -560,6 +587,10 @@
     <template id="assistant-run-status"><div class="assistant-runtime"><span data-run-icon></span><span data-run-phase role="status"></span><time aria-live="off"></time></div></template>
     <script src="/static/js/shadoxai-agent-motion.js"></script>
     <script src="/static/js/shadoxai-agent-trace.js"></script>
+    <script src="/static/js/shadoxai-series-plan.js"></script>
+    <script src="/static/js/shadoxai-series.js"></script>
+    <script src="/static/js/shadoxai-visual-story.js"></script>
+    <script src="/static/js/shadoxai-agent-context.js"></script>
     <script src="/static/js/shadoxai-agent-tools.js"></script>
     <script src="/static/js/shadoxai-dag-runner.js"></script>
     <script src="/static/js/shadoxai-creation.js"></script>
