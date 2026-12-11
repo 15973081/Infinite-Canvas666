@@ -16,18 +16,18 @@ def providers():
 
 
 
-def test_eighteen_real_models_have_nineteen_branches_and_seventeen_rules():
+def test_enabled_models_bindings_and_rule_coverage():
     rules = credit_policy.defaults()['rules']
     before = deepcopy(rules)
     catalog = credit_catalog.build(providers(), rules)
-    assert catalog['summary'] == {'enabled_models': 18, 'enabled_bindings': 19, 'enabled_rules': 17, 'unbound_rules': 67}
+    assert catalog['summary'] == {'enabled_models': 24, 'enabled_bindings': 25, 'enabled_rules': 23, 'unbound_rules': 67}
     assert not catalog['unmapped_models'] and rules == before
     drafts = [b for b in catalog['bindings'] if b['model_id'] == 'doubao-seedance-2-5-260628']
     assert [b['conditions'] for b in drafts] == [{'draft': False}, {'draft': True}]
     assert [b['model_code'] for b in drafts] == ['PIXDANCE_2_5', 'PIXDANCE_2_5_DRAFT']
     shared = [b for b in catalog['bindings'] if b['model_code'] == 'GPT_IMAGE_2']
     assert {b['model_id'] for b in shared} == {'gpt-image-2', 'gpt-image-2-vip'}
-    assert len({b['id'] for b in catalog['bindings']}) == 19
+    assert len({b['id'] for b in catalog['bindings']}) == 25
 
 
 def test_hidden_disabled_and_unmapped_models_are_distinguished():
@@ -36,7 +36,7 @@ def test_hidden_disabled_and_unmapped_models_are_distinguished():
     rows[1]['config']['enabled'] = False
     rows[2]['config']['video_models'].append('unknown-video')
     catalog = credit_catalog.build(rows, credit_policy.defaults()['rules'])
-    assert catalog['summary']['enabled_models'] == 9
+    assert catalog['summary']['enabled_models'] == 15
     assert all(not b['enabled'] for b in catalog['bindings'] if b['provider_id'] == rows[1]['id'])
     assert catalog['unmapped_models'] == [{'provider_id': 'mediakit', 'provider_name': 'mediakit',
         'model_id': 'unknown-video', 'kind': 'video', 'enabled': True}]

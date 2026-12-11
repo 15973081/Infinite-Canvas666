@@ -40,8 +40,8 @@ test('email modal keeps verification and invitations with a dark autofill surfac
 test('personal data groups all disclosures and distinguishes irreversible account closure',async t=>{
  const {page,errors}=await setup(t);await page.evaluate(async()=>{await import('/static/js/account-data.js');await CanvasAccountData.show();});
  const modal=page.locator('.account-data-dialog');await page.waitForFunction(()=>getComputedStyle(document.querySelector('.account-data-dialog')).backgroundColor==='rgb(12, 12, 14)');
- assert.equal(await modal.locator(':scope>div>p').count(),5);
- assert.equal(await modal.locator(':scope>div>p').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(18, 18, 21)');
+ assert.equal(await modal.locator('.account-data-content>p').count(),5);
+ assert.equal(await modal.locator('.account-data-content>p').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(18, 18, 21)');
  const danger=modal.getByRole('button',{name:'注销账号并清理本人数据',exact:true});assert.equal(await danger.evaluate(n=>getComputedStyle(n).color),'rgb(248, 113, 113)');assert.equal(await danger.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(239, 68, 68, 0.1)');
  assert.equal(await modal.locator('form[action="/api/account/data/export"] input[name=member_id]').inputValue(),'m');
  assert.equal(await modal.getByLabel('账号密码').getAttribute('autocomplete'),'current-password');

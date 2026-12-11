@@ -89,7 +89,7 @@ class SmartCanvasAudioLightboxTests(unittest.TestCase):
     def test_page_references_the_audio_lightbox_bundle(self):
         self.assertIn("/static/js/smart-canvas.js", self.page)
         self.assertIn("/static/css/smart-canvas-services.css", self.page)
-        self.assertIn(".smart-audio-lightbox { position:fixed", self.styles)
+        self.assertRegex(self.page, r'id="smartAudioLightbox"[^>]+class="[^"]*studio-modal-backdrop')
 
     def test_leaving_the_page_releases_the_lightbox_player(self):
         self.assertIn("window.addEventListener('pagehide'", self.source)

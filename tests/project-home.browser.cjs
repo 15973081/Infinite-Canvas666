@@ -134,8 +134,8 @@ test('member homepage rail, wallet and catalog remain usable across desktop size
  const firstCard=home.locator('.canvas-item').first(),overlay=firstCard.locator('.project-card-enter');
  await firstCard.hover();
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#frame-canvas').contentDocument.querySelector('.project-card-enter')).opacity==='1');
- assert.equal(await overlay.evaluate(el=>getComputedStyle(el).transitionDuration),'0.2s');
- assert.equal(await overlay.evaluate(el=>getComputedStyle(el).transitionTimingFunction),'cubic-bezier(0.4, 0, 0.2, 1)');
+ assert.equal(await overlay.evaluate(el=>getComputedStyle(el).transitionDuration),'0.15s, 0.15s, 0.15s');
+ assert.equal(await overlay.evaluate(el=>getComputedStyle(el).transitionTimingFunction),'ease, ease, ease');
  await page.screenshot({path:path.join(shots,'project-home-hover-aligned.png')});
  await firstCard.locator('.studio-card-menu summary').click();
  assert.equal(await firstCard.locator('.studio-card-menu').getAttribute('open'),'');

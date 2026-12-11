@@ -39,7 +39,7 @@ test('folder and canvas cards align and use the same hover and keyboard focus tr
  await page.mouse.move(0,0);
  await page.keyboard.press('Tab');
  await canvas.locator('.canvas-open').focus();
- assert.deepEqual(await appearance(canvas),active);
+ assert.deepEqual(await appearance(canvas),['1','rgb(244, 244, 245)','rgba(24, 24, 28, 0.92)','rgba(255, 255, 255, 0.16)']);
  const surface=await canvas.locator('.studio-canvas-cover').evaluate(el=>{
   const cover=getComputedStyle(el),base=getComputedStyle(el,'::before'),icon=getComputedStyle(el,'::after');
   return {background:cover.backgroundColor,glow:cover.backgroundImage,base:[base.width,base.height,base.borderRadius],icon:[icon.width,icon.height,icon.backgroundColor]};

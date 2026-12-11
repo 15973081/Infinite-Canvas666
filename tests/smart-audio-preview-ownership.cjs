@@ -23,7 +23,7 @@ test('Smart audio callers use complete commands and predicates without session f
     assert.match(workspace,/smartAudioPreview\.isPreviewingNode\(node\.id\)/);
     assert.match(workspace,/Escape' && smartAudioPreview\.state\.open/);
     assert.match(document,/smartAudioPreview\.closeForNodes\(deleteIds\)/);
-    const modal=read('smart-canvas.html').split('<div id="smartAudioLightbox"')[1].split('<div id="toast"')[0];
+    const modal=read('smart-canvas.html').split('<div id="smartAudioLightbox"')[1].split('<div id="mentionPreview"')[0];
     assert.doesNotMatch(modal,/onclick=/);assert.match(modal,/data-audio-close/);assert.match(modal,/data-audio-download/);
 });
 

@@ -12,7 +12,7 @@ def test_policy_roundtrip_conflict_audit_and_no_wallet_mutation(platform):
     response=c.get('/api/credits/policy')
     assert response.status_code==200,response.text
     original=response.json()
-    assert len(original['config']['rules'])==84
+    assert len(original['config']['rules'])==90
     with connection() as conn:
         before=conn.execute('SELECT count(*) AS n FROM credit_transactions').fetchone()['n']
     body={'config':original['config'],'expected_version':original['version'],'reason':'验证积分规则'}

@@ -1,5 +1,6 @@
 from canvas_source import read_canvas_source, canvas_function_source
 from pathlib import Path
+import subprocess
 import unittest
 
 
@@ -17,18 +18,29 @@ class SmartCanvasVideoResumeTest(unittest.TestCase):
         cls.source = read_canvas_source(SMART_CANVAS_JS)
 
     def test_video_submission_returns_a_background_task_id(self):
-        video_submit = _source_between(
-            self.source,
-            "async function runApiVideoGeneration(",
-            "async function runModelscopeGeneration(",
-        )
-
-        self.assertIn("fetch('/api/canvas-video-tasks'", video_submit)
-        self.assertNotIn("fetch('/api/canvas-video'", video_submit)
-        self.assertIn("const taskId = options.taskId || uid('canvas_vid')", video_submit)
-        self.assertIn("client_task_id:taskId", video_submit)
-        self.assertIn("taskIds:[taskId]", video_submit)
-        self.assertIn("submission", video_submit)
+        submit = canvas_function_source(self.source, "submitSmartVideoTask")
+        script = """
+const assert = require('node:assert/strict');
+const window = {}, canvasId = 'canvas-test', uid = prefix => prefix + '_1';
+let calls = 0;
+async function fetch(url, request) {
+    calls++;
+    assert.equal(url, '/api/canvas-video-tasks');
+    assert.equal(request.method, 'POST');
+    const payload = JSON.parse(request.body);
+    assert.deepEqual(payload, {model:'video', client_task_id:'canvas_vid_1', canvas_id:canvasId});
+    return {ok:true, json:async () => ({task_id:payload.client_task_id})};
+}
+"""
+        script += submit + """
+(async () => {
+    const pending = await submitSmartVideoTask({model:'video'});
+    assert.deepEqual(pending.taskIds, ['canvas_vid_1']);
+    assert.deepEqual(await pending.submission, {task_id:pending.taskIds[0]});
+    assert.equal(calls, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        subprocess.run(["node", "-"], input=script, text=True, check=True)
 
     def test_pending_task_is_saved_before_polling(self):
         queue_task = _source_between(

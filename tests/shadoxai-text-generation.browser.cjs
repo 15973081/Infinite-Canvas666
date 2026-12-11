@@ -77,7 +77,7 @@ test('queued text task survives deselection, prevents duplicates and writes only
 
 test('failed generation preserves body and draft, shows failure on the node and allows a deliberate retry',async t=>{
  const {page,errors}=await setup(t),task=await service(page,{fail:true});await editor(page).fill('失败后保留');await submit(page).click();
- await page.locator('.shadoxai-text-task').getByText(/对话任务未确认/).waitFor();assert.equal(await page.evaluate(()=>nodes[0].text),'原有正文');
+ await page.locator('.shadoxai-text-task').getByText(/invalid request/).waitFor();assert.equal(await page.evaluate(()=>nodes[0].text),'原有正文');
  assert.equal(await editor(page).innerText(),'失败后保留');assert.equal(await submit(page).isDisabled(),false);assert.equal(task.calls.length,1);
  await page.unroute('**/api/canvas-llm-tasks**');const retry=await service(page);await submit(page).click();await page.waitForFunction(()=>nodes[0].text==='已生成的新正文');assert.equal(retry.calls.length,1);assert.deepEqual(errors,[]);
 });

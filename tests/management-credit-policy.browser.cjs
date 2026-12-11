@@ -18,7 +18,7 @@ async function setup(t, canEdit=true){
     }
   }
   bindings.push({id:'disabled-chat',provider_id:'disabled-provider',provider_name:'停用供应商',model_id:'gemini-2.5-pro',model_code:'GEMINI_25_PRO',enabled:false,rule_available:true,variant_label:''});
-  state.model_catalog={bindings,unmapped_models:[],summary:{enabled_models:18,enabled_bindings:19,enabled_rules:17,unbound_rules:66}};
+  state.model_catalog={bindings,unmapped_models:[],summary:{enabled_models:24,enabled_bindings:25,enabled_rules:23,unbound_rules:67}};
   await page.route('**/*',async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==='/')return route.fulfill({contentType:'text/html',body:fs.readFileSync('management/frontend/index.html','utf8')});
@@ -47,7 +47,7 @@ async function setup(t, canEdit=true){
   await page.getByText('尚未保存 · 当前显示参考配置',{exact:true}).waitFor();
   return {page,state,errors};
 }
-test('credit policy edits, previews and persists all 84 rules',async t=>{
+test('credit policy edits, previews and persists all 90 rules',async t=>{
   const {page,state,errors}=await setup(t);
   await page.getByLabel('符合首充资格',{exact:true}).check();
   await page.getByRole('button',{name:'计算积分',exact:true}).click();
@@ -60,7 +60,7 @@ test('credit policy edits, previews and persists all 84 rules',async t=>{
   await page.getByRole('button',{name:'保存积分规则',exact:true}).click();
   await page.getByText('已保存版本 1',{exact:true}).waitFor();
   assert.equal(state.saves.length,1);
-  assert.equal(state.saves[0].config.rules.length,84);
+  assert.equal(state.saves[0].config.rules.length,90);
   assert.equal(state.saves[0].config.creditsPerCNY,20);
   assert.equal(state.saves[0].config.rules.find(r=>r.modelCode==='PIXDANCE_2_5').pricingConfig.combinationPrices['720P'],43);
   await page.getByLabel('试算类型',{exact:true}).selectOption('model');
@@ -92,7 +92,7 @@ test('auditors can inspect models and quote but cannot edit',async t=>{
 test('model choices use real IDs and isolate unbound presets in editor and trial',async t=>{
   const {page,state,errors}=await setup(t);
   const select=page.getByLabel('选择模型',{exact:true});
-  assert.equal(await select.locator('option').count(),19);
+  assert.equal(await select.locator('option').count(),25);
   const labels=await select.locator('option').allTextContents();
   assert.ok(labels.every(s=>!s.includes('PIXDANCE_')));
   assert.ok(labels.every(s=>!s.includes('PixImage')));

@@ -23,7 +23,7 @@ test('preference dropdowns preserve native values and events, and Escape leaves 
  await trigger.click();await list.press('Escape');assert.equal(await dialog.getAttribute('open'),'');assert.equal(await trigger.getAttribute('aria-expanded'),'false');
  assert.equal(await trigger.evaluate(el=>el===document.activeElement),true);
  await page.evaluate(()=>{fontSelect.options[2].text='标准加一';fontSelect.options[3].disabled=true;});
- await page.waitForFunction(()=>document.querySelector('.studio-select-value').textContent==='标准加一');
+ await trigger.getByText('标准加一',{exact:true}).waitFor();
  await trigger.click();await list.press('ArrowDown');await list.press('Enter');assert.equal(await page.evaluate(()=>fontSelect.value),'18');
  await page.evaluate(()=>{fontSelect.options[2].text='标准+1';fontSelect.options[3].disabled=false;});
  await dialog.getByRole('button',{name:'恢复默认',exact:true}).click();assert.equal(await trigger.innerText(),'标准');

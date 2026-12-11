@@ -222,16 +222,19 @@ for(const kind of ['classic','smart']) {
         assert.equal(paging.count,120);assert.equal(paging.rendered,120);assert.ok(paging.top>0);
         assert.equal(paging.payload.url,'/test-image.svg?0');assert.equal(paging.stale,0,'detached cards release drag listeners');
         if(kind==='smart'){
+            await page.locator('[data-asset-id="asset-0"]').hover();
             await page.locator('[data-rename-asset="asset-0"]').click();
             await page.locator('.asset-rename-input').fill('Renamed 0');
             await page.locator('.asset-rename-input').press('Enter');
             await page.waitForFunction(()=>document.querySelector('[data-asset-id="asset-0"] .asset-name')?.textContent==='Renamed 0');
+            await page.locator('[data-asset-id="asset-0"]').hover();
             await page.locator('[data-rename-asset="asset-0"]').click();
             await page.locator('.asset-rename-input').fill('Cancelled');
             await page.locator('.asset-rename-input').press('Escape');
             assert.equal(await page.locator('[data-asset-id="asset-0"] .asset-name').textContent(),'Renamed 0');
         } else {
             page.once('dialog',dialog=>dialog.accept('Renamed 0'));
+            await page.locator('[data-asset-id="asset-0"]').hover();
             await page.locator('[data-canvas-asset-rename="asset-0"]').click();
             await page.waitForFunction(()=>document.querySelector('[data-asset-id="asset-0"] .canvas-asset-name')?.textContent==='Renamed 0');
         }
@@ -660,7 +663,7 @@ for(const kind of ['classic','smart']) {
             window.CanvasLedger.view=()=>({logs,ready:true,totals:{total:0,image:0,video:0,calls:3,unknown:3,estimated:0}});
             window.CanvasLedger.mount=()=>{};
             if(kind==='classic')renderCanvasLog();else renderSmartCanvasLog();
-            return [...document.querySelectorAll((kind==='classic'?'#logList':'#smartLogList')+' .log-meta .log-chip:last-child')].map(el=>el.textContent);
+            return [...document.querySelectorAll((kind==='classic'?'#logList':'#smartLogList')+' .entry-meta')].map(el=>el.textContent);
         },kind);
         assert.equal(labels.length,3);assert.match(labels[0],/耗时未知|Duration unknown/);assert.equal(labels[1],labels[0]);
         assert.match(labels[2],/2.*09/);assert.deepEqual(errors,[]);

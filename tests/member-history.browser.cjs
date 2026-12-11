@@ -35,6 +35,7 @@ async function open(page){
 
 test('history lives in a nonmodal right sidebar with scoped timeline and no old smart draft entry',async t=>{
  const {page,errors,writes}=await setup(t);await seed(page,[...Array.from({length:20},(_,i)=>({age:1+i*5})),{age:20,member_id:'another-member'},{age:30,canvas_id:'other-canvas'}]);
+ await page.emulateMedia({reducedMotion:'reduce'});
  const panel=await open(page);assert.equal(await panel.locator('.member-history-row').count(),20);
  const current=panel.locator('.member-history-current');
  assert.equal(await current.evaluate(el=>getComputedStyle(el).color),'rgb(244, 244, 245)');

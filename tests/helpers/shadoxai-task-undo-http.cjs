@@ -58,8 +58,10 @@ async function transport(request,canvasId){
                 for(const node of nodes)node.runSettings={engine:'api',apiKind:'image',provider_id:provider,model:'test',resolution:'1k',ratio:'square',count:1};
                 ShadoxAICanvasFrames.create(nodes.map(node=>node.id));
             },config.providerId);
-            await page.locator('[data-frame-run]').click();await page.locator('[data-batch-confirm]').waitFor();assert.equal(posts,0);
-            assert.match(await page.getByRole('dialog',{name:'批量执行'}).textContent(),/CNY 0.1/);
+            await page.getByRole('button',{name:'批量执行',exact:true}).click();await page.locator('[data-batch-confirm]').waitFor();assert.equal(posts,0);
+            const preview=page.getByRole('dialog',{name:'批量执行'});
+            await preview.getByText('已报价节点预计消耗：0 积分',{exact:true}).waitFor();
+            await preview.getByText('2 个节点暂无积分报价',{exact:true}).waitFor();
             await page.locator('[data-batch-confirm]').click();await page.waitForFunction(()=>nodes.filter(node=>!ShadoxAICanvasFrames.isFrame(node)).every(node=>node.images.length===1));
             await page.waitForFunction(()=>!ShadoxAIBatchExecution.busy());assert.equal(posts,2);assert.equal(await page.evaluate(()=>canvas.task_result_version),2);
             await page.evaluate(()=>performUndo());assert.equal(await page.evaluate(()=>nodes.reduce((count,node)=>count+node.images.length,0)),1);

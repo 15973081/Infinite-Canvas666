@@ -8,7 +8,7 @@ async function returnHome(page,kind='smart'){
 
 test('legacy classic directory link redirects to standalone home and preserves create intent',async t=>{
     const {page,errors}=await fixture(t,'classic',true,{home:true,startPath:'/static/canvas.html?create=classic'});
-    await page.waitForURL('**/workspaces/workspace-1');
+    await page.waitForURL(url=>url.pathname==='/workspaces/workspace-1');
     const home=page.frameLocator('#frame-canvas');
     await home.locator('#canvasNameField').waitFor();
     assert.equal(await home.getByRole('radio',{name:/经典画布/}).isChecked(),true);
@@ -36,7 +36,7 @@ for(const kind of ['classic','smart']){
         await page.waitForFunction(()=>typeof canvas!=='undefined'&&canvas?.id==='canvas-test');
         assert.equal(await page.evaluate(()=>canvas.kind),kind);
         await returnHome(page,kind);
-        await page.waitForURL('**/workspaces/workspace-1');
+        await page.waitForURL(url=>url.pathname==='/workspaces/workspace-1');
         await home.locator('.canvas-open').first().waitFor();
         assert.equal(await home.locator('#gateSearchInput').inputValue(),'Module');
         assert.deepEqual(errors,[]);
@@ -55,7 +55,7 @@ for(const kind of ['classic','smart']){
         await returnHome(page,kind);await page.waitForFunction(()=>leaveCalls===1);
         assert.equal(new URL(page.url()).pathname,'/workspaces/workspace-1/canvases/canvas-test');
         fail=false;await returnHome(page,kind);
-        await page.waitForURL('**/workspaces/workspace-1');
+        await page.waitForURL(url=>url.pathname==='/workspaces/workspace-1');
         assert.equal(record.title,'Saved before leaving');
         assert.deepEqual(errors,[]);
     });
@@ -73,7 +73,7 @@ test('local depth leave cancellation keeps document and lease; explicit exit per
     assert.equal(new URL(page.url()).pathname,'/workspaces/workspace-1/canvases/canvas-test');
     page.once('dialog',dialog=>dialog.accept());
     await returnHome(page);
-    await page.waitForURL('**/workspaces/workspace-1');
+    await page.waitForURL(url=>url.pathname==='/workspaces/workspace-1');
 });
 
 test('legacy smart link adopts canonical URL and missing API document offers retry and home',async t=>{
@@ -102,7 +102,7 @@ test('home restores folder, sort and scroll after returning from a document',asy
     await home.locator('.canvas-open[href$="/canvas-test"]').evaluate(el=>el.click());
     await page.waitForURL('**/canvases/canvas-test');
     await page.locator('#backToManagerBtn').click();
-    await page.waitForURL('**/workspaces/workspace-1');
+    await page.waitForURL(url=>url.pathname==='/workspaces/workspace-1');
     home=page.frames().find(frame=>frame.url().includes('/static/canvas-home.html'));
     await home.waitForFunction(expected=>document.querySelector('[data-folder-id="folder-1"]').classList.contains('active')&&document.querySelector('[data-sort="name"]').classList.contains('active')&&document.getElementById('canvasGate').scrollTop===expected,scroll);
     assert.deepEqual(errors,[]);

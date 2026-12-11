@@ -36,7 +36,7 @@ test('smart canvas history uses the ShadoxAI palette and remains reachable in na
     await page.getByRole('menuitem',{name:'查看历史版本',exact:true}).click();
     const dialog=page.locator('dialog.member-canvas-history');await dialog.waitFor();
     await dialog.evaluate(async el=>Promise.all(el.getAnimations().map(a=>a.finished)));
-    assert.equal(await dialog.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 20, 22)');
+    assert.equal(await dialog.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(12, 12, 14, 0.95)');
     assert.equal(await dialog.getByRole('button',{name:'关闭历史版本',exact:true}).isVisible(),true);
     fs.mkdirSync('.local/commercial-kickoff',{recursive:true});
     for(const width of [320,390,720,1280]){

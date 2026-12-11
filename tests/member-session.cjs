@@ -244,7 +244,7 @@ test('space dropdown preserves the page until saving succeeds and drops old canv
     await options[1].events.click();assert.equal(destination,'');assert.equal(h.store.get('canvas:workspace:alice'),'space_a');
     assert.match(h.nodes.find(n=>n.className==='member-space-message').textContent,/保存尚未完成/);
     h.window.FrontendVersion.flushPages=async()=>true;
-    await options[1].events.click();assert.equal(destination,'/workspaces/space_b');
+    await options[1].events.click();assert.equal(destination,'/workspaces/space_b?space=space_b');
 });
 
 test('logout forgets the space only after saving succeeds; refresh still restores selection',async()=>{
