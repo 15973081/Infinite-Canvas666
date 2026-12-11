@@ -59,6 +59,13 @@ def test_batch_preview_uses_server_prices_and_creates_no_tasks_or_ledger_entries
     from workbench_billing_assertions import assert_credit_only
     assert_credit_only(response.json())
     data=response.json();assert len(data['prepared'])==2 and data['unknownCount']==2 and data['estimated_credits']=='0'
+    selection = {key: value for key, value in body.items() if key != 'frame_id'}
+    selected = world['editor'].post(path+'/batch-preview', headers=request_headers, json=selection)
+    assert selected.status_code == 200 and len(selected.json()['prepared']) == 2
+    assert world['viewer'].post(path+'/batch-preview', headers=request_headers, json=selection).status_code == 403
+    assert world['editor'].post(path+'/batch-preview', headers=request_headers,
+        json={**selection, 'items': [{**selection['items'][0], 'input_sha256': '0'*64}]}).status_code == 409
+
     with connection() as conn:
         assert conn.execute('SELECT count(*) AS n FROM tasks WHERE canvas_id=%s',(canvas['id'],)).fetchone()['n']==0
         assert conn.execute('SELECT count(*) AS n FROM ledger_entries WHERE canvas_id=%s',(canvas['id'],)).fetchone()['n']==0

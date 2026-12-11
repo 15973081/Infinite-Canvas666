@@ -86,12 +86,21 @@
         const bounds=rect(frame,new Set(),null,true);
         Object.assign(frame,{x:bounds.x,y:bounds.y,w:bounds.width,h:bounds.height});
     }
-    function create(ids,{label='分组',skipUndo=false,select=true,deferRender=false,paddingTop=20,allowGrouped=false,allowSingle=false}={}){
+    function selectionRoots(ids,graph){
+        const selected=new Set(ids);
+        return ids.filter(id=>!ancestors([id],graph).some(parent=>selected.has(parent)));
+    }
+    function create(ids,{label='组节点',skipUndo=false,select=true,deferRender=false,paddingTop=20,allowGrouped=false,allowSingle=false,retainFrames=false}={}){
         if(isSmartCanvasLocked())return null;
-        const selectedFrames=new Set(ids.filter(id=>isFrame(nodes.find(node=>node.id===id)))),expanded=expand(ids),members=expanded.map(id=>nodes.find(node=>node.id===id)).filter(node=>node&&!isFrame(node)&&(allowGrouped||!node.frameId||selectedFrames.has(node.frameId)));if(members.length<(allowSingle?1:2))return null;
+        const graph=index(),selectedFrames=new Set(ids.filter(id=>isFrame(graph.byId.get(id))));
+        const expanded=expand(ids,graph);
+        const members=retainFrames
+            ? selectionRoots(ids,graph).map(id=>graph.byId.get(id)).filter(Boolean)
+            : expanded.map(id=>graph.byId.get(id)).filter(node=>node&&!isFrame(node)&&(allowGrouped||!node.frameId||selectedFrames.has(node.frameId)));
+        if(members.length<(allowSingle?1:2))return null;
         if(!canvasTaskWriteGuard(...members).valid())return null;
         if(!skipUndo)pushUndo();
-        const oldFrames=new Set(expanded.filter(id=>isFrame(nodes.find(node=>node.id===id)))),memberIds=new Set(members.map(node=>node.id)),frame={id:uid('frame'),type:'smart-frame',label:String(label||'分组'),x:0,y:0,w:240,h:160,framePaddingTop:paddingTop,images:[],created_at:Date.now()};
+        const oldFrames=new Set(retainFrames?[]:expanded.filter(id=>isFrame(graph.byId.get(id)))),memberIds=new Set(members.map(node=>node.id)),frame={id:uid('frame'),type:'smart-frame',label:String(label||'分组'),x:0,y:0,w:240,h:160,framePaddingTop:paddingTop,images:[],created_at:Date.now()};
         for(const parentId of new Set(members.map(node=>node.frameId).filter(Boolean)))if(nodes.filter(node=>node.frameId===parentId).every(node=>memberIds.has(node.id)))oldFrames.add(parentId);
         nodes=nodes.filter(node=>!oldFrames.has(node.id));nodes.forEach(node=>{if(oldFrames.has(node.frameId))delete node.frameId;});
         nodes.push(frame);members.forEach(node=>node.frameId=frame.id);Object.assign(frame,(()=>{const box=rect(frame);return {x:box.x,y:box.y,w:box.width,h:box.height};})());
@@ -109,12 +118,86 @@
         return [...result];
     }
     function remapReferences(node,map){if(node.frameId){const id=map.get(node.frameId);if(id)node.frameId=id;else delete node.frameId;}}
-    function renderFrame(node){const box=rect(node),canRun=nodes.some(member=>member.frameId===node.id&&window.ShadoxAIBatchExecution?.kind(member));return `<div class="image-node shadoxai-frame-node ${isNodeSelected(node.id)?'selected':''}" data-id="${escapeAttr(node.id)}" style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px"><header class="shadoxai-frame-header"><span data-frame-title role="button" tabindex="0" aria-label="分组 ${escapeAttr(node.label||'分组')}">${escapeHtml(node.label||'分组')}</span></header><div class="shadoxai-frame-toolbar"><button type="button" data-frame-run ${!canRun||isSmartCanvasLocked()?'disabled':''}>批量执行</button><button type="button" data-frame-arrange ${isSmartCanvasLocked()?'disabled':''}>整理组内</button><button type="button" data-frame-ungroup ${isSmartCanvasLocked()?'disabled':''}>取消分组</button></div></div>`;}
+    const actionIcons={
+        "arrange": "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>",
+        "download": "<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>",
+        "save": "<path d=\"M12 10v6\"/><path d=\"M9 13h6\"/><path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/>",
+        "group": "<path d=\"M3 7V5c0-1.1.9-2 2-2h2\"/><path d=\"M17 3h2c1.1 0 2 .9 2 2v2\"/><path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\"/><path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\"/><rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\"/>",
+        "ungroup": "<rect width=\"8\" height=\"6\" x=\"5\" y=\"4\" rx=\"1\"/><rect width=\"8\" height=\"6\" x=\"11\" y=\"14\" rx=\"1\"/>",
+        "run": "<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>"
+};
+    let outline,toolbar;
+    function selectionState(){
+        const ids=selectedNodeIds();
+        if(!ids.length||ids.length===1&&!isFrame(nodes.find(n=>n.id===ids[0])))return null;
+        const graph=index(),selected=ids.map(id=>graph.byId.get(id)).filter(Boolean);
+        const frame=selected.length===1&&isFrame(selected[0])?selected[0]:null;
+        if(!frame&&selected.length<2)return null;
+        const members=expand(ids,graph).map(id=>graph.byId.get(id)).filter(n=>!isFrame(n));
+        const boxes=selected.map(n=>nodeRect(n));
+        const pad=frame?0:20,x=Math.min(...boxes.map(b=>b.x))-pad,y=Math.min(...boxes.map(b=>b.y))-pad;
+        const width=Math.max(...boxes.map(b=>b.x+b.width))+pad-x,height=Math.max(...boxes.map(b=>b.y+b.height))+pad-y;
+        return {ids,frame,members,x,y,width,height,canGroup:!frame&&selectionRoots(ids,graph).length>=2};
+    }
+    const exportable=media=>media?.url&&!/^(asset|blob):/i.test(media.url);
+    function mediaItems(members){
+        return members.flatMap(n=>(n.images||[]).filter(exportable).map(m=>({url:m.url,name:m.name||n.label||'素材'})));
+    }
+    async function act(action){
+        const state=selectionState();if(!state)return;
+        const {ids,frame,members}=state,origin=canvas;
+        try{
+            if(action==='download'){
+                const filename=(frame?.label||'选区素材')+'.zip';
+                const response=await CanvasApi.downloadCanvasAssets({items:mediaItems(members),filename});
+                if(!response.ok)throw Error(await responseErrorMessage(response,'下载失败'));
+                const blob=await response.blob();if(canvas===origin)downloadBlob(blob,filename);
+                return;
+            }
+            if(isSmartCanvasLocked())return;
+            if(action==='group')create(ids,{allowGrouped:true,retainFrames:true});
+            if(action==='ungroup')ungroup(ids);
+            if(action==='arrange'){pushUndo();arrange(ids);render();scheduleSave();}
+            if(action==='run')await ShadoxAIBatchExecution.open(frame);
+            if(action==='save'){
+                const items=mediaItems(members),target=await chooseSmartAssetTarget();
+                if(!target||canvas!==origin||isSmartCanvasLocked())return;
+                const result=await smartAssetPanel.mutate(()=>CanvasApi.createAssetItemsBatch({library_id:target.libraryId,category_id:target.categoryId,items}));
+                if(canvas===origin){setAssetLibraryFromResponse(result);toast('已保存到素材库','success');}
+            }
+        }catch(error){toast(error.message);}
+    }
+    function selectionOverlay(){
+        const state=selectionState();
+        if(!state){outline?.remove();toolbar?.remove();return;}
+        if(!toolbar){
+            outline=document.createElement('div');outline.className='smart-selection-outline';outline.setAttribute('aria-hidden','true');
+            toolbar=document.createElement('div');toolbar.className='shadoxai-frame-toolbar';toolbar.setAttribute('role','toolbar');
+            for(const type of ['pointerdown','mousedown','dblclick'])toolbar.addEventListener(type,e=>e.stopPropagation());
+            toolbar.onclick=e=>{e.stopPropagation();const button=e.target.closest('button');if(button&&!button.disabled)void act(button.dataset.action);};
+        }
+        const {x,y,width,height,frame,members}=state;
+        if(frame)outline.remove();else{
+            if(!outline.isConnected)world.prepend(outline);
+            Object.assign(outline.style,{left:x+'px',top:y+'px',width:width+'px',height:height+'px'});
+        }
+        if(!toolbar.isConnected)world.append(toolbar);
+        toolbar.style.left=(x+width/2)+'px';toolbar.style.top=y+'px';
+        toolbar.setAttribute('aria-label',frame?'分组操作':'选区操作');
+        const locked=isSmartCanvasLocked(),media=members.some(n=>n.images?.some(exportable));
+        const actions=[['arrange','整理',locked]];
+        if(media)actions.push(['download','批量下载',false],['save','保存',locked]);
+        if(window.CanvasSession?.enabled&&members.some(n=>window.ShadoxAIBatchExecution?.kind(n)))actions.push(['run','批量执行',locked]);
+        actions.push(frame?['ungroup','解组',locked]:['group','建组',locked||!state.canGroup]);
+        const signature=JSON.stringify(actions);
+        if(toolbar.dataset.buttons!==signature){
+            toolbar.dataset.buttons=signature;
+            toolbar.innerHTML=actions.map(([key,label,disabled])=>`<button type="button" data-action="${key}" data-frame-${key} ${disabled?'disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${actionIcons[key]}</svg><span>${label}</span></button>`).join('');
+        }
+    }
+    function renderFrame(node){const box=rect(node);return `<div class="image-node shadoxai-frame-node ${isNodeSelected(node.id)?'selected':''}" data-id="${escapeAttr(node.id)}" style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px"><header class="shadoxai-frame-header"><span data-frame-title role="button" tabindex="0" aria-label="分组 ${escapeAttr(node.label||'分组')}">${escapeHtml(node.label||'分组')}</span></header></div>`;}
     function bind(element,node){
         const title=element.querySelector('[data-frame-title]');
-        element.querySelector('[data-frame-arrange]').onclick=event=>{event.stopPropagation();if(isSmartCanvasLocked())return;pushUndo();arrange([node.id]);render();scheduleSave();};
-        element.querySelector('[data-frame-run]').onclick=event=>{event.stopPropagation();window.ShadoxAIBatchExecution?.open(node);};
-        element.querySelector('[data-frame-ungroup]').onclick=event=>{event.stopPropagation();ungroup([node.id]);};
         element.onclick=event=>{event.stopPropagation();if(Date.now()>=suppressNodeClickUntil)smartSelection.clickNode(node.id,element);};
         element.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openSmartCanvasContext(event,node);};
         title.onkeydown=event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();event.stopPropagation();smartSelection.clickNode(node.id,element);}if(event.key==='F2'){event.preventDefault();event.stopPropagation();rename();}};
@@ -135,7 +218,7 @@
         };
         title.onmousedown=beginDrag;element.onmousedown=beginDrag;element.ondblclick=event=>event.stopPropagation();
     }
-    function ancestors(ids){const graph=index(),result=new Set();for(const id of ids){let node=graph.byId.get(id);const seen=new Set();while(node?.frameId&&!seen.has(node.frameId)){seen.add(node.frameId);const parent=graph.byId.get(node.frameId);if(!isFrame(parent))break;result.add(parent.id);node=parent;}}return [...result];}
+    function ancestors(ids,graph=index()){const result=new Set();for(const id of ids){let node=graph.byId.get(id);const seen=new Set();while(node?.frameId&&!seen.has(node.frameId)){seen.add(node.frameId);const parent=graph.byId.get(node.frameId);if(!isFrame(parent))break;result.add(parent.id);node=parent;}}return [...result];}
     function updateElements(ids){for(const id of new Set([...ids.filter(id=>isFrame(nodes.find(node=>node.id===id))),...ancestors(ids)])){const node=nodes.find(node=>node.id===id),element=world.querySelector(`.shadoxai-frame-node[data-id="${CSS.escape(id)}"]`);if(!node||!element)continue;const box=rect(node);Object.assign(element.style,{left:box.x+'px',top:box.y+'px',width:box.width+'px',height:box.height+'px'});}}
     function layoutAndGroup(ids,{label,anchor,columns=Math.ceil(Math.sqrt(ids.length)),colGap=80,rowGap=80,side,owner}={}){
         const members=ids.map(id=>nodes.find(node=>node.id===id)).filter(Boolean);if(!members.length)return null;
@@ -177,5 +260,5 @@
         discardPendingUndo();clearDropHighlight();document.body.classList.remove('smart-node-drag');if(canvas===previous.originCanvas)render();
     }
     window.addEventListener('mousemove',()=>cancelFrameGesture(),true);window.addEventListener('mouseup',()=>cancelFrameGesture(),true);window.addEventListener('pagehide',()=>cancelFrameGesture(true));
-    window.ShadoxAICanvasFrames=Object.freeze({isFrame,rect,place,placeNew,arrange,fitStoryboard,arrangeVersions,expand,create,ungroup,deletionIds,remapReferences,render:renderFrame,bind,ancestors,updateElements,layoutAndGroup,prepareDrag,previewDrag,reconcileDrag});
+    window.ShadoxAICanvasFrames=Object.freeze({isFrame,rect,place,placeNew,selectionOverlay,arrange,fitStoryboard,arrangeVersions,expand,create,ungroup,deletionIds,remapReferences,render:renderFrame,bind,ancestors,updateElements,layoutAndGroup,prepareDrag,previewDrag,reconcileDrag});
 })();

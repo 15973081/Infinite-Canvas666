@@ -2582,12 +2582,12 @@ function smartTaskRecovery(){
             forgetSmartCompletedTaskProgress(response.deliveries.map(entry=>entry.task_id));
             refreshSmartNodes(affected);
         },
-        list:()=>[...nodes.flatMap(node=>smartPendingTasks(node).filter(task=>['image','video','audio','model'].includes(task.kind || 'image')||task.kind==='llm'&&task.batchFrameId)
+        list:()=>[...nodes.flatMap(node=>smartPendingTasks(node).filter(task=>['image','video','audio','model'].includes(task.kind || 'image')||task.kind==='llm'&&(task.batchFrameId||task.batchSelection))
             .map(task=>({id:task.taskId,canvasId:canvas.id,kind:task.kind || 'image',task,node}))),...(window.ShadoxAIVideoParse?.pending()||[])],
         changed:item=>refreshSmartNodes(item ? [item.node.id] : nodes.filter(node=>smartPendingTasks(node).length).map(node=>node.id)),
         apply:async(item,record,current)=>{
             if(item.kind==='llm'&&item.node.videoAnalysis)return window.ShadoxAIVideoParse.recover(item.node,record,{valid:current});
-            if(item.kind==='llm'&&item.task.batchFrameId)return window.ShadoxAIBatchExecution?.recover(item,record,current);
+            if(item.kind==='llm'&&(item.task.batchFrameId||item.task.batchSelection))return window.ShadoxAIBatchExecution?.recover(item,record,current);
             const source=nodes.find(node=>node.id===item.task.run?.nodeId),writeGuard=canvasTaskWriteGuard(source,item.node);
             const valid=()=>current() && Boolean(source) && writeGuard.valid() && smartPendingTasks(item.node).includes(item.task);
             if(!valid() || activeSmartTaskPolls.has(item.kind+':'+item.id) || item.kind==='audio' && window.ShadoxAIAudioCreation?.busy() || item.kind==='model' && window.ShadoxAIModelCreation?.busy())return;

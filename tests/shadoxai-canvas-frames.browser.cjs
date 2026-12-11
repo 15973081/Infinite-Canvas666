@@ -143,3 +143,46 @@ test('frame toolbar lays out only its members and supports undo',async t=>{
     assert.deepEqual(await page.evaluate(()=>nodes.map(({id,x,y})=>({id,x,y}))),before);
     assert.deepEqual(errors,[]);
 });
+test('marquee capsule follows dragging, arranges only the selection and switches to a frame in place',async t=>{
+    const {page,errors}=await setup(t);
+    await page.evaluate(()=>{
+        clearSelection();viewport.x=0;viewport.y=0;viewport.scale=1;
+        nodes.push({id:'outside',type:'smart-prompt',x:990,y:650,w:240,h:160,images:[],text:'组外'});
+        applyViewport();render();
+    });
+    const source=page.locator('.image-node[data-id="a"]'),second=page.locator('.image-node[data-id="b"]');
+    const a=await source.boundingBox(),b=await second.boundingBox();
+    await page.mouse.move(a.x-25,a.y-25);await page.mouse.down();
+    await page.mouse.move(b.x+b.width+12,Math.max(a.y+a.height,b.y+b.height)+12,{steps:6});await page.mouse.up();
+    const outline=page.locator('.smart-selection-outline'),toolbar=page.getByRole('toolbar',{name:'选区操作'});
+    await outline.waitFor();await toolbar.waitFor();
+    assert.equal(await toolbar.getByRole('button',{name:'批量下载'}).count(),0);
+    assert.equal(await toolbar.getByRole('button',{name:'批量执行'}).count(),1);
+    const before=await outline.boundingBox();
+    await page.mouse.move(b.x+12,b.y+12);await page.mouse.down();await page.mouse.move(b.x+42,b.y+32,{steps:4});
+    const moved=await outline.boundingBox();assert.ok(moved&&Math.abs(moved.x-before.x-30)<2);await page.mouse.up();
+    await toolbar.getByRole('button',{name:'整理',exact:true}).click();
+    assert.deepEqual(await page.evaluate(()=>{const n=nodes.find(n=>n.id==='outside');return [n.x,n.y]}),[990,650]);
+    const coords=()=>page.evaluate(()=>nodes.filter(n=>['a','b'].includes(n.id)).map(n=>[n.x,n.y]));
+    const arranged=await coords(),first=await toolbar.boundingBox();
+    await toolbar.getByRole('button',{name:'建组'}).click();
+    const frameBar=page.getByRole('toolbar',{name:'分组操作'});await frameBar.waitFor();
+    const framed=await frameBar.boundingBox();assert.ok(Math.abs(first.x+first.width/2-framed.x-framed.width/2)<1);assert.ok(Math.abs(first.y-framed.y)<1);
+    assert.equal(await page.locator('[data-frame-title]').innerText(),'组节点');
+    assert.equal(await outline.count(),0);assert.deepEqual(await coords(),arranged);
+    await frameBar.getByRole('button',{name:'解组'}).click();await toolbar.waitFor();
+    assert.deepEqual(await coords(),arranged);assert.deepEqual(errors,[]);
+});
+test('grouping a frame with another node keeps the original frame and the capsule anchor',async t=>{
+    const {page}=await setup(t);await group(page);
+    const ids=await page.evaluate(()=>{
+        const inner=nodes.find(n=>n.type==='smart-frame'),other=createPromptNode(930,420);
+        smartSelection.insertedNodes([inner.id,other.id]);render();return [inner.id,other.id];
+    });
+    const bar=page.locator('.shadoxai-frame-toolbar'),before=await bar.boundingBox();
+    await bar.getByRole('button',{name:'建组'}).click();
+    assert.ok(Math.abs((await bar.boundingBox()).y-before.y)<1);
+    await bar.getByRole('button',{name:'解组'}).click();
+    assert.deepEqual(await page.evaluate(()=>selectedNodeIds().sort()),ids.sort());
+    assert.equal(await page.locator('.shadoxai-frame-node').count(),1);
+});

@@ -20,7 +20,7 @@ class BatchPreviewItem(BaseModel):
 
 class CanvasBatchPreview(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    frame_id: str = Field(min_length=1, max_length=96)
+    frame_id: str | None = Field(default=None, min_length=1, max_length=96)
     base_revision: int = Field(ge=1)
     items: list[BatchPreviewItem] = Field(min_length=1, max_length=20000)
 
@@ -135,8 +135,22 @@ def preview(canvas_id, payload):
         raise HTTPException(409, '画布已变化，请重新预览批量执行')
     by_id = {node['id']: node for node in canvas.get('nodes', [])}
     frame = by_id.get(payload.frame_id)
-    if not frame or frame.get('type') != 'smart-frame':
+    if payload.frame_id is None and canvas.get('kind') != 'smart':
+        raise HTTPException(422, '选区批量执行仅适用于智能画布')
+    if payload.frame_id is not None and (not frame or frame.get('type') != 'smart-frame'):
         raise HTTPException(409, '分组已变化，请重新预览')
+    members = set()
+    if frame:
+        children = {}
+        for node in by_id.values():
+            children.setdefault(node.get('frameId'), []).append(node)
+        pending = [frame['id']]
+        while pending:
+            for child in children.get(pending.pop(), []):
+                if child['id'] not in members:
+                    members.add(child['id'])
+                    if child.get('type') == 'smart-frame':
+                        pending.append(child['id'])
     ids = [item.node_id for item in payload.items]
     if len(set(ids)) != len(ids):
         raise HTTPException(422, '批量节点不可重复')
@@ -150,7 +164,7 @@ def preview(canvas_id, payload):
         prepared, skipped, totals, unknown, providers = [], [], 0, 0, {}
         for item in payload.items:
             node = by_id.get(item.node_id)
-            if not node or node.get('frameId') != frame['id'] or graph_fingerprint(canvas, item.node_id, item.node_id) != item.input_sha256:
+            if not node or (frame and item.node_id not in members) or graph_fingerprint(canvas, item.node_id, item.node_id) != item.input_sha256:
                 raise HTTPException(409, '节点、分组或生成输入已变化，请重新预览')
             if item.node_id in busy_ids:
                 skipped.append({'nodeId': item.node_id, 'reason': 'busy'})

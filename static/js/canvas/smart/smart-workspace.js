@@ -343,6 +343,7 @@ function createSmartSelection(){
 function syncSelectionUi(){
     window.ShadoxAINavigator?.documentChanged();
     world.classList.toggle('smart-multi-selected', selectedNodeIds().length > 1);
+    window.ShadoxAICanvasFrames?.selectionOverlay();
     world.querySelectorAll('.image-node').forEach(el => {
         const id = el.dataset.id || '';
         el.classList.toggle('selected', isNodeSelected(id));
@@ -1829,6 +1830,7 @@ function moveNodeElementsDuringDrag(){
     });
     window.ShadoxAICanvasFrames?.updateElements(groupItems.map(item=>item.id));
     window.ShadoxAICanvasFrames?.previewDrag(dragState);
+    window.ShadoxAICanvasFrames?.selectionOverlay();
     const active = selectedNode();
     if(active && (dragState.group || [{id:dragState.id}]).some(item => item.id === active.id)){
         positionComposerForNode(active);
@@ -4199,6 +4201,7 @@ function smartNodeGenerationToolEnabled(action){
 }
 
 function updateSmartNodeToolbarAccess(){
+    window.ShadoxAICanvasFrames?.selectionOverlay();
     if(isSmartCanvasLocked())closeShadoxAIVideoDepthMenu();
     // Lease changes update existing controls without interrupting media playback.
     world.querySelectorAll('[data-smart-node-action="depth-video"],[data-smart-node-action="depth"],[data-smart-node-action="panorama"]').forEach(button => {
@@ -4816,6 +4819,7 @@ function createSmartWorkspaceView(){
         cancelSmartGeometryRefresh();
         if(smartWorkflowTransferModal?.classList.contains('open')) updateSmartWorkflowTransferMeta();
         world.classList.toggle('smart-multi-selected', selectedNodeIds().length > 1);
+    window.ShadoxAICanvasFrames?.selectionOverlay();
         const existing = new Map([...world.querySelectorAll('.image-node')].map(el => [el.dataset.id, el]));
         const changed = smartChangedConnectionNodes();
         withSmartComputation(() => nodes.forEach(node => {
@@ -4903,6 +4907,7 @@ function createSmartWorkspaceView(){
         if(affected.has(smartSelection.nodeId)) updateComposer();
         window.ShadoxAISegmentReshoot?.documentChanged();
         scheduleSmartGeometryRefresh([...affected], 2);
+        window.ShadoxAICanvasFrames?.selectionOverlay();
         scheduleSmartMinimapRender();
         refreshRunTimerPills();
         refreshIcons();

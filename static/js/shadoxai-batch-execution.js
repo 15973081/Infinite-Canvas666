@@ -60,16 +60,22 @@
         if(!request.prompt.trim()&&smartRunNeedsPrompt(config))throw new Error('请填写提示词或连接文本节点');
         return type==='video'?runApiVideoGeneration(request.prompt,request.refs,config,null,{preview:true}):runApiGeneration(request.prompt,request.refs,config,null,null,{preview:true});
     }
-    function members(frame){return nodes.filter(node=>node.frameId===frame.id).map(node=>node.id);}
+    function members(frame){
+        const selected=new Set(ShadoxAICanvasFrames.expand(frame?[frame.id]:selectedNodeIds()));
+        return nodes.filter(node=>selected.has(node.id)&&!ShadoxAICanvasFrames.isFrame(node)).map(node=>node.id);
+    }
     function stamp(frame){const ids=members(frame),selected=new Set(ids);return JSON.stringify([ids,(canvas.connections||[]).filter(edge=>selected.has(edge.from)&&selected.has(edge.to))]);}
     async function preview(frame,subset=null){
         if(isSmartCanvasLocked()||!window.CanvasSession?.enabled)throw new Error('请先开始编辑成员画布');
         const initialGuard=canvasTaskWriteGuard(frame);
-        for(const node of nodes.filter(node=>node.frameId===frame.id&&(node.segmentReshoot?.schemaVersion===1||node.nativePrompt?.schemaVersion===1))){
+        const memberIds=new Set(members(frame));
+        const initialSelection=!frame&&stamp(frame);
+        for(const node of nodes.filter(node=>memberIds.has(node.id)&&(node.segmentReshoot?.schemaVersion===1||node.nativePrompt?.schemaVersion===1))){
             const guard=canvasTaskWriteGuard(node,frame);await ShadoxAISubjects.refresh(node,()=>initialGuard.valid()&&guard.valid());guard.check();
         }
         initialGuard.check();
         savePromptDraftForCurrent();if(!await saveCanvas({force:true}))throw new Error('画布尚未保存，请稍后重试');
+        if(!frame&&stamp(frame)!==initialSelection)throw Error('选区已变化，请重新预览');
         const guard=canvasTaskWriteGuard(frame),origin=canvas,selection=stamp(frame),result=plan(subset?members(frame).filter(id=>subset.includes(id)):members(frame)),entries=[];
         for(const item of result.candidates){
             const node=nodes.find(node=>node.id===item.nodeId);
@@ -87,13 +93,13 @@
         }
         if(!guard.valid()||canvas!==origin||stamp(frame)!==selection)throw new Error('分组或编辑资格已变化，请重新预览');
         if(!entries.length)return {...result,entries,estimated_credits:'0',unknownCount:0,frame,guard,origin,selection};
-        const response=await MemberCanvasEdit.send('/api/canvases/'+encodeURIComponent(canvas.id)+'/batch-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({frame_id:frame.id,base_revision:canvas.revision,items:entries.map(item=>({node_id:item.nodeId,kind:item.kind,input_sha256:item.input_sha256,request:item.request}))})});
+        const response=await MemberCanvasEdit.send('/api/canvases/'+encodeURIComponent(canvas.id)+'/batch-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({frame_id:frame?.id,base_revision:canvas.revision,items:entries.map(item=>({node_id:item.nodeId,kind:item.kind,input_sha256:item.input_sha256,request:item.request}))})});
         if(!response.ok)throw new Error(await responseErrorMessage(response,'批量执行预览失败'));
         const data=await response.json();if(!guard.valid()||canvas!==origin||stamp(frame)!==selection)throw new Error('分组或编辑资格已变化，请重新预览');
         const allowed=new Set(data.prepared.map(item=>item.nodeId));return {...result,...data,skipped:[...result.skipped,...data.skipped],entries:entries.filter(item=>allowed.has(item.nodeId)),frame,guard,origin,selection};
     }
     function pending(node,entry,id,binding){
-        const task=attachSmartTaskBinding({taskId:id,kind:entry.kind,providerId:entry.request.provider_id,model:entry.request.model,startedAt:nowMs(),batchFrameId:entry.frameId,
+        const task=attachSmartTaskBinding({taskId:id,kind:entry.kind,providerId:entry.request.provider_id,model:entry.request.model,startedAt:nowMs(),...(entry.frameId?{batchFrameId:entry.frameId}:{batchSelection:true}),
             run:{nodeId:node.id,nodeType:node.type,kind:entry.kind,prompt:entry.request.prompt||entry.request.message,settings:entry.request,refs:[]}},binding);
         node.pendingTasks=[...smartPendingTasks(node),task];node.pending=node.pendingTasks.length;return task;
     }
@@ -149,13 +155,13 @@
                     const error=Error(await responseErrorMessage(response,'任务未确认'));
                     error.mediaFailure={failure_stage:'submit_rejected',error_code:detail?.code||'HTTP_'+response.status,error_message:error.message,request_id:detail?.request_id||response.headers.get('x-request-id'),provider_task_id:null,retryable:[408,429,503,504].includes(response.status),refunded_credits:null};error.rejected=[400,401,403,404,410,422,423,428].includes(response.status);throw error;}
                 const receipt=await response.json();entry.onAccepted?.(receipt.task_id||id,entry.kind);guard.check();binding.remember(receipt);
-                binding.mutate(()=>pending(node,{...entry,frameId:snapshot.frame.id},id,binding));refreshSmartNodes([node.id]);scheduleSave();await saveCanvas({force:true});accepted.push(id);
+                binding.mutate(()=>pending(node,{...entry,frameId:snapshot.frame?.id},id,binding));refreshSmartNodes([node.id]);scheduleSave();await saveCanvas({force:true});accepted.push(id);
                 // Persist each receipt before admitting the next node. Results
                 // are observed only after every admission to protect sibling hashes.
                 entry.submitted={id,binding,guard};
             }catch(error){
                 if(id&&dispatched&&!error.rejected)entry.onUncertain?.(id,entry.kind);
-                if(id&&dispatched&&!error.rejected&&guard.valid()&&!smartPendingTasks(node).some(task=>task.taskId===id)){const task=pending(node,{...entry,frameId:snapshot.frame.id},id,binding);task.paused=true;node.pending=0;refreshSmartNodes([node.id]);scheduleSave();await saveCanvas({force:true});}
+                if(id&&dispatched&&!error.rejected&&guard.valid()&&!smartPendingTasks(node).some(task=>task.taskId===id)){const task=pending(node,{...entry,frameId:snapshot.frame?.id},id,binding);task.paused=true;node.pending=0;refreshSmartNodes([node.id]);scheduleSave();await saveCanvas({force:true});}
                 if(active.get(node)===id)active.delete(node);failed.push({nodeId:entry.nodeId,message:error.message,mediaFailure:error.mediaFailure});
             }
         }
@@ -164,7 +170,7 @@
         }finally{admissions--;snapshot.entries.forEach(entry=>reservations.delete(entry.node));}
     }
     async function open(frame){
-        if(isSmartCanvasLocked()||!nodes.includes(frame))return;const root=shadoxaiCreationModal('批量执行'),body=root.querySelector('.shadoxai-creation-content'),status=root.querySelector('[role=status]');status.textContent='正在预览…';let submitting=false;
+        if(isSmartCanvasLocked()||(frame?!nodes.includes(frame):selectedNodeIds().length<2))return;const root=shadoxaiCreationModal('批量执行'),body=root.querySelector('.shadoxai-creation-content'),status=root.querySelector('[role=status]');status.textContent='正在预览…';let submitting=false;
         try{
             const snapshot=await preview(frame);if(!root.isConnected)return;
             if(!snapshot.entries.length){status.textContent='没有可执行的生成任务';return;}

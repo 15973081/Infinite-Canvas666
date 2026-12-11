@@ -141,3 +141,18 @@ test('a video-only run uses an existing frame from a ready image node without su
     assert.equal(submissions.length,1);assert.equal(submissions[0].canvas_target.target_node_id,'video');
     assert.equal(submissions[0].images[0].role,'first_frame');assert.equal(submissions[0].output_format,undefined);
 });
+test('selection batch preview does not create a frame or submit before confirmation',async t=>{
+    const {page,submissions,errors}=await setup(t);
+    await page.evaluate(()=>ShadoxAICanvasFrames.ungroup([batchFrame.id]));
+    const request=page.waitForRequest(r=>r.url().includes('/batch-preview')&&r.method()==='POST');
+    await page.getByRole('toolbar',{name:'选区操作'}).getByRole('button',{name:'批量执行'}).click();
+    const body=(await request).postDataJSON();
+    assert.equal(body.frame_id,undefined);assert.equal(body.items.length,5);
+    await page.locator('[data-batch-confirm]').waitFor();
+    assert.equal(submissions.length,0);
+    await page.locator('[data-batch-confirm]').click();
+    await page.waitForFunction(()=>document.querySelector('.shadoxai-creation-status')?.textContent.includes('已提交 5 个任务'));
+    assert.equal(await page.evaluate(()=>smartTaskRecovery().list().length),5);
+    assert.equal(submissions.length,5);
+    assert.equal(await page.locator('.shadoxai-frame-node').count(),0);assert.deepEqual(errors,[]);
+});
