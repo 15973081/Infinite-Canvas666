@@ -35,7 +35,7 @@ PUBLIC_LOGIN_ASSETS = {
     "/static/vendor/fonts/inter-4.ttf",
     "/static/vendor/fonts/shadox/space-grotesk.woff2",
     "/static/vendor/fonts/shadox/cormorant-garamond-italic.woff2",
-    "/static/images/shadox-mark.svg",
+    "/static/images/shadox-mark.svg", "/static/images/public-security-filing.png",
     "/static/js/login.js",
     "/static/js/frontend-version.js",
     "/static/js/infinity-hero.js",
@@ -143,7 +143,8 @@ def origin_allowed(scope):
     public = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
     host = headers.get(b"host", b"").decode("latin-1")
     expected = public or scope.get("scheme", "http").replace("ws", "http") + "://" + host
-    return origin == expected
+    allowed = {expected} | {value.strip() for value in os.getenv("WORKBENCH_ALLOWED_ORIGINS", "").split(",") if value.strip()}
+    return origin in allowed
 
 
 def can_setup(scope):
