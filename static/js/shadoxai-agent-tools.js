@@ -401,9 +401,8 @@ const CanvasAgentTools=(()=>{
             }
             if(node.runSettings){
                 if(node.generationKind==='video'&&typeof a.params?.generate_audio==='boolean')node.runSettings.videoGenerateAudio=a.params.generate_audio;
-                else if(node.generationKind==='video'&&a.prompt){
-                    if(/静音|无声视频|关闭音轨/.test(a.prompt))node.runSettings.videoGenerateAudio=false;
-                    else if(/台词|对白|旁白|音效|环境音|环境声|配音|有声|声音[：:]|说[：:“]|心跳声|脚步声|碰撞声|\b(dialogue|voiceover|sound effects?|ambient sound)\b/i.test(a.prompt.replace(/无(?:台词|对白|旁白|音效)|没有(?:台词|对白)/g,'')))node.runSettings.videoGenerateAudio=true;
+                else if(node.generationKind==='video'){
+                    node.runSettings.videoGenerateAudio=!/静音|无声(?:视频|生成|模式|$|[，。；、\s])|纯画面(?:$|[，。；、\s])|关闭音轨|不要声音|不要音轨/i.test(a.prompt??node.promptDraftText??'');
                 }
                 if(a.params?.duration)node.runSettings.videoDuration=a.params.duration;
                 if(a.params?.aspect_ratio){
