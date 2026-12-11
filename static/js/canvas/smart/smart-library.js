@@ -292,7 +292,7 @@ function renderAssetLibrary({preserveScroll=false}={}){
     }
     const imageMode = smartAssetPanel.state.tab === 'image';
     const workflowMode = smartAssetPanel.state.tab === 'workflow';
-    smartAssetPanel.elements.assetImageControls.style.display = (imageMode || workflowMode) ? 'block' : 'none';
+    smartAssetPanel.elements.assetImageControls.hidden = !(imageMode || workflowMode);
     const localMode = assetLibraryIsLocal();
     smartAssetPanel.elements.assetDropZone.style.display = (imageMode && !localMode) ? 'flex' : 'none';
     smartAssetPanel.elements.assetGrid.style.display = (imageMode || workflowMode) ? 'grid' : 'none';
@@ -312,7 +312,9 @@ function renderAssetLibrary({preserveScroll=false}={}){
         <div class="asset-item ${workflowMode ? 'workflow-asset-item' : ''}" draggable="${workflowMode ? 'false' : 'true'}" data-asset-id="${escapeHtml(item.id)}" data-url="${escapeHtml(item.url)}" data-name="${escapeHtml(item.name || 'asset')}" data-kind="${escapeHtml(assetMediaKind(item))}" data-asset-uris="${escapeHtml(JSON.stringify(assetRegisteredUris(item)))}">
             ${assetThumbHtml(item)}
             <div class="asset-meta">
-                <span class="asset-name" title="${escapeHtml(item.name || '')}">${escapeHtml(item.name || 'asset')}</span>
+                <span class="asset-name" title="${escapeHtml(item.name || 'asset')}">${escapeHtml(item.name || 'asset')}</span>
+            </div>
+            <div class="library-card-tools">
                 ${workflowMode
                     ? `<button class="asset-mini-btn" type="button" data-rename-workflow-asset="${escapeHtml(item.id)}" title="${escapeHtml('重命名')}"><i data-lucide="pencil"></i></button>
                        <button class="asset-mini-btn" type="button" data-delete-workflow-asset="${escapeHtml(item.id)}" title="${escapeHtml('删除')}"><i data-lucide="trash-2"></i></button>`

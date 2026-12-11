@@ -391,7 +391,7 @@ function renderCanvasAssetLibrary({preserveScroll=false}={}){
     if(classicAssetPanel.elements.canvasAssetAddCategoryBtn) classicAssetPanel.elements.canvasAssetAddCategoryBtn.disabled = localMode;
     if(classicAssetPanel.elements.canvasAssetDropZone) {
         classicAssetPanel.elements.canvasAssetDropZone.style.display = localMode ? 'none' : 'flex';
-        classicAssetPanel.elements.canvasAssetDropZone.textContent = catType === 'workflow' ? '工作流分组支持上传/导出工作流，双击卡片导入画布' : '拖入图片或输出保存到当前分组';
+        classicAssetPanel.elements.canvasAssetDropZone.querySelector('span').textContent = catType === 'workflow' ? '工作流分组支持上传/导出工作流，双击卡片导入画布' : '拖入图片或输出保存到当前分组';
     }
     const query = classicAssetPanel.state.query.trim().toLowerCase();
     const allItems = cat?.items || [];
@@ -402,7 +402,9 @@ function renderCanvasAssetLibrary({preserveScroll=false}={}){
         <div class="canvas-asset-item" draggable="true" data-asset-id="${escapeAttr(item.id || '')}" data-url="${escapeAttr(item.url)}" data-name="${escapeAttr(item.name || 'asset')}" data-kind="${escapeAttr(canvasAssetItemKind(item))}" data-asset-uris="${escapeAttr(JSON.stringify(canvasAssetRegisteredUris(item)))}">
             ${canvasAssetThumbHtml(item)}
             <div class="canvas-asset-meta">
-                <span class="canvas-asset-name" title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || 'asset')}</span>
+                <span class="canvas-asset-name" title="${escapeAttr(item.name || 'asset')}">${escapeHtml(item.name || 'asset')}</span>
+            </div>
+            <div class="library-card-tools">
                 ${localMode
                     ? `<span class="canvas-asset-local-tag">本地</span>`
                     : `<button class="canvas-asset-action" type="button" data-canvas-asset-rename="${escapeAttr(item.id || '')}" title="重命名" aria-label="重命名"><i data-lucide="pencil" class="w-4 h-4"></i></button>

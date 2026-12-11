@@ -174,7 +174,6 @@ body.studio-smart-canvas #shell .loop-smart-count input{background:transparent!i
 body.studio-smart-canvas #shell .run-btn:disabled{background:var(--st-soft)!important;border-color:var(--st-line);color:var(--st-muted)!important;opacity:.6}
 
 
-html body.studio-skin #shell :is(.asset-panel,.canvas-asset-panel){background:var(--st-panel)!important;border-color:var(--st-line);color:var(--st-text)!important}
 
 html body.studio-skin #shell :is(.log-head button,.ledger-controls button,.ledger-controls input){background:var(--st-soft)!important;border-color:var(--st-line);color:var(--st-text)!important}
 

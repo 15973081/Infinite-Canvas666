@@ -71,6 +71,7 @@
     <script src="/static/js/canvas-toast.js"></script>
 <link rel="stylesheet" href="/static/css/studio-modal.css">
 <link rel="stylesheet" href="/static/css/studio-select.css">
+<link rel="stylesheet" href="/static/css/canvas-asset-drawer.css">
 <script defer src="/static/js/studio-select.js"></script>
     <link rel="stylesheet" href="/static/css/shadoxai-agent-motion.css">
 </head>
@@ -271,7 +272,7 @@
                 </section>
             </div>
         </aside></div>
-        <aside id="assetPanel" class="asset-panel">
+        <aside id="assetPanel" class="asset-panel library-drawer">
             <div id="assetResizeHandle" class="asset-resize-handle" role="separator" aria-label="调整资产库宽度" aria-orientation="vertical" aria-valuemin="300" tabindex="0" title="拖动调整宽度，双击恢复默认宽度"></div>
             <div class="asset-head">
                 <div class="asset-title"><i data-lucide="library"></i><span>资产库</span></div>
@@ -281,10 +282,10 @@
                 <button class="asset-tab active" type="button" data-asset-tab="image">图片资产</button>
                 <button class="asset-tab" type="button" data-asset-tab="workflow">工作流</button>
             </div>
-            <div id="assetImageControls">
-                <select id="assetLibrarySelect" class="asset-category-select asset-library-select" title="选择资产库"></select>
+            <div id="assetImageControls" class="library-drawer-controls">
+                <select data-studio-select data-select-label="资产库" id="assetLibrarySelect" class="asset-category-select asset-library-select" title="选择资产库"></select>
                 <div class="asset-category-row">
-                    <select id="assetCategorySelect" class="asset-category-select"></select>
+                    <select data-studio-select data-select-label="分组" id="assetCategorySelect" class="asset-category-select"></select>
                     <button id="assetAddCategoryBtn" class="asset-mini-btn" type="button" title="新建文件夹"><i data-lucide="folder-plus"></i></button>
                     <button id="assetRenameCategoryBtn" class="asset-mini-btn" type="button" title="重命名文件夹"><i data-lucide="pencil"></i></button>
                 </div>
@@ -293,7 +294,7 @@
                 <i data-lucide="search"></i>
                 <input id="assetNameSearch" type="search" placeholder="搜索素材名称" autocomplete="off">
             </label>
-            <div id="assetDropZone" class="asset-drop-zone">把画布图片拖到这里保存到当前文件夹</div>
+            <div id="assetDropZone" class="asset-drop-zone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></svg><span>把画布图片拖到这里保存到当前文件夹</span></div>
             <div id="assetGrid" class="asset-grid"></div>
             <div id="workflowEmpty" class="workflow-empty" style="display:none">工作流资产先预留在这里，后续接入。</div>
         </aside>

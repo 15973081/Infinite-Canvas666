@@ -36,7 +36,7 @@ html body.studio-skin :is(.composer,.composer-body,.chat-rail,.nano-input,.uploa
 
 html body.studio-skin :is(.nano-input,.composer textarea)::placeholder {color:var(--st-muted);opacity:.8}
 
-html body.studio-smart-canvas :is(.composer-card,.create-menu,.asset-panel){background:var(--st-panel);border-color:var(--st-line);border-radius:var(--studio-radius-control);box-shadow:0 6px 20px #00000012}
+html body.studio-smart-canvas :is(.composer-card,.create-menu){background:var(--st-panel);border-color:var(--st-line);border-radius:var(--studio-radius-control);box-shadow:0 6px 20px #00000012}
 
 body.studio-canvas #shell :is(.blank-image,.llm-output,.llm-chat-log,.llm-system,.llm-chat-input,.llm-input-area,.input-item,.loop-count-row,.loop-image-panel,.loop-preview,.loop-variable-editor,.gen-settings,.comfy-settings,.setting-row,.gen-count-row,.seg,.llm-mode,.mode-tabs,.llm-provider){background:var(--st-bg);color:var(--st-text);border-color:var(--st-line);box-shadow:none}
 
@@ -50,11 +50,11 @@ html body.studio-skin :is(.ledger-controls,.ledger-dialog){--ledger-surface:var(
 
 html body.studio-skin :is(.billing-dialog,.ledger-dialog)::backdrop{background:rgba(20,23,22,.6);backdrop-filter:blur(8px)}
 
-html body.studio-skin :is(.asset-name-search,.canvas-asset-search,.asset-search-wrap){background:var(--st-bg);border-color:var(--st-line);color:var(--st-muted)}
+html body.studio-skin .asset-search-wrap{background:var(--st-bg);border-color:var(--st-line);color:var(--st-muted)}
 
-html body.studio-skin :is(.asset-name-search,.canvas-asset-search,.asset-search-wrap) input{background:transparent;color:var(--st-text);box-shadow:none;outline:none}
+html body.studio-skin .asset-search-wrap input{background:transparent;color:var(--st-text);box-shadow:none;outline:none}
 
-html body.studio-skin :is(.asset-name-search,.canvas-asset-search,.asset-search-wrap):focus-within{border-color:var(--st-muted);box-shadow:0 0 0 2px var(--st-soft)}
+html body.studio-skin .asset-search-wrap:focus-within{border-color:var(--st-muted);box-shadow:0 0 0 2px var(--st-soft)}
 
 html body.studio-skin #nano-monitor{background:var(--st-panel);border:1px solid var(--st-line);color:var(--st-text);box-shadow:none}
 
@@ -68,7 +68,7 @@ html body.studio-skin :is(.billing-view,.ledger-controls,.ledger-dialog) :is(inp
 
 html body.studio-skin .billing-view input,html body.studio-skin .ledger-controls input{background:var(--st-bg);color:var(--st-text);border-color:var(--st-line)}
 
-html body.studio-skin :is(.billing-view,.ledger-controls,.asset-name-search,.canvas-asset-search,.asset-search-wrap) input::placeholder{color:var(--st-muted)}
+html body.studio-skin :is(.billing-view,.ledger-controls,.asset-search-wrap) input::placeholder{color:var(--st-muted)}
 
 html body.studio-skin .billing-dialog .billing-close{background:var(--st-soft);color:var(--st-muted);border-color:var(--st-line)}
 

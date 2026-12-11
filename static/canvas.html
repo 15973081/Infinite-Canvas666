@@ -30,6 +30,9 @@
     <link rel="stylesheet" href="/static/css/canvas-toast.css">
     <script src="/static/js/canvas-toast.js"></script>
 <link rel="stylesheet" href="/static/css/studio-modal.css">
+<link rel="stylesheet" href="/static/css/studio-select.css">
+<link rel="stylesheet" href="/static/css/canvas-asset-drawer.css">
+<script defer src="/static/js/studio-select.js"></script>
 </head>
 <body class="studio-skin studio-canvas">
     <div id="shell" class="shell no-canvas">
@@ -83,22 +86,24 @@
                     <div id="minimapViewport" class="minimap-viewport"></div>
                 </div>
             </div>
-            <aside id="canvasAssetPanel" class="canvas-asset-panel">
+            <aside id="canvasAssetPanel" class="canvas-asset-panel library-drawer">
                 <div id="canvasAssetResizeHandle" class="canvas-asset-resize-handle" role="separator" aria-label="调整素材库宽度" aria-orientation="vertical" aria-valuemin="320" tabindex="0" title="拖动调整宽度，双击恢复默认宽度"></div>
                 <div class="canvas-asset-head">
                     <strong><i data-lucide="library" class="w-4 h-4"></i><span>资产库</span></strong>
-                    <button id="canvasAssetCloseBtn" class="canvas-asset-icon-btn" type="button" title="关闭"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    <button id="canvasAssetCloseBtn" class="canvas-asset-icon-btn" type="button" title="关闭"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
                 </div>
-                <select id="canvasAssetLibrarySelect" class="canvas-asset-select"></select>
-                <div class="canvas-asset-row">
-                    <select id="canvasAssetCategorySelect" class="canvas-asset-select"></select>
-                    <button id="canvasAssetAddCategoryBtn" class="canvas-asset-icon-btn" type="button" title="新建分组"><i data-lucide="folder-plus" class="w-4 h-4"></i></button>
+                <div class="library-drawer-controls">
+                    <select data-studio-select data-select-label="资产库" id="canvasAssetLibrarySelect" class="canvas-asset-select"></select>
+                    <div class="canvas-asset-row">
+                        <select data-studio-select data-select-label="分组" id="canvasAssetCategorySelect" class="canvas-asset-select"></select>
+                        <button id="canvasAssetAddCategoryBtn" class="canvas-asset-icon-btn" type="button" title="新建分组"><i data-lucide="folder-plus" class="w-4 h-4"></i></button>
+                    </div>
                 </div>
                 <label class="canvas-asset-search">
                     <i data-lucide="search" class="w-4 h-4"></i>
                     <input id="canvasAssetSearch" type="search" placeholder="搜索素材名称" autocomplete="off">
                 </label>
-                <div id="canvasAssetDropZone" class="canvas-asset-drop">拖入图片或输出保存到当前分组</div>
+                <div id="canvasAssetDropZone" class="canvas-asset-drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></svg><span>拖入图片或输出保存到当前分组</span></div>
                 <div id="canvasAssetGrid" class="canvas-asset-grid"></div>
             </aside>
             <div class="studio-modal-backdrop workflow-backdrop" popover="manual"><aside id="workflowTransferModal" class="workflow-transfer-panel">

@@ -236,19 +236,6 @@ html.studio-ui-scaled body.studio-smart-canvas>.shell.shell {
   width: calc(100vw / var(--studio-ui-scale))!important;
 }
 
-.shell .asset-panel {
-  border-radius: 12px;
-  box-shadow: none;
-  backdrop-filter: none;
-  transition: none;
-}
-
-.shell .asset-panel.open {
-  visibility: visible;
-  opacity: 1;
-  transform: none;
-}
-
 html.standalone-canvas body.studio-smart-canvas #shell .canvas-navigation-group {
   left: 16px;
   top: 16px;

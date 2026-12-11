@@ -1,0 +1,67 @@
+.library-drawer {
+    --studio-focus:rgb(255 255 255 / .22);box-sizing:border-box;container:asset-drawer / inline-size;gap:10px;padding:0 12px 12px;
+    border:1px solid rgb(255 255 255 / .08);border-radius:14px;background:#0c0c0e;color:#f4f4f5;box-shadow:0 16px 40px rgb(0 0 0 / .45);
+}
+.library-drawer :is(.asset-head,.canvas-asset-head) {
+    flex:none;display:flex;align-items:center;justify-content:space-between;height:48px;margin:0 -12px;
+    padding:0 16px;border-bottom:1px solid rgb(255 255 255 / .06);
+}
+.library-drawer :is(.asset-title,.canvas-asset-head strong) {display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500}
+.library-drawer :is(.asset-head,.canvas-asset-head,.asset-category-row,.canvas-asset-row,.library-card-tools) svg {width:16px;height:16px;stroke-width:1.7}
+.library-drawer :is(.asset-mini-btn,.canvas-asset-icon-btn,.canvas-asset-action) {
+    display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;
+    border:0;border-radius:8px;background:transparent;color:#a1a1aa;cursor:pointer;
+}
+.library-drawer :is(.asset-head,.canvas-asset-head) button {width:28px;height:28px}
+.library-drawer :is(.asset-mini-btn,.canvas-asset-icon-btn,.canvas-asset-action):hover {color:#f4f4f5;background:rgb(255 255 255 / .06)}
+.library-drawer button:disabled {opacity:.45;cursor:not-allowed}
+.library-drawer .asset-tabs {display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid rgb(255 255 255 / .06);border-radius:8px;background:#121215}
+.library-drawer .asset-tab {padding:6px 8px;border:0;border-radius:6px;background:transparent;color:#a1a1aa;font:500 12px/16px system-ui,sans-serif;cursor:pointer;transition:color .15s}
+.library-drawer .asset-tab:hover {color:#e4e4e7}
+.library-drawer .asset-tab.active {background:#27272a;color:#f4f4f5;box-shadow:0 1px 3px rgb(0 0 0 / .25)}
+.library-drawer-controls {
+    width:100%;max-width:560px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-columns:32px;grid-auto-flow:column;align-items:center;gap:4px;
+    --select-height:32px;--select-inset:10px;--select-option-height:32px;--select-focus-opacity:.22;
+}
+.library-drawer-controls[hidden] {display:none}
+.library-drawer-controls :is(.asset-category-row,.canvas-asset-row) {display:contents}
+.library-drawer-controls .studio-select {--studio-select-menu:rgb(20 20 24 / .98);--studio-select-text:#e4e4e7}
+html body .library-drawer-controls .studio-select-trigger:hover {background:#1c1c22}
+.library-drawer :is(.asset-name-search,.canvas-asset-search) {display:flex;align-items:center;position:relative;height:32px;flex:none}
+.library-drawer :is(.asset-name-search,.canvas-asset-search) svg {position:absolute;left:10px;width:14px;height:14px;color:#71717a;pointer-events:none}
+.library-drawer input[type=search]:not(.studio-select-search) {
+    width:100%;height:32px;min-width:0;box-sizing:border-box;border:1px solid rgb(255 255 255 / .07);border-radius:8px;
+    padding:0 12px 0 32px;background:#16161a;color:#f4f4f5;font:12px system-ui,sans-serif;
+}
+.library-drawer input[type=search]:focus {border-color:rgb(255 255 255 / .2);outline:none}
+.library-drawer input[type=search]::placeholder {color:#71717a}
+.library-drawer :is(.asset-drop-zone,.canvas-asset-drop) {
+    display:flex;align-items:center;justify-content:center;gap:8px;flex:none;padding:14px 8px;text-align:center;
+    border:1px dashed rgb(255 255 255 / .12);border-radius:12px;background:rgb(18 18 21 / .7);color:#a1a1aa;font:12px/1.5 system-ui,sans-serif;transition:background-color .15s,border-color .15s;
+}
+.library-drawer :is(.asset-drop-zone,.canvas-asset-drop):hover {background:#16161a;border-color:rgb(212 255 51 / .4)}
+.library-drawer :is(.asset-drop-zone,.canvas-asset-drop).drag-over {border-color:rgb(212 255 51 / .7);background:rgb(212 255 51 / .05);color:#e4e4e7}
+.library-drawer :is(.asset-drop-zone,.canvas-asset-drop) svg {width:15px;height:15px;flex:none;stroke-width:1.7}
+.library-drawer :is(.asset-grid,.canvas-asset-grid) {
+    display:grid;grid-template-columns:repeat(var(--drawer-columns,2),minmax(0,1fr));align-content:start;
+    grid-auto-rows:max-content;gap:10px;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
+}
+.library-drawer :is(.asset-grid,.canvas-asset-grid,.studio-select-list) {scrollbar-width:thin;scrollbar-color:rgb(255 255 255 / .14) transparent}
+.library-drawer ::-webkit-scrollbar {width:6px;height:6px}
+.library-drawer ::-webkit-scrollbar-track {background:transparent}
+.library-drawer ::-webkit-scrollbar-thumb {background:rgb(255 255 255 / .14);border-radius:6px}
+.library-drawer ::-webkit-scrollbar-button {display:none;width:0;height:0}
+@container asset-drawer (max-width:320px) { .library-drawer-controls {--select-inset:8px;--select-gap:4px} }
+@container asset-drawer (min-width:440px) { :is(.asset-grid,.canvas-asset-grid) {--drawer-columns:3} }
+@container asset-drawer (min-width:640px) { :is(.asset-grid,.canvas-asset-grid) {--drawer-columns:4} }
+.library-drawer :is(.asset-item,.canvas-asset-item) {min-width:0;position:relative;border-radius:12px;background:#121215;border:1px solid rgb(255 255 255 / .07)}
+.library-drawer [draggable=true] {cursor:grab}
+.library-drawer [draggable=true]:active {cursor:grabbing}
+.library-drawer :is(.asset-thumb-wrap,.canvas-asset-thumb-wrap) {overflow:hidden;border-radius:11px 11px 0 0}
+.library-drawer :is(.asset-meta,.canvas-asset-meta) {display:flex;min-width:0;padding:7px 9px}
+.library-drawer :is(.asset-name,.canvas-asset-name) {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d4d4d8;font:12px/18px system-ui,sans-serif}
+.library-card-tools {position:absolute;right:5px;top:5px;display:flex;gap:4px;align-items:center;padding:4px;border-radius:8px;background:rgb(0 0 0 / .65);border:1px solid rgb(255 255 255 / .1);backdrop-filter:blur(12px);opacity:0;pointer-events:none;transition:opacity .15s}
+.library-drawer :is(.asset-item,.canvas-asset-item):is(:hover,:focus-within) .library-card-tools,.library-card-tools:has([class$="-local-tag"]) {opacity:1;pointer-events:auto}
+.library-drawer .library-card-tools button {width:22px;height:22px;border-radius:5px}
+.library-drawer .library-card-tools svg {width:13px;height:13px}
+@media(hover:none) {.library-card-tools {opacity:1;pointer-events:auto}}

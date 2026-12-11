@@ -728,6 +728,10 @@
         const target=event.target.closest?.('#nodes,.image-node,.composer,.create-menu');
         const key=String(event.key || '').toLowerCase();
         const command=type==='keydown' && ((event.ctrlKey || event.metaKey) && ['v','x','z','y','g'].includes(key) || ['delete','backspace'].includes(key));
+        if(command && event.target.matches?.('.library-drawer input[type=search]')){
+            event.stopImmediatePropagation();
+            return;
+        }
         if((target && type!=='keydown') || command || type==='drop') {event.preventDefault();event.stopImmediatePropagation();}
     },true);
     window.addEventListener('member-session:paused',event => {active?.subscription?.stop();active?.lease.pause(event.detail?.message);});
